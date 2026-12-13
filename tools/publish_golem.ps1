@@ -13,7 +13,10 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Csproj = Join-Path $Root "src\Golem\Golem.csproj"
 if ([string]::IsNullOrWhiteSpace($Version)) {
     [xml]$csprojXml = Get-Content -LiteralPath $Csproj -Raw
-    $verNode = $csprojXml.Project.PropertyGroup | ForEach-Object { $_.GolemPlayVersion } | Where-Object { $_ } | Select-Object -First 1
+    $verNode = $csprojXml.Project.PropertyGroup | ForEach-Object { $_.GolemPlayVersion } | Where-Object {
+        $txt = if ($_ -is [System.Xml.XmlElement]) { $_.InnerText } else { "$_" }
+        $txt -and $txt.Trim() -match '^\d+\.\d+'
+    } | Select-Object -First 1
     $verText = if ($verNode -is [System.Xml.XmlElement]) { $verNode.InnerText } else { "$verNode" }
     if ([string]::IsNullOrWhiteSpace($verText)) {
         throw "Could not read <GolemPlayVersion> from '$Csproj'."

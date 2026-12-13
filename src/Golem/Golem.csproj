@@ -8,7 +8,6 @@
     <RootNamespace>Golem.Play</RootNamespace>
     <Product>Golem</Product>
     <Title>Golem</Title>
-    <GolemPlayVersion Condition="'$(GolemPlayVersion)' == '' and '$(GolemVersion)' != ''">$(GolemVersion)</GolemPlayVersion>
     <GolemPlayVersion Condition="'$(GolemPlayVersion)' == ''">0.1.54</GolemPlayVersion>
     <GolemPlayBuildId Condition="'$(GolemPlayBuildId)' == ''">dev</GolemPlayBuildId>
     <Version>$(GolemPlayVersion)</Version>
