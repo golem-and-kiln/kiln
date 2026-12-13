@@ -196,7 +196,7 @@ public sealed class GameControlsConfig
 public sealed class SaveOriginEntry
 {
     public string RelativePath { get; set; } = "";
-    public string Origin { get; set; } = "Unknown"; // "Golem" or "Golem Play"
+    public string Origin { get; set; } = "Unknown"; // "Kiln" or "Golem"
     public string Sha256 { get; set; } = "";
     public long SizeBytes { get; set; }
     public DateTime LastWriteUtc { get; set; }

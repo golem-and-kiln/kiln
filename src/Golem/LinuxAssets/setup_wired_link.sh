@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Configure USB-A-to-C CDC-NCM Ethernet gadget (169.254.77.2/16) for Golem Play <-> Windows UsbNcm.
-G_DIR="/sys/kernel/config/usb_gadget/golem_play"
+# Configure USB-A-to-C CDC-NCM Ethernet gadget (169.254.77.2/16) for Golem <-> Windows UsbNcm.
+G_DIR="/sys/kernel/config/usb_gadget/golem"
 GADGET_IP="169.254.77.2"
 
 find_udc() {
@@ -19,7 +19,7 @@ teardown_gadget() {
   fi
 }
 
-echo "=== Golem Play USB-C Direct-Link Setup ==="
+echo "=== Golem USB-C Direct-Link Setup ==="
 
 sudo modprobe libcomposite 2>/dev/null || modprobe libcomposite 2>/dev/null || true
 sudo modprobe usb_f_ncm 2>/dev/null || modprobe usb_f_ncm 2>/dev/null || true
@@ -62,7 +62,7 @@ sudo bash -c "
   echo 0x01 > \"\$G_DIR/bDeviceProtocol\" 2>/dev/null || true
   echo 'golem-handheld' > \"\$G_DIR/strings/0x409/serialnumber\"
   echo 'Golem' > \"\$G_DIR/strings/0x409/manufacturer\"
-  echo 'Golem Play USB Link' > \"\$G_DIR/strings/0x409/product\"
+  echo 'Golem USB Link' > \"\$G_DIR/strings/0x409/product\"
   echo 'CDC NCM' > \"\$G_DIR/configs/c.1/strings/0x409/configuration\"
   echo 250 > \"\$G_DIR/configs/c.1/MaxPower\" 2>/dev/null || true
   echo '02:67:6f:6c:65:01' > \"\$G_DIR/functions/ncm.usb0/dev_addr\" 2>/dev/null || true

@@ -4,10 +4,11 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>Golem.Play</AssemblyName>
+    <AssemblyName>Golem</AssemblyName>
     <RootNamespace>Golem.Play</RootNamespace>
-    <Product>Golem Play</Product>
-    <Title>Golem Play</Title>
+    <Product>Golem</Product>
+    <Title>Golem</Title>
+    <GolemPlayVersion Condition="'$(GolemPlayVersion)' == '' and '$(GolemVersion)' != ''">$(GolemVersion)</GolemPlayVersion>
     <GolemPlayVersion Condition="'$(GolemPlayVersion)' == ''">0.1.54</GolemPlayVersion>
     <GolemPlayBuildId Condition="'$(GolemPlayBuildId)' == ''">dev</GolemPlayBuildId>
     <Version>$(GolemPlayVersion)</Version>
@@ -22,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="..\Assets\golem-play-icon.png" Link="Assets\golem-play-icon.png" />
+    <AvaloniaResource Include="..\Assets\golem-logo.png" Link="Assets\golem-logo.png" />
     <AvaloniaResource Include="..\Assets\golem-icon.png" Link="Assets\golem-icon.png" />
   </ItemGroup>
 
@@ -31,10 +32,6 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.2.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.4" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.4" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="..\Golem.Build\Views\XboxGlyphBuilder.cs" Link="Views\XboxGlyphBuilder.cs" />
   </ItemGroup>
 
   <ItemGroup>

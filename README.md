@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="src/Assets/golem-logo.png" alt="Golem Logo" width="112" />
-  <h1>Golem</h1>
-  <p>A local-first desktop engineering workbench and handheld companion ecosystem for multi-platform semantic C99 decompilation, native PC ports, mods, and game preservation across N64, PlayStation 1, PlayStation 2, and Win32 PC titles.</p>
+  <img src="src/Assets/kiln-logo.png" alt="Kiln Logo" width="128" />
+  <h1>Kiln</h1>
+  <p>A local-first desktop engineering workbench for multi-platform semantic C99 decompilation, native Windows PC ports, mods, and game preservation — half of the <a href="https://github.com/Golem-and-Kiln"><b>Golem &amp; Kiln</b></a> ecosystem.</p>
   <p>Vibe coded by <a href="https://github.com/sheeshfr"><b>SheeshFr</b></a></p>
 </div>
 
@@ -9,17 +9,17 @@
 
 ## One Ecosystem, Two Apps
 
-Golem splits **making** clean-room decomps & PC ports from **playing** them on your handheld or living-room PC, connected over `Golem.Sync`:
+**Golem & Kiln** separates **making** clean-room decomps & PC ports (**Kiln**) from **playing** them on your handheld or living-room PC (**Golem**), connected over `Golem.Sync`:
 
 <table>
   <tr>
     <th align="center" width="50%">
-      <img src="src/Assets/golem-build-logo.png" alt="Golem Build" width="112" /><br/>
-      Golem Build (<code>src/Golem.Build/</code>)
+      <img src="src/Assets/kiln-logo.png" alt="Kiln" width="112" /><br/>
+      Kiln (<code>src/Kiln/</code> · <a href="https://github.com/Golem-and-Kiln/kiln">Golem-and-Kiln/kiln</a>)
     </th>
     <th align="center" width="50%">
-      <img src="src/Assets/golem-play-logo.png" alt="Golem Play" width="112" /><br/>
-      Golem Play (<code>src/Golem.Play/</code>)
+      <img src="src/Assets/golem-logo.png" alt="Golem" width="112" /><br/>
+      Golem (<code>src/Golem/</code> · <a href="https://github.com/Golem-and-Kiln/golem">Golem-and-Kiln/golem</a>)
     </th>
   </tr>
   <tr>
@@ -38,17 +38,17 @@ Golem splits **making** clean-room decomps & PC ports from **playing** them on y
       <b>Role:</b> Handheld &amp; living-room companion launcher (SteamOS / Linux &amp; Windows)<br/>
       <b>Does:</b>
       <ul>
-        <li>Presents controller-first <b>Library</b> and <b>Catalog</b> views scaled for <code>1200p</code> / <code>16:10</code></li>
-        <li>Installs &amp; updates PC port builds, mods, and artwork from Golem Build</li>
+        <li>Presents controller-first <b>Library</b> and <b>Catalog</b> views scaled for Steam Deck &amp; Legion Go S</li>
+        <li>Installs &amp; updates PC port builds, mods, and artwork from GitHub Releases or Kiln</li>
         <li>Manages GE-Proton runtimes &amp; Steam Non-Steam shortcuts on Linux / SteamOS</li>
         <li>Keeps retail <code>ROMs/</code>, <code>Saves/</code>, and click-to-bind <code>controls/</code> safe across updates</li>
-        <li>Pushes Developer Mode logs &amp; bug bundles back to Golem Build</li>
+        <li>Pushes Developer Mode logs &amp; bug bundles back to Kiln</li>
       </ul>
     </td>
   </tr>
 </table>
 
-> Both apps communicate via **[`src/Golem.Sync/`](src/Golem.Sync/)**, a shared cross-platform .NET library containing the wire DTOs, LAN/link-local discovery, Kestrel HTTP server/client, and handheld storage manager.
+> Both apps communicate via **[`src/Golem.Sync/`](src/Golem.Sync/)**, a shared cross-platform .NET library containing the wire DTOs, LAN/link-local discovery, Kestrel HTTP server/client, and handheld storage manager. The standalone player-only repo lives at **[`Golem-and-Kiln/golem`](https://github.com/Golem-and-Kiln/golem)**.
 
 ---
 
@@ -56,7 +56,7 @@ Golem splits **making** clean-room decomps & PC ports from **playing** them on y
 
 - **Multi-Platform Semantic Decompilation (`semantic/<Game>/`):** End-to-end workspace tracking and verification across **Nintendo 64**, **PlayStation 1**, **PlayStation 2**, and **Win32 PC** targets, enforcing clean, typed, human-readable C99 grounded against read-only truth oracles (`recomp/`).
 - **Native Windows PC Ports & Mods (`pc port/<Game>/`):** Dedicated port orchestration with codebase wiring progress, automated boilerplate/stub auditing, tracked `mods/` bundles, and live smoke-test workflows.
-- **Unified Git Publishing (`Published/<game>-golem/`):** Stages clean-room semantic decompilation (`decomp/`) and clean-room PC port source & mods (`pc-port/`) together inside a single local directory per game and surfaces **`Published on GitHub`** badges across Home cards and Game Detail views.
+- **Unified Git Publishing (`Published/<game>-golem/`):** Stages clean-room semantic decompilation (`decomp/`) and clean-room PC port source & mods (`pc-port/`) together inside a single local directory per game and tracks published status on Home cards and Game Detail views.
 - **Built-In Toolchain Manager:** One-click download, version checking, and external tool linking for **Ghidra**, **LLVM-MinGW**, **N64Recomp / RT64**, **PsyCross**, **PS2Recomp**, **CMake / Ninja**, and bundled Python analysis pipelines.
 - **Agent-First Design:** Live machine-readable state (`golem_context.json`), task-scoped agent documentation (`FOR_AGENTS.md` + `agent_docs/`), CLI automation hooks (`--status-json`, `--export-decomp`, `--focus`), and one-click autonomous mission prompt builders.
 - **100% Local-First & Private:** Zero telemetry or tracking. Retail ROMs, disc images, and derived local databases stay strictly on your own hardware.
@@ -65,11 +65,11 @@ Golem splits **making** clean-room decomps & PC ports from **playing** them on y
 
 ## Repository Structure
 
-- **[`Golem.sln`](Golem.sln)**: Root .NET 8 solution uniting all three projects.
-- **[`src/Golem.Build/`](src/Golem.Build/)**: Desktop workbench (**Golem Build**, C# / .NET 8 / Avalonia 11.2.4) — UI views, platform providers, toolchain manager, port auditor, clean-room export sanitizer, and `PublishedWorkspaceService`. See [`src/Golem.Build/README.md`](src/Golem.Build/README.md).
-- **[`src/Golem.Play/`](src/Golem.Play/)**: Handheld/living-room companion launcher (**Golem Play**) for SteamOS/Linux & Windows. See [`src/Golem.Play/README.md`](src/Golem.Play/README.md).
-- **[`src/Golem.Sync/`](src/Golem.Sync/)**: Shared protocol, discovery, HTTP sync, and handheld vault library. See [`src/Golem.Sync/README.md`](src/Golem.Sync/README.md).
-- **[`src/Assets/`](src/Assets/)**: Shared app icons and mascot logos (`golem-logo.png`, `golem-build-logo.png`, `golem-play-logo.png`).
+- **[`Kiln.sln`](Kiln.sln)**: Root .NET 8 solution uniting all three projects (`Kiln`, `Golem`, `Golem.Sync`).
+- **[`src/Kiln/`](src/Kiln/)**: Desktop workbench (**Kiln**, C# / .NET 8 / Avalonia 11.2.4) — UI views, platform providers, toolchain manager, port auditor, clean-room export sanitizer, and `PublishedWorkspaceService`. See [`src/Kiln/README.md`](src/Kiln/README.md).
+- **[`src/Golem/`](src/Golem/)**: Handheld/living-room companion launcher (**Golem**) for SteamOS/Linux & Windows (mirrored standalone to [`Golem-and-Kiln/golem`](https://github.com/Golem-and-Kiln/golem)). See [`src/Golem/README.md`](src/Golem/README.md).
+- **[`src/Golem.Sync/`](src/Golem.Sync/)**: Shared protocol, discovery, HTTP sync, and handheld storage library. See [`src/Golem.Sync/README.md`](src/Golem.Sync/README.md).
+- **[`src/Assets/`](src/Assets/)**: Shared app icons and mascots (`kiln-logo.png`, `kiln-icon.png`, `kiln.ico`, `golem-logo.png`, `golem-icon.png`, `golem.ico`).
 - **[`agent_docs/`](agent_docs/)**: Modular AI workflow guides (`SEMANTIC_WORKFLOW.md`, `PC_PORT_WORKFLOW.md`, `TOOLCHAIN_REFERENCE.md`, `CLI_AND_SYNC.md`) and Dewey-Decimal PS1/PC engine codex references under `extras/`.
 - **[`toolchain/bundled/`](toolchain/bundled/)**: Bundled Python semantic verification, intake, and macro-decompilation scripts plus `ps2-chd` C wrapper sources.
 - **[`AGENTS.md`](AGENTS.md) & [`FOR_AGENTS.md`](FOR_AGENTS.md)**: Hard workspace boundaries, anti-cheat semantic decompilation rules, and agent routing table.
@@ -84,26 +84,26 @@ Golem splits **making** clean-room decomps & PC ports from **playing** them on y
 
 ### Build Everything
 ```bash
-dotnet build Golem.sln
+dotnet build Kiln.sln -c Release
 ```
 
-### Run Golem Build (Desktop Workbench)
+### Run Kiln (Desktop Workbench)
 ```bash
-dotnet run --project src/Golem.Build/Golem.Build.csproj
+dotnet run --project src/Kiln/Kiln.csproj
 ```
 
-### Run Golem Play (Handheld / Companion Launcher)
+### Run Golem (Handheld / Companion Launcher)
 ```bash
-dotnet run --project src/Golem.Play/Golem.Play.csproj
+dotnet run --project src/Golem/Golem.csproj
 ```
 
-> **Note:** Local working directories (`roms/`, `semantic/`, `pc port/`, `reference_library/`, `Published/`, `exports/`, `vault/`, downloaded `toolchain/` binaries, and `golem_*.json` state files) are intentionally excluded via `.gitignore` and managed locally by Golem at runtime.
+> **Note:** Local working directories (`roms/`, `semantic/`, `pc port/`, `reference_library/`, `Published/`, `exports/`, `vault/`, downloaded `toolchain/` binaries, and `golem_*.json` state files) are intentionally excluded via `.gitignore` and managed locally by Kiln at runtime.
 
 ---
 
 ## Legal & Clean-Room Notice
 
-No retail ROMs, disc images (`.iso`, `.chd`, `.bin`, `.cue`, `.z64`, `.v64`, `.n64`), copyrighted game assets, executable binaries, or user-derived local `vault/` databases are included in this repository. Golem is a clean-room engineering workbench; users must supply their own lawfully owned game media locally.
+No retail ROMs, disc images (`.iso`, `.chd`, `.bin`, `.cue`, `.z64`, `.v64`, `.n64`), copyrighted game assets, executable binaries, or user-derived local `vault/` databases are included in this repository. **Golem & Kiln** are clean-room software tools; users must supply their own lawfully owned game media locally.
 
 ---
 

@@ -20,12 +20,12 @@ userdata/
 # Build outputs (root compiled drop + .NET bin/obj)
 src/bin/
 src/obj/
-src/Golem.Build/bin/
-src/Golem.Build/obj/
+src/Kiln/bin/
+src/Kiln/obj/
 src/Golem.Sync/bin/
 src/Golem.Sync/obj/
-src/Golem.Play/bin/
-src/Golem.Play/obj/
+src/Golem/bin/
+src/Golem/obj/
 /runtimes/
 /win-x64/
 /*.exe
@@ -33,7 +33,10 @@ src/Golem.Play/obj/
 /*.pdb
 /Golem.deps.json
 /Golem.runtimeconfig.json
+/Kiln.deps.json
+/Kiln.runtimeconfig.json
 /golem.ico
+/kiln.ico
 
 # Downloaded / external toolchains (keep toolchain/bundled/ tracked)
 toolchain/.tmp/

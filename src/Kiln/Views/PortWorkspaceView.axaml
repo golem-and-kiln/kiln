@@ -289,7 +289,7 @@
                 Margin="0,6,0,0">
           <StackPanel Spacing="12" VerticalAlignment="Top" MaxWidth="620" HorizontalAlignment="Left">
             <TextBlock Text="AUTOMATIC PORT VERSIONING" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" LetterSpacing="0.5" />
-            <TextBlock Text="Port versions bump automatically whenever binaries, mods, or core port controls change so Golem Play updates stay in sync with zero manual effort."
+            <TextBlock Text="Port versions bump automatically whenever binaries, mods, or core port controls change so Golem updates stay in sync with zero manual effort."
                        FontSize="12"
                        Foreground="#CBD5E1"
                        TextWrapping="Wrap" />
@@ -463,7 +463,7 @@
                   <Grid ColumnDefinitions="*,Auto">
                     <TextBlock x:Name="ControlsUpdateStatusText"
                                Grid.Column="0"
-                               Text="Canonical default controls — updates apply to local builds here and ship to Golem Play on the next release."
+                               Text="Canonical default controls — updates apply to local builds here and ship to Golem on the next release."
                                FontSize="11.5"
                                Foreground="#94A3B8"
                                VerticalAlignment="Center"

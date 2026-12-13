@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="using:DecompObserver.Views"
         x:Class="DecompObserver.MainWindow"
-        Title="Golem"
+        Title="Kiln"
         Width="1220"
         Height="740"
         MinWidth="1040"
@@ -37,14 +37,14 @@
                   Background="Transparent"
                   PointerPressed="OnTitleBarPointerPressed">
             <StackPanel Orientation="Horizontal" Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
-              <Image Source="avares://Golem/Assets/golem-build-icon.png"
+              <Image Source="avares://Kiln/Assets/kiln-icon.png"
                      Width="32"
                      Height="32"
                      Stretch="Uniform"
                      RenderOptions.BitmapInterpolationMode="HighQuality"
                      VerticalAlignment="Center" />
               <TextBlock x:Name="SidebarBrandWordmark"
-                         Text="Golem"
+                         Text="Kiln"
                          FontSize="20"
                          FontWeight="Bold"
                          Foreground="#F4F4F5"
@@ -557,13 +557,13 @@
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center"
                       Margin="0,0,0,36">
-            <Image Source="avares://Golem/Assets/golem-build-icon.png"
+            <Image Source="avares://Kiln/Assets/kiln-icon.png"
                    Width="64"
                    Height="64"
                    Stretch="Uniform"
                    RenderOptions.BitmapInterpolationMode="HighQuality"
                    HorizontalAlignment="Center" />
-            <TextBlock Text="Golem"
+            <TextBlock Text="Kiln"
                        FontSize="26"
                        FontWeight="Bold"
                        Foreground="#F4F4F5"

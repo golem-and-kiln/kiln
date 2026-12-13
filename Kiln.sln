@@ -5,9 +5,9 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{F107C411-FEC5-4548-9213-025F30D98218}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Golem.Build", "src\Golem.Build\Golem.Build.csproj", "{B467DC58-ECCA-426C-BCEC-121AEE04DA94}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Kiln", "src\Kiln\Kiln.csproj", "{B467DC58-ECCA-426C-BCEC-121AEE04DA94}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Golem.Play", "src\Golem.Play\Golem.Play.csproj", "{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Golem", "src\Golem\Golem.csproj", "{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Golem.Sync", "src\Golem.Sync\Golem.Sync.csproj", "{3E4780F9-7864-40E5-A225-E05878BDB917}"
 EndProject

@@ -3,16 +3,16 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <RollForward>LatestMajor</RollForward>
-    <AssemblyName>Golem</AssemblyName>
-    <Product>Golem Build</Product>
-    <Title>Golem Build</Title>
+    <AssemblyName>Kiln</AssemblyName>
+    <Product>Kiln</Product>
+    <Title>Kiln</Title>
     <Version>1.0.0</Version>
     <RootNamespace>DecompObserver</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>..\Assets\golem.ico</ApplicationIcon>
+    <ApplicationIcon>..\Assets\kiln.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>

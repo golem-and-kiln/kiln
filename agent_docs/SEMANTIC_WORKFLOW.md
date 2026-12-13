@@ -42,7 +42,7 @@ semantic/<RomName>/
 4. **Step 03 — Clean Studio C99:** Group related functions into readable Translation Units under `decomp/src/game/` that compile cleanly under Clang (`-Wall -Wextra -Werror`) and clear all readability lint gates (including `wave-struct-dup`):
    - Zero raw pointer-offset casts (`*(u32*)(ptr + 0x10)`)
    - Zero `goto` statements, raw switch labels, placeholder parameters (`arg0`), or machine temp names (`temp_v0`)
-5. **Step 04 — Differential Shadow & Clang Verification:** Register lifted functions in `decomp/config/semantic_overrides.json`, regenerate `decomp/bridge/semantic_bridge.c` + `bridge/semantic_shadow_harness.c` via `semantic_bridge_gen.py --emit-harness`, compile and execute the differential shadow runner (`-DVERIFY_SEMANTIC=1`) so `build/semantic_verify_report.json` records `shadow_calls > 0` and `0` mismatches, and validate with `semantic_verify.py --strict --require-shadow`.
+5. **Step 04 — Differential Shadow & Clang Verification:** Register lifted functions and populate `"headers"` in `decomp/config/semantic_overrides.json`, regenerate self-contained `decomp/bridge/semantic_bridge.h` / `semantic_bridge.c` + `bridge/semantic_shadow_harness.c` via `semantic_bridge_gen.py --emit-harness`, compile and execute the differential shadow runner with `-DVERIFY_SEMANTIC=1 -DSEMANTIC_BRIDGE_INCLUDE_HEADERS=1` (zero `-include` workarounds) so `build/semantic_verify_report.json` records genuine runtime `shadow_fns > 0`, `shadow_calls > 0`, and `0` mismatches (never pad overrides as `trace_only`), and validate with `semantic_verify.py --strict --require-shadow` (reporting honest `game=X/Y` vs. `semantic=X/Y` and `shadow_fns` vs. `trace_only` counts).
 
 > **Next phase — Native PC Port:** Do **not** start wiring the native PC port until Steps 03 and 04 are complete (full decompilation gives noticeably better port performance and cleaner HAL wiring). When ready, follow [PC_PORT_WORKFLOW.md](PC_PORT_WORKFLOW.md).
 
@@ -64,11 +64,12 @@ When running a bulk semantic decompilation pass, follow these rules so every uni
   5. **Unresolved `unk_*` fields/identifiers** in `.c` bodies, plus mandatory `clang -std=gnu99 -fsyntax-only` against shared `include/` headers.
   6. **Phantom `extern` symbols (`unresolved-extern`):** Verified via `clang -c` + `llvm-nm` across all `.c` translation units. Every referenced external function and global must resolve to a definition in the repo, an address in `config/symbol_addrs.txt`, or standard C99 CRT — inventing local `extern` aliases instead of calling canonical symbols fails the gate.
   7. **Bulk mechanical `m2c` AST-lifting bypasses:** Disguised stack-slot scalars (`local_slot_XX`, `frame_sp`, `sp_slot_XX`), mass `(void) <var>;` dead-store suppressions, `void *` view/union-word wrappers (`*_view_<Struct>(ptr)->field_XXXX`, `*_w32`, `*_varw`, `*_as_vt`, `*_stack_addr`), mechanical register-renamer chains (`saved_val_2`, `acc_val_3`, `f_tmp_2`), pattern function names (`*_Proc_N`, `*_StepMethod_N`, `*_EvalFloat_N`, `*_VtableN_SlotN`), and one-sweep Python AST converters are banned. Reconstruct real stack structs and trace every call, VU0/matrix operation, and integer-to-float conversion by reading the assembly/oracle in 5–10 function batches.
+  8. **NUL-byte file corruption (`nul_corrupt_files == 0`):** `semantic_verify.py` scans `src/**/*.c`, `include/**/*.h`, and `config/**/*.json`/`.txt` for `0x00` bytes and hard-fails `--strict` (`[NUL-CORRUPT]`). Never delete or ignore corrupted files — recover from oracle/headers or re-author cleanly.
 - **Oracle-Grounded Symbol & Header Hygiene:**
   - Trace real callee/global addresses in `asm/` + `recomp/src/*.cpp` + `config/symbol_addrs.txt` (including MIPS `$gp` base + `lui`/`addiu` pairs) instead of inventing local `extern` aliases.
   - Put hardware MMIO registers (e.g. PS2 DMAC/GS registers) in headers as typed `#define` macros, never raw hex literals in `.c` or phantom `extern`s.
   - Declare shared globals once at the root of each `#include` chain, unify cross-subsystem signatures via `void *` parameters/returns to keep `ptr_cast = 0`, and never write `D_`/`func_`/`jtbl_` hex names in comments.
-  - Run `semantic_verify.py --repo "<decomp_dir>" --strict` after each 5–10 file batch, and require `--strict --require-polish` both before and after `Golem.exe --export-decomp "<Game>"`.
+  - Run `semantic_verify.py --repo "<decomp_dir>" --strict` after each 5–10 file batch, and require `--strict --require-polish` both before and after `Kiln.exe --export-decomp "<Game>"`.
 - **Honesty Over Fake 100% Scores:** Files that compile cleanly with real typed structs and honest `unk_*` slots are marked `"Partial"` (`complete: false`) in `summary.json` rather than faking a `100%` score behind helper wrappers.
 - **Evidence-Backed Constant Naming (Never Guess Magic IDs):** When lifting state, phase, or flag constants (`0xDU`, `0xFFU`, bitmasks), trace their writers and callers first. Name universal sentinels (`0xFFU` / `-1` -> `*_NONE` / `*_INVALID`) and constants whose role is proven by the code using `#define` or `enum` constants. Never hallucinate unproven semantic names — use an honest neutral constant or a short factual comment describing what the branch does until in-game testing proves it.
 
@@ -101,6 +102,8 @@ Update `decomp/docs/progress/summary.json` after lifting, verifying, or naming s
     "matched_functions": 120,
     "semantic_verified_functions": 120,
     "oracle_verified_functions": 120,
+    "oracle_shadow_functions": 120,
+    "oracle_trace_only_functions": 0,
     "oracle_shadow_calls": 1500,
     "oracle_shadow_mismatches": 0,
     "total_units": 20,
@@ -112,7 +115,8 @@ Update `decomp/docs/progress/summary.json` after lifting, verifying, or naming s
     "functions": 120,
     "code_bytes": 25000,
     "clean_files": 12,
-    "lint_findings": 0
+    "lint_findings": 0,
+    "nul_corrupt_files": 0
   }
 }
 ```

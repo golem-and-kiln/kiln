@@ -93,7 +93,7 @@ Use launch scripts (`utilities/run-modded.cmd`) and environment scoping as a cle
   - Optionally scope `APPDATA` / `LOCALAPPDATA` / `TMP` for third-party middleware when running standalone Windows launches (verify Wine/Proton compatibility first; never break Steam/Wine prefix tools that rely on host env).
 - **NTFS Junctions / Hardlinks + Post-Exit Sweep (Windows legacy engines):**
   - When a legacy engine hardcodes CWD paths (`Screenshots\`, `Profiles\`, `_data\saves\`, `log.txt`, `options.k22`, `acklog.txt`), bridge them into `User Data\` via `mklink /J` / `mklink /H` and sync stray root files (`shot_*`, playtime files) on exit.
-  - **Portability Caveat:** Hardlinks stay valid only on the same NTFS volume, and junctions/Wine symlinks require attention if copied across machines. Whenever launching directly from **Golem Play** (or Proton on SteamOS), prefer **Layer A** or **Layer B** (`GetModuleFileName`-relative hooks) or let the launcher recreate links automatically on startup.
+  - **Portability Caveat:** Hardlinks stay valid only on the same NTFS volume, and junctions/Wine symlinks require attention if copied across machines. Whenever launching directly from **Golem** (or Proton on SteamOS), prefer **Layer A** or **Layer B** (`GetModuleFileName`-relative hooks) or let the launcher recreate links automatically on startup.
 
 ---
 
@@ -106,7 +106,7 @@ A folder isn't truly portable if launching on a fresh PC demands host installers
 
 ### Proton / SteamOS Handheld Launch & First-Launch Display Portability
 Keep one unified Windows build (zero Linux forks, zero lost Windows features) while avoiding classic handheld Proton traps:
-- **Auto-Adapt Display Configs Pre-Launch in `Golem.Play`:** Both legacy `640x480`/`800x600` first-launch defaults and oversized desktop `2560x1440` borderless configs can break or hang DX9 `CreateDevice()` on `1920x1200`/`1280x800` Gamescope screens before mod code even runs. `Golem.Play` adapts engine configs (`system.cfg` **and** `systemcfgoverride.cfg`, etc.) to fullscreen + landscape handheld resolution pre-launch, and `HandheldStorageManager` marks `< 64 KB` `.cfg`/`.ini`/`.conf` files mutable for delta updates.
+- **Auto-Adapt Display Configs Pre-Launch in `Golem`:** Both legacy `640x480`/`800x600` first-launch defaults and oversized desktop `2560x1440` borderless configs can break or hang DX9 `CreateDevice()` on `1920x1200`/`1280x800` Gamescope screens before mod code even runs. `Golem` adapts engine configs (`system.cfg` **and** `systemcfgoverride.cfg`, etc.) to fullscreen + landscape handheld resolution pre-launch, and `HandheldStorageManager` marks `< 64 KB` `.cfg`/`.ini`/`.conf` files mutable for delta updates.
 - **Isolate Bundled Windows DXVK Under Proton:** Temporarily move bundled Windows DXVK DLLs (`d3d9.dll`, `dxgi.dll`, etc.) aside (`*.win_dxvk_disabled`) so Proton uses its own Gamescope-tuned DXVK while still forwarding `DXVK_CONFIG_FILE`.
 - **Gate Windows-Only DWM/Driver Hacks Behind `!IsRunningUnderWine()`:** Check `GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr` before running `DllMain` D3D9Ex hooks, Win32 borderless `SetWindowLong`/`SWP_FRAMECHANGED` polling, or pre-message-loop `ChangeResolution()` calls. See [`agent_docs/extras/codex/pc/100_era_foundations/140_windows_pc_ports_on_proton_and_gamescope.md`](../agent_docs/extras/codex/pc/100_era_foundations/140_windows_pc_ports_on_proton_and_gamescope.md) for full details and log triage.
 

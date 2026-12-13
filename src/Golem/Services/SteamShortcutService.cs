@@ -13,12 +13,12 @@ public sealed record SteamShortcutResult(
     string Message);
 
 /// <summary>
-/// Registers Golem Play directly into Steam's per-user binary <c>shortcuts.vdf</c> (Non-Steam Games)
+/// Registers Golem directly into Steam's per-user binary <c>shortcuts.vdf</c> (Non-Steam Games)
 /// so it appears immediately in SteamOS Gaming Mode without requiring Desktop Steam clicks.
 /// </summary>
 public static class SteamShortcutService
 {
-    public const string ShortcutAppName = "Golem Play";
+    public const string ShortcutAppName = "Golem";
 
     public static bool IsRunningInsideGamingMode()
     {
@@ -152,8 +152,12 @@ public static class SteamShortcutService
 
         string appDir = Path.GetFullPath(AppContext.BaseDirectory)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        string launchScript = Path.Combine(appDir, "launch_golem_play.sh");
-        string exeBinary = Path.Combine(appDir, "Golem.Play");
+        string launchScript = File.Exists(Path.Combine(appDir, "launch_golem.sh"))
+            ? Path.Combine(appDir, "launch_golem.sh")
+            : Path.Combine(appDir, "launch_golem_play.sh");
+        string exeBinary = File.Exists(Path.Combine(appDir, "Golem"))
+            ? Path.Combine(appDir, "Golem")
+            : Path.Combine(appDir, "Golem.Play");
         string execTarget = File.Exists(launchScript) ? launchScript : exeBinary;
         if (!File.Exists(execTarget))
         {
@@ -162,7 +166,7 @@ public static class SteamShortcutService
                 false,
                 0,
                 false,
-                $"Could not locate Golem.Play launcher in '{appDir}'.");
+                $"Could not locate Golem launcher in '{appDir}'.");
         }
 
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -171,10 +175,12 @@ public static class SteamShortcutService
             home = Environment.GetEnvironmentVariable("HOME") ?? "/tmp";
         }
 
-        string iconPath = Path.Combine(home, ".local", "share", "icons", "hicolor", "256x256", "apps", "golem-play.png");
+        string iconPath = Path.Combine(home, ".local", "share", "icons", "hicolor", "256x256", "apps", "golem.png");
         if (!File.Exists(iconPath))
         {
-            string bundledIcon = Path.Combine(appDir, "golem-play.png");
+            string bundledIcon = File.Exists(Path.Combine(appDir, "golem.png"))
+                ? Path.Combine(appDir, "golem.png")
+                : Path.Combine(appDir, "golem-play.png");
             iconPath = File.Exists(bundledIcon) ? bundledIcon : "";
         }
 
@@ -195,7 +201,7 @@ public static class SteamShortcutService
                 AlreadyExisted: true,
                 ProfilesUpdated: configDirs.Count,
                 RestartedSteam: false,
-                Message: "Golem Play is already added to Steam Non-Steam Games.");
+                Message: "Golem is already added to Steam Non-Steam Games.");
         }
 
         bool steamWasRunning = IsSteamProcessRunning();
@@ -244,19 +250,19 @@ public static class SteamShortcutService
         string msg;
         if (gamingMode)
         {
-            msg = "Added Golem Play to Steam Non-Steam Games! Switch to Desktop Mode or reboot once if Gaming Mode does not refresh it immediately.";
+            msg = "Added Golem to Steam Non-Steam Games! Switch to Desktop Mode or reboot once if Gaming Mode does not refresh it immediately.";
         }
         else if (restartedSteam)
         {
             msg = anyExisted
-                ? "Updated Golem Play in Steam Non-Steam Games and refreshed Steam. It will now appear in Gaming Mode!"
-                : "Added Golem Play to Steam Non-Steam Games and refreshed Steam. It is ready for Gaming Mode!";
+                ? "Updated Golem in Steam Non-Steam Games and refreshed Steam. It will now appear in Gaming Mode!"
+                : "Added Golem to Steam Non-Steam Games and refreshed Steam. It is ready for Gaming Mode!";
         }
         else
         {
             msg = anyExisted
-                ? "Updated Golem Play in Steam Non-Steam Games. Return to Gaming Mode or open Steam to launch it!"
-                : "Added Golem Play to Steam Non-Steam Games! Return to Gaming Mode to find Golem Play in your Library.";
+                ? "Updated Golem in Steam Non-Steam Games. Return to Gaming Mode or open Steam to launch it!"
+                : "Added Golem to Steam Non-Steam Games! Return to Gaming Mode to find Golem in your Library.";
         }
 
         return new SteamShortcutResult(true, anyExisted, updated, restartedSteam, msg);
@@ -382,14 +388,18 @@ public static class SteamShortcutService
         {
             if (kv.Node.Type != VdfValueType.Map || kv.Node.MapValue is null) continue;
             string? appName = kv.Node.MapValue.GetString("AppName") ?? kv.Node.MapValue.GetString("appname");
-            if (string.Equals(appName?.Trim(), ShortcutAppName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(appName?.Trim(), ShortcutAppName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(appName?.Trim(), "Golem Play", StringComparison.OrdinalIgnoreCase))
             {
                 return kv.Key;
             }
             string? exe = kv.Node.MapValue.GetString("Exe") ?? kv.Node.MapValue.GetString("exe");
             if (!string.IsNullOrWhiteSpace(exe)
                 && (exe.Contains("Golem.Play", StringComparison.OrdinalIgnoreCase)
-                    || exe.Contains("launch_golem_play.sh", StringComparison.OrdinalIgnoreCase)))
+                    || exe.Contains("launch_golem_play.sh", StringComparison.OrdinalIgnoreCase)
+                    || exe.Contains("launch_golem.sh", StringComparison.OrdinalIgnoreCase)
+                    || exe.EndsWith("/Golem\"", StringComparison.OrdinalIgnoreCase)
+                    || exe.EndsWith("/Golem", StringComparison.OrdinalIgnoreCase)))
             {
                 return kv.Key;
             }

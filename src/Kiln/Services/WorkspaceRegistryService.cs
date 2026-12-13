@@ -901,7 +901,7 @@ public sealed class WorkspaceRegistryService
             cfg.HandheldSync.PairedDevices ??= [];
 
             string cleanId = string.IsNullOrWhiteSpace(peerId) ? Guid.NewGuid().ToString("N")[..12] : peerId.Trim();
-            string cleanAlias = string.IsNullOrWhiteSpace(alias) ? "Golem Play" : alias.Trim();
+            string cleanAlias = string.IsNullOrWhiteSpace(alias) ? "Golem" : alias.Trim();
             string cleanIp = (ip ?? "").Trim();
             int cleanPort = port > 0 ? port : GolemSyncDefaults.DefaultPlayPort;
             string cleanExplicitToken = (explicitAuthToken ?? "").Trim();

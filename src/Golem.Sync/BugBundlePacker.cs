@@ -282,7 +282,7 @@ public static class BugBundlePacker
             {
                 playVer = entryAsm?.GetName().Version?.ToString() ?? "unknown";
             }
-            sysSb.AppendLine($"Golem Play Version: {playVer}");
+            sysSb.AppendLine($"Golem Version: {playVer}");
             sysSb.AppendLine($"OS Description: {RuntimeInformation.OSDescription}");
             sysSb.AppendLine($"Architecture: {RuntimeInformation.OSArchitecture} / Process={RuntimeInformation.ProcessArchitecture}");
 

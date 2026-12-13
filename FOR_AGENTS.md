@@ -1,10 +1,10 @@
-# FOR AGENTS — Golem Workspace Table of Contents
+# FOR AGENTS — Kiln Workspace Table of Contents
 
 > **How to use this file:** Treat this as a **router**, not a manual to keep loaded in full. Read **`golem_context.json`** first, obey the 5 Golden Rules below, and open **only** the `agent_docs/` guide relevant to your current task.
 
 ## Golden Rules
 
-1. **Read `golem_context.json` first** (or run `"<GolemRoot>\Golem.exe" --status-json`) for exact paths (`roms_root`, `semantic_root`, `pc_port_root`, `reference_library_root`, `blueprints_root`, `blueprints[]`, `reference_library[]`, `toolchain[]`, `download_tools_as_needed`, `projects[]`, `community_ports[]`, `mods[]`, and `projects[].bug_reports[]` — inspect unpacked files directly under `unpacked_dir`). When `download_tools_as_needed` is `true` and required toolchain tools are missing, run `"<GolemRoot>\Golem.exe" --ensure-toolchain <platform>` before starting.
+1. **Read `golem_context.json` first** (or run `"<WorkspaceRoot>\Kiln.exe" --status-json`) for exact paths (`roms_root`, `semantic_root`, `pc_port_root`, `reference_library_root`, `blueprints_root`, `blueprints[]`, `reference_library[]`, `toolchain[]`, `download_tools_as_needed`, `projects[]`, `community_ports[]`, `mods[]`, and `projects[].bug_reports[]` — inspect unpacked files directly under `unpacked_dir`). When `download_tools_as_needed` is `true` and required toolchain tools are missing, run `"<WorkspaceRoot>\Kiln.exe" --ensure-toolchain <platform>` before starting.
 2. **Retail ROMs & Reference Library are strictly read-only.** Never write, rename, or delete anything in `roms/`, external `rom_source_folders`, `reference_library/`, or linked `reference_library[]` folders. Never copy foreign game templates (`include/kf4/`, `kf4_*`) into clean exports.
 3. **Keep work in its designated staging zone & finish decomp first:**
    - Reverse engineering, static recompilation, C99 lifting, and verification → **`semantic/<RomName>/`** (complete Stage 03 Clean C & Stage 04 Oracle Verify before starting a homemade PC port)

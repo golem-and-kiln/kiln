@@ -45,7 +45,7 @@ public static class AppVersionInfo
             Version = !string.IsNullOrWhiteSpace(metaVer) ? metaVer : (!string.IsNullOrWhiteSpace(infoVer) ? infoVer : "0.1.22"),
             BuildId = !string.IsNullOrWhiteSpace(metaBuild) ? metaBuild : "dev",
             BuildUtc = "",
-            Tag = "golem-play-v0.1.0-beta"
+            Tag = "golem-v0.1.0-beta"
         };
     }
 

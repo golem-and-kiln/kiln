@@ -16,9 +16,15 @@ public static class LinuxDesktopIntegrationService
         try
         {
             string appDir = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string exePath = Path.Combine(appDir, "Golem.Play");
-            string launchScriptPath = Path.Combine(appDir, "launch_golem_play.sh");
-            string installScriptPath = Path.Combine(appDir, "install_golem_play.sh");
+            string exePath = File.Exists(Path.Combine(appDir, "Golem"))
+                ? Path.Combine(appDir, "Golem")
+                : Path.Combine(appDir, "Golem.Play");
+            string launchScriptPath = File.Exists(Path.Combine(appDir, "launch_golem.sh"))
+                ? Path.Combine(appDir, "launch_golem.sh")
+                : Path.Combine(appDir, "launch_golem_play.sh");
+            string installScriptPath = File.Exists(Path.Combine(appDir, "install_golem.sh"))
+                ? Path.Combine(appDir, "install_golem.sh")
+                : Path.Combine(appDir, "install_golem_play.sh");
 
             TryChmod755(exePath);
             TryChmod755(launchScriptPath);
@@ -27,7 +33,7 @@ public static class LinuxDesktopIntegrationService
             string execTarget = File.Exists(launchScriptPath) ? launchScriptPath : exePath;
             if (!File.Exists(execTarget))
             {
-                return (false, "", $"Could not locate Golem.Play executable in '{appDir}'.");
+                return (false, "", $"Could not locate Golem executable in '{appDir}'.");
             }
 
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -37,10 +43,12 @@ public static class LinuxDesktopIntegrationService
             }
 
             string iconDir = Path.Combine(home, ".local", "share", "icons", "hicolor", "256x256", "apps");
-            string iconPath = Path.Combine(iconDir, "golem-play.png");
+            string iconPath = Path.Combine(iconDir, "golem.png");
             Directory.CreateDirectory(iconDir);
 
-            string bundledIcon = Path.Combine(appDir, "golem-play.png");
+            string bundledIcon = File.Exists(Path.Combine(appDir, "golem.png"))
+                ? Path.Combine(appDir, "golem.png")
+                : Path.Combine(appDir, "golem-play.png");
             if (File.Exists(bundledIcon))
             {
                 File.Copy(bundledIcon, iconPath, overwrite: true);
@@ -49,7 +57,7 @@ public static class LinuxDesktopIntegrationService
             {
                 try
                 {
-                    using Stream? iconStream = AssetLoader.Open(new Uri("avares://Golem.Play/Assets/golem-play-icon.png"));
+                    using Stream? iconStream = AssetLoader.Open(new Uri("avares://Golem/Assets/golem-icon.png"));
                     if (iconStream is not null)
                     {
                         using var ms = new MemoryStream();
@@ -82,22 +90,22 @@ public static class LinuxDesktopIntegrationService
                 "[Desktop Entry]",
                 "Version=1.0",
                 "Type=Application",
-                "Name=Golem Play",
+                "Name=Golem",
                 "GenericName=Golem Handheld Launcher",
-                "Comment=Play and sync Golem PC ports over LAN",
+                "Comment=Play and sync Kiln PC ports over LAN",
                 $"Exec=\"{execTarget}\"",
                 $"Path={appDir}",
                 $"Icon={iconValue}",
                 "Terminal=false",
                 "Categories=Game;Utility;",
                 "StartupNotify=true",
-                "StartupWMClass=Golem.Play",
+                "StartupWMClass=Golem",
                 ""
             });
 
             string appsDir = Path.Combine(home, ".local", "share", "applications");
             Directory.CreateDirectory(appsDir);
-            string appDesktopPath = Path.Combine(appsDir, "golem-play.desktop");
+            string appDesktopPath = Path.Combine(appsDir, "golem.desktop");
             File.WriteAllText(appDesktopPath, desktopContent, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             TryChmod755(appDesktopPath);
 
@@ -106,7 +114,7 @@ public static class LinuxDesktopIntegrationService
                 string desktopDir = Path.Combine(home, "Desktop");
                 if (Directory.Exists(desktopDir))
                 {
-                    string shortcutPath = Path.Combine(desktopDir, "Golem Play.desktop");
+                    string shortcutPath = Path.Combine(desktopDir, "Golem.desktop");
                     File.WriteAllText(shortcutPath, desktopContent, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                     TryChmod755(shortcutPath);
                 }
@@ -115,7 +123,7 @@ public static class LinuxDesktopIntegrationService
             TryRunBestEffort("update-desktop-database", appsDir);
             TryRunBestEffort("gtk-update-icon-cache", Path.Combine(home, ".local", "share", "icons", "hicolor"));
 
-            return (true, appDesktopPath, "Registered Golem Play app shortcut for Steam Non-Steam Games & KDE Menu.");
+            return (true, appDesktopPath, "Registered Golem app shortcut for Steam Non-Steam Games & KDE Menu.");
         }
         catch (Exception ex)
         {

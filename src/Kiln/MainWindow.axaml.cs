@@ -500,7 +500,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            using Stream s = AssetLoader.Open(new Uri("avares://Golem/Assets/golem.ico"));
+            using Stream s = AssetLoader.Open(new Uri("avares://Kiln/Assets/kiln.ico"));
             Icon = new WindowIcon(s);
         }
         catch { }
@@ -648,7 +648,7 @@ public partial class MainWindow : Window
         {
             if (_buildSyncService is null)
             {
-                throw new InvalidOperationException("Golem Play sync service is unavailable.");
+                throw new InvalidOperationException("Golem sync service is unavailable.");
             }
             List<HandheldSendTarget> targets = _buildSyncService.GetAvailableSendTargets();
             HandheldSendTarget? target = !string.IsNullOrWhiteSpace(peerId)
@@ -3001,7 +3001,7 @@ public partial class MainWindow : Window
                     {
                         GameKey = "selftest-game",
                         RepoName = "selftest-golem",
-                        RepoUrl = "https://github.com/sheeshfr-mods/selftest-golem",
+                        RepoUrl = "https://github.com/Golem-and-Kiln/selftest-golem",
                         LocalPublishedDir = tempPubDir,
                         IsPlayable = false
                     };
@@ -3420,7 +3420,7 @@ public partial class MainWindow : Window
             if (!string.Equals(AppSettingsWorkspaceHost.ActiveSectionId, Views.AppSettingsWorkspaceView.SectionGolemPlay, StringComparison.Ordinal)
                 || !AppSettingsWorkspaceHost.IsSendAllSavesButtonVisible)
             {
-                throw new InvalidOperationException("Settings Golem Play section / Send All Save Files button check failed.");
+                throw new InvalidOperationException("Settings Golem section / Send All Save Files button check failed.");
             }
             AppSettingsWorkspaceHost.SelectSection(Views.AppSettingsWorkspaceView.SectionAbout);
             if (!string.Equals(AppSettingsWorkspaceHost.ActiveSectionId, Views.AppSettingsWorkspaceView.SectionAbout, StringComparison.Ordinal))
@@ -3584,7 +3584,7 @@ public partial class MainWindow : Window
         }
         if (AppSettingsWorkspaceHost.FindControl<TextBox>("BackupDeviceIpBox") is null)
         {
-            throw new InvalidOperationException("Settings -> Golem Play missing BackupDeviceIpBox.");
+            throw new InvalidOperationException("Settings -> Golem missing BackupDeviceIpBox.");
         }
         Point? pinOrigin = pinCodeBox.TranslatePoint(new Point(0, 0), HandheldWorkspaceHost);
         Point? nameOrigin = pinNameBox.TranslatePoint(new Point(0, 0), HandheldWorkspaceHost);

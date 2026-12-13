@@ -575,7 +575,7 @@ public partial class HandheldWorkspaceView : UserControl
                 },
                 new TextBlock
                 {
-                    Text = "Pair with Golem Play PIN",
+                    Text = "Pair with Golem PIN",
                     FontSize = 10.5,
                     Foreground = Brush.Parse("#64748B"),
                     TextAlignment = TextAlignment.Center,
@@ -619,7 +619,7 @@ public partial class HandheldWorkspaceView : UserControl
             Margin = new Thickness(0, 0, 14, 16),
             Content = layeredCard
         };
-        ToolTip.SetTip(btn, "Add a new Golem Play device using its 6-digit PIN");
+        ToolTip.SetTip(btn, "Add a new Golem device using its 6-digit PIN");
         btn.Click += (_, _) => OpenAddDeviceModal();
         return btn;
     }
@@ -724,7 +724,7 @@ public partial class HandheldWorkspaceView : UserControl
             string msg = _loadingRemoteGames
                 ? $"Querying {dev.Alias} for installed games..."
                 : (!string.IsNullOrWhiteSpace(fetchErr)
-                    ? $"{dev.Alias} is currently unreachable on LAN ({fetchErr}). Open Golem Play on the handheld and click Refresh."
+                    ? $"{dev.Alias} is currently unreachable on LAN ({fetchErr}). Open Golem on the handheld and click Refresh."
                     : $"Waiting for {dev.Alias} to report its installed games...");
             GamesStack.Children.Add(new TextBlock
             {
@@ -741,7 +741,7 @@ public partial class HandheldWorkspaceView : UserControl
         {
             GamesStack.Children.Add(new TextBlock
             {
-                Text = $"No games installed on {dev.Alias} yet. Install games from Downloads on Golem Play — only what is installed on {dev.Alias} will appear here.",
+                Text = $"No games installed on {dev.Alias} yet. Install games from Downloads on Golem — only what is installed on {dev.Alias} will appear here.",
                 Foreground = Brush.Parse("#94A3B8"),
                 FontSize = 12.5,
                 TextWrapping = TextWrapping.Wrap,
@@ -1358,7 +1358,7 @@ public partial class HandheldWorkspaceView : UserControl
         if (pin.Length != 6)
         {
             LinkDeviceStatusText.Foreground = Brush.Parse("#F87171");
-            LinkDeviceStatusText.Text = "Please enter the exact 6-digit PIN displayed on Golem Play.";
+            LinkDeviceStatusText.Text = "Please enter the exact 6-digit PIN displayed on Golem.";
             LinkDeviceStatusText.IsVisible = true;
             return;
         }

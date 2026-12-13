@@ -5,7 +5,7 @@ Always read `golem_context.json` → `toolchain[]` for the exact resolved `path`
 - Managed downloads live in `toolchain/<scope>/<id>/`
 - Built-in Golem scripts live in `toolchain/bundled/<id>/`
 - External user-linked tools are stored in `golem_toolchain_links.json`
-- **On-Demand Installation (`download_tools_as_needed`):** By default (`true`), users do not have to pre-download tools before starting a task. If a required toolchain tool is `NotInstalled`, run `Golem.exe --ensure-toolchain <n64|ps1|ps2|pc|shared|all>` (or `Golem.exe --install-tool <id>`) so Golem downloads, installs, and dependency-sorts them via its multi-stream downloader before proceeding.
+- **On-Demand Installation (`download_tools_as_needed`):** By default (`true`), users do not have to pre-download tools before starting a task. If a required toolchain tool is `NotInstalled`, run `Kiln.exe --ensure-toolchain <n64|ps1|ps2|pc|shared|all>` (or `Kiln.exe --install-tool <id>`) so Kiln downloads, installs, and dependency-sorts them via its multi-stream downloader before proceeding.
 
 ## Baseline (`shared`) — Required Core & Cross-Platform Optionals
 

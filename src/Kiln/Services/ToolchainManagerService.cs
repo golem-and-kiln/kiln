@@ -192,7 +192,8 @@ public sealed class ToolchainManagerService
         var dir = new DirectoryInfo(baseDir);
         for (int i = 0; i < 10 && dir is not null; i++)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "src", "Golem.Build", "Golem.Build.csproj"))
+            if (File.Exists(Path.Combine(dir.FullName, "src", "Kiln", "Kiln.csproj"))
+                || File.Exists(Path.Combine(dir.FullName, "src", "Golem.Build", "Golem.Build.csproj"))
                 || File.Exists(Path.Combine(dir.FullName, "src", "Golem.csproj")))
             {
                 return dir.FullName;

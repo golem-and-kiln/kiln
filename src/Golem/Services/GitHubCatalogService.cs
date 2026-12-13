@@ -5,18 +5,21 @@ using Golem.Sync;
 namespace Golem.Play.Services;
 
 /// <summary>
-/// Loads Golem Play's default public game catalog directly from the <c>sheeshfr-mods</c> GitHub
-/// organization repositories (excluding <c>farcry-sheesh-mod</c>, <c>.github</c>, and <c>golem</c>).
+/// Loads Golem's default public game catalog directly from the <c>Golem-and-Kiln</c> GitHub
+/// organization repositories (excluding <c>farcry-sheesh-mod</c>, <c>.github</c>, <c>golem</c>, and <c>kiln</c>),
+/// with automatic fallback to <c>sheeshfr-mods</c> during org rename transition.
 /// </summary>
 public sealed class GitHubCatalogService : IDisposable
 {
-    public const string DefaultOrg = "sheeshfr-mods";
+    public const string DefaultOrg = "Golem-and-Kiln";
+    public const string LegacyOrg = "sheeshfr-mods";
 
     private static readonly HashSet<string> ExcludedRepos = new(StringComparer.OrdinalIgnoreCase)
     {
         "farcry-sheesh-mod",
         ".github",
-        "golem"
+        "golem",
+        "kiln"
     };
 
     private static readonly Dictionary<string, (string GameId, string Title, string Platform)> KnownGolemRepos =
@@ -42,11 +45,11 @@ public sealed class GitHubCatalogService : IDisposable
     public GitHubCatalogService()
     {
         _apiHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        _apiHttp.DefaultRequestHeaders.UserAgent.ParseAdd("GolemPlay-Catalog/1.0");
+        _apiHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Golem-Catalog/1.0");
         _apiHttp.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
         _plainHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
-        _plainHttp.DefaultRequestHeaders.UserAgent.ParseAdd("GolemPlay-Catalog/1.0");
+        _plainHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Golem-Catalog/1.0");
 
         var noRedirectHandler = new HttpClientHandler
         {
@@ -54,7 +57,7 @@ public sealed class GitHubCatalogService : IDisposable
             AutomaticDecompression = DecompressionMethods.All
         };
         _noRedirectAuthHttp = new HttpClient(noRedirectHandler) { Timeout = TimeSpan.FromMinutes(5) };
-        _noRedirectAuthHttp.DefaultRequestHeaders.UserAgent.ParseAdd("GolemPlay-Catalog/1.0");
+        _noRedirectAuthHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Golem-Catalog/1.0");
     }
 
     public static bool IsGolemGameRepo(
@@ -166,44 +169,68 @@ public sealed class GitHubCatalogService : IDisposable
         string? org = null,
         CancellationToken ct = default)
     {
-        const string cleanOrg = DefaultOrg;
+        string primaryOrg = string.IsNullOrWhiteSpace(org) ? DefaultOrg : org.Trim();
+        var orgCandidates = string.Equals(primaryOrg, LegacyOrg, StringComparison.OrdinalIgnoreCase)
+            ? new[] { primaryOrg }
+            : new[] { primaryOrg, LegacyOrg };
 
+        string cleanOrg = primaryOrg;
         try
         {
-            using var req = new HttpRequestMessage(
-                HttpMethod.Get,
-                $"https://api.github.com/orgs/{Uri.EscapeDataString(cleanOrg)}/repos?per_page=100&type=public&sort=updated");
-            using HttpResponseMessage resp = await _apiHttp.SendAsync(req, ct).ConfigureAwait(false);
-
-            if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+            HttpResponseMessage? resp = null;
+            foreach (string candidateOrg in orgCandidates)
             {
-                return ([], $"GitHub org '{cleanOrg}' returned HTTP {(int)resp.StatusCode}.");
-            }
-            if (!resp.IsSuccessStatusCode)
-            {
-                return ([], $"GitHub catalog returned HTTP {(int)resp.StatusCode}.");
-            }
-
-            string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            List<CatalogGameItem> items = ParseOrgReposJson(body, cleanOrg);
-
-            if (items.Count > 0)
-            {
-                await Parallel.ForEachAsync(
-                    items,
-                    new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-                    async (item, tokenCt) =>
-                    {
-                        await Task.WhenAll(
-                            PopulateLatestReleaseAsync(item, tokenCt),
-                            PopulateCatalogManifestAsync(item, tokenCt)).ConfigureAwait(false);
-                    }).ConfigureAwait(false);
+                cleanOrg = candidateOrg;
+                using var req = new HttpRequestMessage(
+                    HttpMethod.Get,
+                    $"https://api.github.com/orgs/{Uri.EscapeDataString(cleanOrg)}/repos?per_page=100&type=public&sort=updated");
+                HttpResponseMessage attemptResp = await _apiHttp.SendAsync(req, ct).ConfigureAwait(false);
+                if (attemptResp.StatusCode == HttpStatusCode.NotFound && candidateOrg != orgCandidates[^1])
+                {
+                    attemptResp.Dispose();
+                    continue;
+                }
+                resp = attemptResp;
+                break;
             }
 
-            string? note = items.Count == 0
-                ? $"No public game repos visible in {cleanOrg}."
-                : null;
-            return (items, note);
+            if (resp is null)
+            {
+                return ([], $"GitHub org '{primaryOrg}' returned HTTP 404.");
+            }
+
+            using (resp)
+            {
+                if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    return ([], $"GitHub org '{cleanOrg}' returned HTTP {(int)resp.StatusCode}.");
+                }
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return ([], $"GitHub catalog returned HTTP {(int)resp.StatusCode}.");
+                }
+
+                string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                List<CatalogGameItem> items = ParseOrgReposJson(body, cleanOrg);
+
+                if (items.Count > 0)
+                {
+                    await Parallel.ForEachAsync(
+                        items,
+                        new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+                        async (item, tokenCt) =>
+                        {
+                            await Task.WhenAll(
+                                PopulateLatestReleaseAsync(item, tokenCt),
+                                PopulateCatalogManifestAsync(item, tokenCt)).ConfigureAwait(false);
+                        }).ConfigureAwait(false);
+                }
+
+                string? note = items.Count == 0
+                    ? $"No public game repos visible in {cleanOrg}."
+                    : null;
+                return (items, note);
+            }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

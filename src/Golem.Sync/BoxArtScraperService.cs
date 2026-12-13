@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Golem.Sync;
 
 /// <summary>
-/// Clean-room, keyless-by-default box-art scraper shared by Golem Build and Golem Play.
+/// Clean-room, keyless-by-default box-art scraper shared by Kiln and Golem.
 /// Prioritizes vertical ~2:3 posters (explicit repo CoverUrl -> optional SteamGridDB 600x900 ->
 /// keyless Lutris/IGDB 2x vertical cover -> keyless Steam 600x900 for PC -> aspect-ratio-scored
 /// Libretro Thumbnails &amp; Wikipedia fallback).
@@ -47,7 +47,7 @@ public static class BoxArtScraperService
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Golem/1.0 (+https://github.com/sheeshfr-mods/golem)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Golem/1.0 (+https://github.com/Golem-and-Kiln/golem)");
         return client;
     }
 

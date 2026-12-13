@@ -95,7 +95,7 @@
                       Height="14"
                       Foreground="#71717A"
                       Data="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z" />
-            <TextBlock Text="Golem Play" VerticalAlignment="Center" />
+            <TextBlock Text="Golem" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
 
@@ -495,7 +495,7 @@
                       Height="17"
                       Foreground="#3B82F6"
                       Data="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z" />
-            <TextBlock Text="Golem Play"
+            <TextBlock Text="Golem"
                        FontSize="15.5"
                        FontWeight="Bold"
                        Foreground="#F8FAFC"
@@ -514,7 +514,7 @@
                              FontSize="13.5"
                              FontWeight="SemiBold"
                              Foreground="#F4F4F5" />
-                  <TextBlock Text="Require each Golem Play handheld to be linked once using its 6-digit PIN from the Handheld tab before downloading or syncing saves."
+                  <TextBlock Text="Require each Golem handheld to be linked once using its 6-digit PIN from the Handheld tab before downloading or syncing saves."
                              FontSize="11.5"
                              Foreground="#94A3B8"
                              LineHeight="17"
@@ -536,7 +536,7 @@
                            FontSize="13.5"
                            FontWeight="SemiBold"
                            Foreground="#F4F4F5" />
-                <TextBlock Text="Open Catalog on Golem Play and press Link Catalog Now to reveal its 6-digit PIN. Then open the Handheld tab in Golem, click Add New Device, enter that 6-digit PIN, and give the device a name."
+                <TextBlock Text="Open Catalog on Golem and press Link Catalog Now to reveal its 6-digit PIN. Then open the Handheld tab in Kiln, click Add New Device, enter that 6-digit PIN, and give the device a name."
                            FontSize="11.5"
                            Foreground="#94A3B8"
                            LineHeight="17"
@@ -584,7 +584,7 @@
 
               <Grid ColumnDefinitions="*,Auto" Margin="0,14">
                 <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,20,0" VerticalAlignment="Center">
-                  <TextBlock Text="Paired Golem Play Devices"
+                  <TextBlock Text="Paired Golem Devices"
                              FontSize="13.5"
                              FontWeight="SemiBold"
                              Foreground="#F4F4F5" />
@@ -617,7 +617,7 @@
                                FontSize="13.5"
                                FontWeight="SemiBold"
                                Foreground="#F4F4F5" />
-                    <TextBlock Text="Save files only transfer when you send them. Manually sends all PC port save files to the selected linked Golem Play handheld (existing differing saves on the handheld are backed up and staged safely)."
+                    <TextBlock Text="Save files only transfer when you send them. Manually sends all PC port save files to the selected linked Golem handheld (existing differing saves on the handheld are backed up and staged safely)."
                                FontSize="11.5"
                                Foreground="#94A3B8"
                                LineHeight="17"

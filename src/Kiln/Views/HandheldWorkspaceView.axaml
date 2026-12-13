@@ -172,7 +172,7 @@
       </Border>
     </Grid>
 
-    <!-- LAYER 3: Add New Device Modal Overlay (Device Name + 6-Digit PIN from Golem Play) -->
+    <!-- LAYER 3: Add New Device Modal Overlay (Device Name + 6-Digit PIN from Golem) -->
     <Border x:Name="LinkDeviceModalOverlay"
             Background="#B8000000"
             IsVisible="False"
@@ -199,7 +199,7 @@
                        TextWrapping="Wrap" />
           </Grid>
 
-          <TextBlock Text="Open Golem Play on your handheld and press Link Catalog Now to show its 6-digit PIN. Enter that PIN and a name for this device below."
+          <TextBlock Text="Open Golem on your handheld and press Link Catalog Now to show its 6-digit PIN. Enter that PIN and a name for this device below."
                      FontSize="12.5"
                      LineHeight="18"
                      Foreground="#CBD5E1"

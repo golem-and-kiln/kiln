@@ -223,7 +223,7 @@ public sealed class GameLauncherService
         string effectiveRomPath = useProton && !string.IsNullOrWhiteSpace(romPath) ? ToProtonPath(romPath) : (romPath ?? "");
         string effectiveMemcardDir = useProton ? ToProtonPath(memcardDir) : memcardDir;
 
-        // Apply per-game Golem Play controls + rom_path into settings.json before launch
+        // Apply per-game Golem controls + rom_path into settings.json before launch
         GameControlsConfig controlsCfg = _storage.LoadOrCreateControls(game.GameId, game.Platform);
         PortControlsTranslator.ApplyControlsToSettingsJson(settingsFile, controlsCfg);
         if (!string.IsNullOrWhiteSpace(effectiveRomPath))
@@ -695,7 +695,7 @@ public sealed class GameLauncherService
                 SyncUserdataBack(game.ActiveReleaseDir, exeDir, memcardDir, inGameReportsDir, settingsFile, enableBugReporting);
             }
 
-            // Stamp any newly created or modified saves with origin "Golem Play"
+            // Stamp any newly created or modified saves with origin "Golem"
             _storage.ScanAndMarkLocalPlaySaves(game.GameId);
             if (enableBugReporting)
             {
@@ -1052,7 +1052,7 @@ public sealed class GameLauncherService
         }
         env["WINEDEBUG"] = developerMode ? "err+all,fixme-all" : "err+all";
 
-        // Strip Golem Play UI scaling & all inherited container/runtime vars that break nested Sniper/Proton spawns.
+        // Strip Golem UI scaling & all inherited container/runtime vars that break nested Sniper/Proton spawns.
         env.Remove("AVALONIA_GLOBAL_SCALE_FACTOR");
         env.Remove("AVALONIA_SCREEN_SCALE_FACTORS");
         env.Remove("PYTHONHOME");

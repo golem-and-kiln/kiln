@@ -780,7 +780,7 @@ public partial class PortWorkspaceView : UserControl
         }
         else if (_controlsJustUpdated)
         {
-            ControlsUpdateStatusText.Text = "Default controls updated locally ✓ — ships to Golem Play on the next GitHub release.";
+            ControlsUpdateStatusText.Text = "Default controls updated locally ✓ — ships to Golem on the next GitHub release.";
             ControlsUpdateStatusText.Foreground = ParseBrush("#6EE7B7");
             UpdateControlsBtn.Content = "Update Controls";
             UpdateControlsBtn.Background = ParseBrush("#065F46");
@@ -789,7 +789,7 @@ public partial class PortWorkspaceView : UserControl
         }
         else
         {
-            ControlsUpdateStatusText.Text = "Canonical default controls — updates apply to local builds here and ship to Golem Play on the next release.";
+            ControlsUpdateStatusText.Text = "Canonical default controls — updates apply to local builds here and ship to Golem on the next release.";
             ControlsUpdateStatusText.Foreground = ParseBrush("#94A3B8");
             UpdateControlsBtn.Content = "Update Controls";
             UpdateControlsBtn.Background = ParseBrush("#1E293B");

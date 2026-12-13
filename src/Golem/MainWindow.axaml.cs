@@ -440,7 +440,7 @@ public partial class MainWindow : Window
         if (wiredDisc is not null && !string.IsNullOrWhiteSpace(wiredDisc.HostIp))
         {
             int port = wiredDisc.HttpPort > 0 ? wiredDisc.HttpPort : GolemSyncDefaults.DefaultBuildPort;
-            string alias = string.IsNullOrWhiteSpace(wiredDisc.Alias) ? "Build PC" : wiredDisc.Alias.Trim();
+            string alias = string.IsNullOrWhiteSpace(wiredDisc.Alias) ? "Kiln PC" : wiredDisc.Alias.Trim();
             return (wiredDisc.HostIp.Trim(), port, alias);
         }
 
@@ -571,13 +571,13 @@ public partial class MainWindow : Window
                 return new DeviceLinkResponse
                 {
                     Success = false,
-                    Message = "Incorrect 6-digit PIN or Link Catalog popup is not open on Golem Play."
+                    Message = "Incorrect 6-digit PIN or Link Catalog popup is not open on Golem."
                 };
             }
             _activePairingPin = null;
         }
 
-        string buildAlias = string.IsNullOrWhiteSpace(req.BuildAlias) ? "Build PC" : req.BuildAlias.Trim();
+        string buildAlias = string.IsNullOrWhiteSpace(req.BuildAlias) ? "Kiln PC" : req.BuildAlias.Trim();
         string buildHost = (req.BuildHost ?? "").Trim();
         int buildPort = req.BuildPort > 0 ? req.BuildPort : GolemSyncDefaults.DefaultBuildPort;
         string assignedName = (req.AssignedDeviceName ?? "").Trim();
@@ -1534,7 +1534,7 @@ public partial class MainWindow : Window
 
         InfoSummaryText.Text = !string.IsNullOrWhiteSpace(meta?.Summary)
             ? meta.Summary
-            : "No summary provided by Golem Build yet.";
+            : "No summary provided by Kiln yet.";
 
         bool hasNotes = !string.IsNullOrWhiteSpace(meta?.Notes);
         InfoNotesSection.IsVisible = hasNotes;
@@ -1572,7 +1572,7 @@ public partial class MainWindow : Window
             InfoYouBringStatusBadge.Background = Brush.Parse("#132A1F");
             InfoYouBringStatusBadge.BorderBrush = Brush.Parse("#16A34A");
             InfoYouBringPrimaryText.Text = "No retail ROM or disc image required.";
-            InfoYouBringDetailText.Text = "This is a native PC port — ready to launch straight from Golem Play.";
+            InfoYouBringDetailText.Text = "This is a native PC port — ready to launch straight from Golem.";
             InfoYouBringActionsPanel.IsVisible = false;
             return;
         }
@@ -1605,8 +1605,8 @@ public partial class MainWindow : Window
             InfoYouBringStatusBadge.Background = Brush.Parse("#2A1E0E");
             InfoYouBringStatusBadge.BorderBrush = Brush.Parse("#D97706");
 
-            string romsHint = Path.Combine("GolemPlayData", "ROMs") + Path.DirectorySeparatorChar;
-            InfoYouBringDetailText.Text = $"Drop your legally owned copy into {romsHint} — Golem Play appraises it read-only and pairs it automatically (nothing is dumped or extracted).";
+            string romsHint = Path.Combine("GolemData", "ROMs") + Path.DirectorySeparatorChar;
+            InfoYouBringDetailText.Text = $"Drop your legally owned copy into {romsHint} — Golem appraises it read-only and pairs it automatically (nothing is dumped or extracted).";
 
             InfoYouBringRescanBtn.IsVisible = true;
             InfoYouBringOpenRomsBtn.Classes.Set("secondaryPillBtn", false);
@@ -2014,8 +2014,8 @@ public partial class MainWindow : Window
                 Child = new TextBlock
                 {
                     Text = primary
-                        ? "★ Primary Device — saves auto-sync with Golem Build before launch & after exit."
-                        : "Beta / Secondary Device — saves stay local unless manually sent (Mark as Primary in Golem Build to auto-sync).",
+                        ? "★ Primary Device — saves auto-sync with Kiln before launch & after exit."
+                        : "Beta / Secondary Device — saves stay local unless manually sent (Mark as Primary in Kiln to auto-sync).",
                     FontSize = 12,
                     FontWeight = primary ? FontWeight.SemiBold : FontWeight.Normal,
                     Foreground = Brush.Parse(primary ? "#FEF08A" : "#94A3B8"),
@@ -2394,7 +2394,7 @@ public partial class MainWindow : Window
 
             string ghSourceLabel = $"github.com/orgs/{org}";
             string sourceSummary = usedReversePushFallback
-                ? $"{ghSourceLabel} + {(!string.IsNullOrWhiteSpace(_lastWorkingBuildTarget?.Label) ? _lastWorkingBuildTarget.Value.Label : "Build PC")}"
+                ? $"{ghSourceLabel} + {(!string.IsNullOrWhiteSpace(_lastWorkingBuildTarget?.Label) ? _lastWorkingBuildTarget.Value.Label : "Kiln PC")}"
                 : (lanFetched is not null
                     ? $"{ghSourceLabel} + {workingTarget.Label}"
                     : ghSourceLabel);
@@ -2653,7 +2653,7 @@ public partial class MainWindow : Window
                 Task initialDone = await Task.WhenAny(tcs.Task, Task.Delay(ackSpan, ct));
                 if (initialDone != tcs.Task && !ackReceived)
                 {
-                    throw new TimeoutException($"No response from Golem Build PC for '{kind}' (verify Golem Build is open and USB/LAN link is active).");
+                    throw new TimeoutException($"No response from Kiln PC for '{kind}' (verify Kiln is open and USB/LAN link is active).");
                 }
                 remaining = timeout - ackSpan;
             }
@@ -2688,7 +2688,7 @@ public partial class MainWindow : Window
         if (IsWiredMode && (!IsWiredLinkConfigured || !env.IsDirectWired)) return;
         if (IsWirelessMode && env.IsDirectWired) return;
 
-        string label = string.IsNullOrWhiteSpace(env.SourceAlias) ? "Build PC" : env.SourceAlias.Trim();
+        string label = string.IsNullOrWhiteSpace(env.SourceAlias) ? "Kiln PC" : env.SourceAlias.Trim();
         if (env.IsDirectWired && !string.IsNullOrWhiteSpace(env.SourceHost))
         {
             int port = env.SourcePort > 0 ? env.SourcePort : GolemSyncDefaults.DefaultBuildPort;
@@ -2887,10 +2887,10 @@ public partial class MainWindow : Window
 
             if (devMode && wiredMode && IsWiredConnected)
             {
-                string wiredName = GetActiveWiredBuildPeer()?.Alias ?? "Golem Build PC";
+                string wiredName = GetActiveWiredBuildPeer()?.Alias ?? "Kiln PC";
                 DownloadsRetryBtn.IsVisible = false;
                 DownloadsEmptyTitleText.Text = $"Plugged into {wiredName} (USB-to-Ethernet)";
-                DownloadsEmptyHintText.Text = "Connected directly via USB-to-Ethernet — loading catalog from Golem Build...";
+                DownloadsEmptyHintText.Text = "Connected directly via USB-to-Ethernet — loading catalog from Kiln...";
                 DownloadsEmptyHintText.IsVisible = true;
                 EnqueuePendingRequest("refresh_catalog");
             }
@@ -2906,15 +2906,15 @@ public partial class MainWindow : Window
                 DownloadsEmptyTitleText.Text = "Connecting...";
                 DownloadsEmptyHintText.Text = devMode
                     ? (wiredMode
-                        ? "Waiting for Golem Build over USB-to-Ethernet — your installed Library games still work normally."
-                        : "Waiting for Golem Build on your local network — your installed Library games still work normally.")
+                        ? "Waiting for Kiln over USB-to-Ethernet — your installed Library games still work normally."
+                        : "Waiting for Kiln on your local network — your installed Library games still work normally.")
                     : "Waiting for the Golem catalog — your installed Library games still work normally.";
                 DownloadsEmptyHintText.IsVisible = true;
             }
             else if (devMode && ResolveBuildTarget() is null)
             {
                 DownloadsRetryBtn.IsVisible = true;
-                DownloadsEmptyTitleText.Text = wiredMode ? "Waiting for USB-to-Ethernet PC" : "No Golem Build PC Connected";
+                DownloadsEmptyTitleText.Text = wiredMode ? "Waiting for USB-to-Ethernet PC" : "No Kiln PC Connected";
                 DownloadsEmptyHintText.Text = wiredMode
                     ? "Plug in your USB-to-Ethernet adapter or USB-C cable with Golem open on your PC."
                     : "Open Golem on your Windows PC, or configure Developer settings.";
@@ -3339,8 +3339,8 @@ public partial class MainWindow : Window
         if (target is null && !canUseReversePush)
         {
             string msg = isGitHubItem
-                ? $"No GitHub Release binary is uploaded for {item.DisplayTitle} ({item.GitHubRepoFullName}) yet, and no Golem Build PC is connected."
-                : "No Golem Build PC connected.";
+                ? $"No GitHub Release binary is uploaded for {item.DisplayTitle} ({item.GitHubRepoFullName}) yet, and no Kiln PC is connected."
+                : "No Kiln PC connected.";
             _lastDownloadError = msg;
             SetStatus(msg);
             if (showCompletionPopup && isGitHubItem)
@@ -3533,7 +3533,7 @@ public partial class MainWindow : Window
             if (unlinked)
             {
                 CleanupCancelledDownloadArtifacts(item, wasAlreadyInstalled, preExistingRomPath, tmpZip, dlRomPath);
-                _lastDownloadError = "Download severed: this device was unlinked from Golem Build.";
+                _lastDownloadError = "Download severed: this device was unlinked from Kiln.";
                 SetStatus(_lastDownloadError);
                 if (showProgressOverlay) HideProgressOverlay();
                 if (showCompletionPopup || showProgressOverlay)
@@ -4188,11 +4188,11 @@ public partial class MainWindow : Window
             string verDisplay = PortVersionService.FormatDisplay(GetEffectivePortVersion(currentGame));
             if (!ok && IsDevMode && !HasActiveDevPcConnection)
             {
-                SetStatus($"Not connected to Golem Build — could not check updates ({verDisplay} installed).");
+                SetStatus($"Not connected to Kiln — could not check updates ({verDisplay} installed).");
                 ShowPopupModal(
                     "UNAVAILABLE",
                     "Could Not Check for Updates",
-                    $"Not connected to Golem Build — could not check updates for {title} ({verDisplay} installed).",
+                    $"Not connected to Kiln — could not check updates for {title} ({verDisplay} installed).",
                     isError: true);
             }
             else
@@ -4344,7 +4344,7 @@ public partial class MainWindow : Window
                     }
                     if (syncedReports > 0)
                     {
-                        SetStatus(syncedReports == 1 ? lastReportMsg : $"Synced {syncedReports} in-game bug report(s) to Golem Build.");
+                        SetStatus(syncedReports == 1 ? lastReportMsg : $"Synced {syncedReports} in-game bug report(s) to Kiln.");
                     }
                 }
                 else
@@ -4460,7 +4460,7 @@ public partial class MainWindow : Window
         (string Host, int Port)? target = ResolveBuildTarget();
         if (target is null && !CanReachAnyBuildPeer())
         {
-            SetStatus("No Golem Build PC found on LAN. Enter PC IP in Settings.");
+            SetStatus("No Kiln PC found on LAN. Enter PC IP in Settings.");
             return;
         }
 
@@ -4498,7 +4498,7 @@ public partial class MainWindow : Window
             {
                 if (!CanReachAnyBuildPeer())
                 {
-                    string noPeer = "No Golem Build PC found on LAN. Enter PC IP in Settings.";
+                    string noPeer = "No Kiln PC found on LAN. Enter PC IP in Settings.";
                     SetStatus(noPeer);
                     return (false, null, noPeer);
                 }
@@ -4513,7 +4513,7 @@ public partial class MainWindow : Window
                 return ParseReverseSaveSendResult(res.Message);
             }
 
-            SaveRevisionState rev = _storage.RefreshSaveRevision(game.GameId, "Golem Play");
+            SaveRevisionState rev = _storage.RefreshSaveRevision(game.GameId, "Golem");
             SetStatus($"Packing & sending saves (r{rev.Revision}) for {game.GameTitle}...");
             await SaveStagingManager.CreateSaveZipAsync(
                 memcardDir,
@@ -4528,7 +4528,7 @@ public partial class MainWindow : Window
             SaveSyncResponse? resp = await _client.PushSavesAsync(target.Value.Host, target.Value.Port, game.GameId, tmpZip);
             if (resp is not null && resp.Status is SaveSyncStatus.AutoPromoted or SaveSyncStatus.Identical)
             {
-                _storage.RecordSyncedSaveRevision(game.GameId, Math.Max(1, rev.Revision), "Golem Play");
+                _storage.RecordSyncedSaveRevision(game.GameId, Math.Max(1, rev.Revision), "Golem");
             }
             string statusMsg = resp is null ? "Saves sent to PC." : $"PC Save Send: {resp.Status} — {resp.Message}";
             SetStatus(statusMsg);
@@ -4594,7 +4594,7 @@ public partial class MainWindow : Window
         (string Host, int Port)? target = ResolveBuildTarget();
         if (target is null && !CanReachAnyBuildPeer())
         {
-            const string msg = "No Golem Build PC connected on LAN. Link your PC first.";
+            const string msg = "No Kiln PC connected on LAN. Link your PC first.";
             SendAllSavesStatusText.Foreground = Brush.Parse("#F87171");
             SendAllSavesStatusText.Text = msg;
             SetStatus(msg);
@@ -4695,7 +4695,7 @@ public partial class MainWindow : Window
         (string Host, int Port)? target = ResolveBuildTarget();
         if (target is null)
         {
-            SetStatus("No Golem Build PC found on LAN. Enter PC IP in Settings.");
+            SetStatus("No Kiln PC found on LAN. Enter PC IP in Settings.");
             return;
         }
 
@@ -4710,7 +4710,7 @@ public partial class MainWindow : Window
                 string.Equals(c.GameId, game.GameId, StringComparison.OrdinalIgnoreCase));
             if (cat is not null && !string.IsNullOrEmpty(cat.SaveCompositeSha256))
             {
-                SaveRevisionState localRev = _storage.RefreshSaveRevision(game.GameId, "Golem Play");
+                SaveRevisionState localRev = _storage.RefreshSaveRevision(game.GameId, "Golem");
                 if (string.Equals(localRev.CompositeSha256, cat.SaveCompositeSha256, StringComparison.OrdinalIgnoreCase))
                 {
                     return;
@@ -4744,7 +4744,7 @@ public partial class MainWindow : Window
                 using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(3000));
                 await _client.PullSavesAsync(target.Value.Host, target.Value.Port, game.GameId, tmpZip, cts.Token);
 
-                SaveRevisionState localRev = _storage.RefreshSaveRevision(game.GameId, "Golem Play");
+                SaveRevisionState localRev = _storage.RefreshSaveRevision(game.GameId, "Golem");
                 SaveSyncResponse resp = await SaveStagingManager.StageAndEvaluateIncomingSaveZipAsync(
                     tmpZip,
                     _storage.GetGameMemcardDir(game.GameId),
@@ -4760,7 +4760,7 @@ public partial class MainWindow : Window
                 {
                     _storage.MarkAllCurrentSavesOrigin(game.GameId, "Golem");
                     RefreshLibrary();
-                    SetStatus($"Pre-launch save sync: loaded latest {game.GameTitle} saves from Golem Build.");
+                    SetStatus($"Pre-launch save sync: loaded latest {game.GameTitle} saves from Kiln.");
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or TimeoutException)
@@ -4804,10 +4804,10 @@ public partial class MainWindow : Window
                 return true;
             }
 
-            SetStatus($"Pulling saves for {game.GameTitle} from Golem Build...");
+            SetStatus($"Pulling saves for {game.GameTitle} from Kiln...");
             await _client.PullSavesAsync(target.Host, target.Port, game.GameId, tmpZip);
 
-            SaveRevisionState localRev = _storage.RefreshSaveRevision(game.GameId, "Golem Play");
+            SaveRevisionState localRev = _storage.RefreshSaveRevision(game.GameId, "Golem");
             SaveSyncResponse resp = await SaveStagingManager.StageAndEvaluateIncomingSaveZipAsync(
                 tmpZip,
                 _storage.GetGameMemcardDir(game.GameId),
@@ -4948,12 +4948,12 @@ public partial class MainWindow : Window
                 var (ok, _) = await UploadBugBundleWithReverseFallbackAsync(game.GameId, game.GameTitle, crashZip);
                 if (ok)
                 {
-                    return "Crash bug report automatically sent to Golem Build.";
+                    return "Crash bug report automatically sent to Kiln.";
                 }
             }
 
             BugBundlePacker.EnqueuePendingBugReport(_storage, game.GameId, game.GameTitle, crashZip);
-            return "Crash bug report saved locally and queued to sync when Golem Build is reachable.";
+            return "Crash bug report saved locally and queued to sync when Kiln is reachable.";
         }
         catch
         {
@@ -4984,7 +4984,7 @@ public partial class MainWindow : Window
 
             if (sent > 0)
             {
-                SetStatus($"Synced {sent} queued crash bug report(s) to Golem Build.");
+                SetStatus($"Synced {sent} queued crash bug report(s) to Kiln.");
             }
         }
         catch
@@ -5022,7 +5022,7 @@ public partial class MainWindow : Window
                     gameTitle,
                     zipPath,
                     ct: directCts.Token);
-                return (true, directRes?.Message ?? $"Uploaded {fileName} to Golem Build.");
+                return (true, directRes?.Message ?? $"Uploaded {fileName} to Kiln.");
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or TimeoutException)
             {
@@ -5047,7 +5047,7 @@ public partial class MainWindow : Window
             return (true, string.IsNullOrWhiteSpace(rev.Message) ? $"Synced {fileName} via wireless reverse pull." : rev.Message);
         }
 
-        return (false, "No Golem Build PC found on LAN.");
+        return (false, "No Kiln PC found on LAN.");
     }
 
     private async void OnSendBugBundleClicked(object? sender, RoutedEventArgs e)
@@ -5055,7 +5055,7 @@ public partial class MainWindow : Window
         if (_selectedGame is null) return;
         if (!IsBugReportingEnabledForLaunch || !CanReachAnyBuildPeer())
         {
-            SetStatus("Connect to Golem Build (Wireless or Wired) in Developer Mode to send bug bundles.");
+            SetStatus("Connect to Kiln (Wireless or Wired) in Developer Mode to send bug bundles.");
             return;
         }
 
@@ -5125,7 +5125,7 @@ public partial class MainWindow : Window
         StoragePathsText.Text = $"{_storage.RootDir} ({SyncPathHelper.FormatBytes(_storage.GetFreeSpaceBytes())} free)";
         UpdateRomsFolderStatusText();
         AppUpdateVersionText.Text = $"Installed Version: {AppVersionInfo.FormatDisplay(_currentBuild.Version)}";
-        SettingsVersionFooterText.Text = $"Golem Play {AppVersionInfo.FormatDisplay(_currentBuild.Version)}";
+        SettingsVersionFooterText.Text = $"Golem {AppVersionInfo.FormatDisplay(_currentBuild.Version)}";
         RefreshDevSgdbKeyUi();
         RefreshPairingUi();
         UpdateDevModeUi();
@@ -5269,7 +5269,7 @@ public partial class MainWindow : Window
         int paired = _pairedRomByGameId.Count;
         RomsFolderStatusText.Text = total > 0
             ? $"{_storage.RomsDir} — {total} ROM(s) found, {paired} paired with catalog/library projects (read-only; nothing is dumped or extracted)."
-            : $"{_storage.RomsDir} — Drop your retail ROMs/ISOs here and Golem Play automatically pairs them with matching catalog projects (read-only; nothing is dumped or extracted).";
+            : $"{_storage.RomsDir} — Drop your retail ROMs/ISOs here and Golem automatically pairs them with matching catalog projects (read-only; nothing is dumped or extracted).";
     }
 
     private List<RomProjectCandidate> CollectRomProjectCandidates()
@@ -5520,9 +5520,9 @@ public partial class MainWindow : Window
 
         UpdatePromptBadgeText.Text = "STEAM SHORTCUT";
         UpdatePromptTitleText.Text = "Do you want to add as non-steam game?";
-        UpdatePromptSubtitleText.Text = "Add Golem Play to your Steam Library so you can launch it directly from SteamOS Gaming Mode.";
+        UpdatePromptSubtitleText.Text = "Add Golem to your Steam Library so you can launch it directly from SteamOS Gaming Mode.";
         UpdatePromptListText.Text =
-            "• Adds Golem Play and its cover artwork directly to Steam Non-Steam Games.\n" +
+            "• Adds Golem and its cover artwork directly to Steam Non-Steam Games.\n" +
             "• In Desktop Mode, Steam may briefly restart in the background so Gaming Mode picks up the new shortcut.\n" +
             "• Note: If you choose No, you can still add it anytime later from Settings → General → Add Steam Shortcut.";
         UpdatePromptInstallBtn.Content = "Yes, Add Shortcut";
@@ -5968,7 +5968,7 @@ public partial class MainWindow : Window
         }
         else if (configured)
         {
-            WiredLinkStatusText.Text = "Enabled — plug in your USB-to-Ethernet adapter or USB-A to USB-C data cable to sync with Golem Build.";
+            WiredLinkStatusText.Text = "Enabled — plug in your USB-to-Ethernet adapter or USB-A to USB-C data cable to sync with Kiln.";
             WiredLinkStatusText.Foreground = Brush.Parse("#6EE7B7");
         }
         else
@@ -6250,7 +6250,7 @@ public partial class MainWindow : Window
                 string.Equals(p.PeerId, _storage.Settings.PairedBuildPeerId, StringComparison.OrdinalIgnoreCase));
             string latchedAlias = !string.IsNullOrWhiteSpace(latchedLive?.Alias)
                 ? latchedLive!.Alias.Trim()
-                : (!string.IsNullOrWhiteSpace(_storage.Settings.PairedBuildAlias) ? _storage.Settings.PairedBuildAlias : "Build PC");
+                : (!string.IsNullOrWhiteSpace(_storage.Settings.PairedBuildAlias) ? _storage.Settings.PairedBuildAlias : "Kiln PC");
 
             if (latchedLive is not null)
             {
@@ -6270,7 +6270,7 @@ public partial class MainWindow : Window
         else if (buildPeers.Count > 0)
         {
             PeerAnnouncement p = buildPeers[0];
-            string alias = string.IsNullOrWhiteSpace(p.Alias) ? "Build PC" : p.Alias.Trim();
+            string alias = string.IsNullOrWhiteSpace(p.Alias) ? "Kiln PC" : p.Alias.Trim();
             bool needsPin = p.RequiresPin;
             PcPeerBadge.Background = Brush.Parse(needsPin ? "#2B1F0E" : "#132A1F");
             PcPeerBadge.BorderBrush = Brush.Parse(needsPin ? "#F59E0B" : "#16A34A");
@@ -6365,7 +6365,7 @@ public partial class MainWindow : Window
                     if (seen.Add(key))
                     {
                         string alias = string.IsNullOrWhiteSpace(p.Alias) ? _storage.Settings.PairedBuildAlias : p.Alias.Trim();
-                        list.Add((p.HostIp, p.HttpPort, string.IsNullOrWhiteSpace(alias) ? "Build PC" : alias));
+                        list.Add((p.HostIp, p.HttpPort, string.IsNullOrWhiteSpace(alias) ? "Kiln PC" : alias));
                     }
                 }
             }
@@ -6377,7 +6377,7 @@ public partial class MainWindow : Window
                 string key = $"{host}:{port}";
                 if (seen.Add(key))
                 {
-                    string alias = string.IsNullOrWhiteSpace(_storage.Settings.PairedBuildAlias) ? "Build PC" : _storage.Settings.PairedBuildAlias;
+                    string alias = string.IsNullOrWhiteSpace(_storage.Settings.PairedBuildAlias) ? "Kiln PC" : _storage.Settings.PairedBuildAlias;
                     list.Add((host, port, alias));
                 }
             }
@@ -6389,7 +6389,7 @@ public partial class MainWindow : Window
                 string key = $"{host}:{port}";
                 if (seen.Add(key))
                 {
-                    list.Add((host, port, _manualPeerAlias ?? _storage.Settings.PairedBuildAlias ?? "Build PC"));
+                    list.Add((host, port, _manualPeerAlias ?? _storage.Settings.PairedBuildAlias ?? "Kiln PC"));
                 }
             }
 
@@ -6414,7 +6414,7 @@ public partial class MainWindow : Window
                 string key = $"{p.HostIp}:{p.HttpPort}";
                 if (seen.Add(key))
                 {
-                    string alias = string.IsNullOrWhiteSpace(p.Alias) ? "Build PC" : p.Alias.Trim();
+                    string alias = string.IsNullOrWhiteSpace(p.Alias) ? "Kiln PC" : p.Alias.Trim();
                     list.Add((p.HostIp, p.HttpPort, alias));
                 }
             }
@@ -6427,7 +6427,7 @@ public partial class MainWindow : Window
             string key = $"{host}:{port}";
             if (seen.Add(key))
             {
-                list.Add((host, port, _manualPeerAlias ?? "Build PC"));
+                list.Add((host, port, _manualPeerAlias ?? "Kiln PC"));
             }
         }
 
@@ -6452,7 +6452,7 @@ public partial class MainWindow : Window
         string localIp = LanDiscoveryService.GetPrimaryLocalIp();
         int port = _server?.IsRunning == true ? _server.ListenPort : _storage.Settings.HttpPort;
         LinkPinDisplayText.Text = $"{pin[..3]} {pin[3..]}";
-        LinkPinStatusText.Text = $"Waiting for Golem Build to connect... (Handheld IP: {localIp}:{port})";
+        LinkPinStatusText.Text = $"Waiting for Kiln to connect... (Handheld IP: {localIp}:{port})";
         LinkPinOverlay.IsVisible = true;
         SyncGamepadFocusForOpenModal(CancelLinkPinBtn);
         _ = _discovery?.SendImmediateAnnounceAsync(requestReplies: true);
@@ -6482,9 +6482,9 @@ public partial class MainWindow : Window
         _client.AuthToken = null;
 
         PairStatusText.Foreground = Brush.Parse("#CBD5E1");
-        PairStatusText.Text = "Unlinked from previous Golem Build PC.";
+        PairStatusText.Text = "Unlinked from previous Kiln PC.";
         PairStatusText.IsVisible = true;
-        SetStatus("Unlinked from Golem Build PC.");
+        SetStatus("Unlinked from Kiln PC.");
 
         UpdatePeersUi();
         ResetCatalogForConnectionChange(reloadCatalog: true);
@@ -6927,7 +6927,7 @@ public partial class MainWindow : Window
             string platLabel = item.Platform.ToUpperInvariant();
             string sourceLabel = string.Equals(item.SourceKind, "GitHub", StringComparison.OrdinalIgnoreCase)
                 ? $"GitHub ({item.GitHubRepoFullName})"
-                : "Connected Golem Build PC";
+                : "Connected Kiln PC";
             string sizeText = item.ReleaseAssetSizeBytes > 0
                 ? $"\nSize: {SyncPathHelper.FormatBytes(item.ReleaseAssetSizeBytes)}"
                 : "";
@@ -7154,14 +7154,14 @@ public partial class MainWindow : Window
             _storage.SaveUpdateState(state);
         }
         string verDisplay = AppVersionInfo.FormatDisplay(_currentBuild.Version);
-        items.Add($"Golem Play: updated to {verDisplay}");
+        items.Add($"Golem: updated to {verDisplay}");
 
         ResetUpdateBannerAnimationState();
         UpdateBanner.Background = Brush.Parse("#064E3B");
         UpdateBanner.BorderBrush = Brush.Parse("#10B981");
         UpdateBannerPill.Background = Brush.Parse("#059669");
         UpdateBannerBadgeText.Text = "UPDATED";
-        UpdateBannerText.Text = $"Golem Play updated to {verDisplay}. ROMs, Saves & Controls preserved.";
+        UpdateBannerText.Text = $"Golem updated to {verDisplay}. ROMs, Saves & Controls preserved.";
         UpdateBannerProgress.IsVisible = false;
         BannerInstallUpdateBtn.IsVisible = false;
         UpdateBanner.IsVisible = true;
@@ -7180,7 +7180,7 @@ public partial class MainWindow : Window
         if (_shuttingDown || _headlessRender || !_storage.Settings.AutoUpdateOnLaunch) return;
         await Dispatcher.UIThread.InvokeAsync(async () =>
         {
-            // Startup automatically checks Golem Play software updates only; game updates prompt when hitting Play.
+            // Startup automatically checks Golem software updates only; game updates prompt when hitting Play.
             await RunAppUpdateCheckAsync(isStartupAuto: true);
         });
     }
@@ -7206,8 +7206,8 @@ public partial class MainWindow : Window
         _checkingAppUpdates = true;
         CheckAppUpdatesBtn.IsEnabled = false;
         CheckAppUpdatesBtn.Content = "Checking...";
-        AppUpdateStatusText.Text = "Checking for Golem Play app updates...";
-        SetStatus("Checking for Golem Play app updates...");
+        AppUpdateStatusText.Text = "Checking for Golem app updates...";
+        SetStatus("Checking for Golem app updates...");
 
         try
         {
@@ -7231,11 +7231,11 @@ public partial class MainWindow : Window
             if (!appUpdateEligible)
             {
                 AppUpdateStatusText.Text = appRes.Message;
-                SetStatus($"Golem Play is up to date ({curVer}).");
+                SetStatus($"Golem is up to date ({curVer}).");
                 if (!isStartupAuto)
                 {
                     string summary = appRes.Message.StartsWith("Up to date", StringComparison.OrdinalIgnoreCase)
-                        ? $"Golem Play is already up to date ({curVer})."
+                        ? $"Golem is already up to date ({curVer})."
                         : $"No updates were found ({curVer}).\n\n{appRes.Message}";
                     ShowNoUpdatesPopup("No Updates Available", summary);
                 }
@@ -7243,14 +7243,14 @@ public partial class MainWindow : Window
             }
 
             string nextVer = AppVersionInfo.FormatDisplay(_pendingAppUpdate.Manifest!.Version);
-            string line = $"• Golem Play ({_pendingAppUpdate!.Source}): {curVer} → {nextVer}";
+            string line = $"• Golem ({_pendingAppUpdate!.Source}): {curVer} → {nextVer}";
             AppUpdateStatusText.Text = $"Update available: {nextVer} ({_pendingAppUpdate.Source}).";
-            SetStatus("Golem Play app update available.");
+            SetStatus("Golem app update available.");
 
             ShowUpdatePromptModal(
                 PendingUpdatePromptKind.AppUpdate,
                 "App Update Available",
-                "A new version of Golem Play is available. Would you like to download and install it?",
+                "A new version of Golem is available. Would you like to download and install it?",
                 "Install App Update",
                 [line]);
         }
@@ -7350,7 +7350,7 @@ public partial class MainWindow : Window
     {
         if (_checkingGameUpdates || _installingUpdate || _shuttingDown || _headlessRender) return;
         _checkingGameUpdates = true;
-        SetStatus("Checking wirelessly linked Golem Build PC for game updates...");
+        SetStatus("Checking wirelessly linked Kiln PC for game updates...");
 
         try
         {
@@ -7414,7 +7414,7 @@ public partial class MainWindow : Window
                 ShowUpdatePromptModal(
                     PendingUpdatePromptKind.GameUpdates,
                     "Game Updates Available",
-                    "Updates from your connected Golem Build PC are ready. Would you like to download and install them? Your save files will not be touched.",
+                    "Updates from your connected Kiln PC are ready. Would you like to download and install them? Your save files will not be touched.",
                     "Install Game Updates",
                     summaryLines);
             }
@@ -7479,7 +7479,7 @@ public partial class MainWindow : Window
         UpdatePromptOverlay.IsVisible = false;
 
         UpdateCheckResult appUpdate = _pendingAppUpdate;
-        ShowProgressOverlay("Updating Golem Play", $"Downloading v{appUpdate.Manifest.Version} ({appUpdate.Source})...", 0);
+        ShowProgressOverlay("Updating Golem", $"Downloading v{appUpdate.Manifest.Version} ({appUpdate.Source})...", 0);
 
         try
         {
@@ -7554,7 +7554,7 @@ public partial class MainWindow : Window
             InstallAppUpdateBtn.IsVisible = false;
             UpdateBanner.IsVisible = false;
             HideProgressOverlay();
-            ShowUpdateCompletePopup("Update Complete", $"• Golem Play: updated to v{appUpdate.Manifest.Version}");
+            ShowUpdateCompletePopup("Update Complete", $"• Golem: updated to v{appUpdate.Manifest.Version}");
         }
         catch (Exception ex)
         {
@@ -7822,7 +7822,7 @@ public partial class MainWindow : Window
             if (peer is not null)
             {
                 _probedManualHost = host;
-                _manualPeerAlias = string.IsNullOrWhiteSpace(peer.Alias) ? "Build PC" : peer.Alias.Trim();
+                _manualPeerAlias = string.IsNullOrWhiteSpace(peer.Alias) ? "Kiln PC" : peer.Alias.Trim();
                 _manualPeerRequiresPin = peer.RequiresPin;
                 SetStatus(peer.RequiresPin && !IsLatchedToBuild
                     ? $"Found {_manualPeerAlias} — enter its 6-digit Connection PIN above to pair."
@@ -9288,7 +9288,7 @@ public partial class MainWindow : Window
                     IsPrimaryDevice = true,
                     Items = []
                 });
-                Assert(IsPrimaryHandheld, "IsPrimaryHandheld must be true when active Build PC designates this device as Primary");
+                Assert(IsPrimaryHandheld, "IsPrimaryHandheld must be true when active Kiln PC designates this device as Primary");
                 HandleCatalogPushed(new CatalogPushEnvelope
                 {
                     SourceAlias = "TestBuild",
@@ -9411,41 +9411,62 @@ public partial class MainWindow : Window
                     && string.Equals(deduped[0].Metadata?.LibretroName, "Evergrace (USA)", StringComparison.Ordinal),
                     "MergeCatalogItems must preserve GitHub cover metadata fields when merging with LAN metadata");
 
-                // Verify GitHub org catalog exclusion & parsing (strictly sheeshfr-mods + *-golem)
+                // Verify GitHub org catalog exclusion & parsing (strictly Golem-and-Kiln + *-golem)
                 Assert(GitHubCatalogService.IsExcludedRepo("FarCry-Sheesh-Mod")
                     && GitHubCatalogService.IsExcludedRepo("farcry-sheesh-mod")
                     && GitHubCatalogService.IsExcludedRepo(".github")
                     && GitHubCatalogService.IsExcludedRepo("golem")
+                    && GitHubCatalogService.IsExcludedRepo("kiln")
+                    && GitHubCatalogService.IsExcludedRepo("KILN")
                     && GitHubCatalogService.IsExcludedRepo("random-util"),
-                    "GitHubCatalogService must exclude farcry-sheesh-mod, .github, golem, and non-golem repos");
+                    "GitHubCatalogService must exclude farcry-sheesh-mod, .github, golem, kiln, and non-golem repos");
                 Assert(!GitHubCatalogService.IsExcludedRepo("evergrace-golem")
                     && !GitHubCatalogService.IsExcludedRepo("midgard98-golem"),
                     "GitHubCatalogService must include -golem game repos");
                 Assert(!GitHubCatalogService.IsGolemGameRepo("evergrace-golem", "sheeshfr/evergrace-golem", "sheeshfr")
                     && !GitHubCatalogService.IsGolemGameRepo("foo-golem", "sheeshfr-utilities/foo-golem", "sheeshfr-utilities")
-                    && GitHubCatalogService.IsGolemGameRepo("evergrace-golem", "sheeshfr-mods/evergrace-golem", "sheeshfr-mods"),
-                    "GitHubCatalogService.IsGolemGameRepo must strictly require sheeshfr-mods org");
+                    && GitHubCatalogService.IsGolemGameRepo("evergrace-golem", "Golem-and-Kiln/evergrace-golem", "Golem-and-Kiln"),
+                    "GitHubCatalogService.IsGolemGameRepo must strictly require Golem-and-Kiln org");
+
+                // Verify legacy sheeshfr-mods PlaySettings auto-migration preserves zero-breakage upgrades
+                string migrateTempDir = Path.Combine(Path.GetTempPath(), $"golem_migrate_test_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(migrateTempDir);
+                try
+                {
+                    File.WriteAllText(Path.Combine(migrateTempDir, "play_settings.json"),
+                        "{\"UpdateGitHubRepo\":\"sheeshfr-mods/golem\",\"UpdateReleaseTag\":\"golem-play-v0.1.0-beta\",\"CatalogGitHubOrg\":\"sheeshfr-mods\"}");
+                    var migratedStorage = new HandheldStorageManager(migrateTempDir);
+                    Assert(string.Equals(migratedStorage.Settings.UpdateGitHubRepo, "Golem-and-Kiln/golem", StringComparison.Ordinal)
+                        && string.Equals(migratedStorage.Settings.UpdateReleaseTag, "golem-v0.1.0-beta", StringComparison.Ordinal)
+                        && string.Equals(migratedStorage.Settings.CatalogGitHubOrg, "Golem-and-Kiln", StringComparison.Ordinal),
+                        "HandheldStorageManager must auto-migrate legacy sheeshfr-mods settings to Golem-and-Kiln");
+                }
+                finally
+                {
+                    try { Directory.Delete(migrateTempDir, recursive: true); } catch { }
+                }
 
                 const string sampleOrgJson = "["
-                    + "{\"name\":\"FarCry-Sheesh-Mod\",\"full_name\":\"sheeshfr-mods/FarCry-Sheesh-Mod\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"mod\"},"
-                    + "{\"name\":\".github\",\"full_name\":\"sheeshfr-mods/.github\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"\"},"
-                    + "{\"name\":\"golem\",\"full_name\":\"sheeshfr-mods/golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":true,\"archived\":false,\"description\":\"pipeline\"},"
-                    + "{\"name\":\"random-util\",\"full_name\":\"sheeshfr-mods/random-util\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"utility\"},"
-                    + "{\"name\":\"other-user-golem\",\"full_name\":\"sheeshfr/other-user-golem\",\"owner\":{\"login\":\"sheeshfr\"},\"private\":false,\"archived\":false,\"description\":\"Not sheeshfr-mods\"},"
-                    + "{\"name\":\"other-org-golem\",\"full_name\":\"sheeshfr-utilities/other-org-golem\",\"owner\":{\"login\":\"sheeshfr-utilities\"},\"private\":false,\"archived\":false,\"description\":\"Not sheeshfr-mods\"},"
-                    + "{\"name\":\"evergrace-golem\",\"full_name\":\"sheeshfr-mods/evergrace-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"Evergrace\"},"
-                    + "{\"name\":\"jfg64-golem\",\"full_name\":\"sheeshfr-mods/jfg64-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"JFG\"},"
-                    + "{\"name\":\"twine64-golem\",\"full_name\":\"sheeshfr-mods/twine64-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"TWINE\"},"
-                    + "{\"name\":\"armorines64-golem\",\"full_name\":\"sheeshfr-mods/armorines64-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"Armorines\"},"
-                    + "{\"name\":\"bodyharvest64-golem\",\"full_name\":\"sheeshfr-mods/bodyharvest64-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"Body Harvest\"},"
-                    + "{\"name\":\"cvlod64-golem\",\"full_name\":\"sheeshfr-mods/cvlod64-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"CVLoD\"},"
-                    + "{\"name\":\"kabus22-golem\",\"full_name\":\"sheeshfr-mods/kabus22-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"Kabus 22\"},"
-                    + "{\"name\":\"mrfhps2-golem\",\"full_name\":\"sheeshfr-mods/mrfhps2-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"Michigan\"},"
-                    + "{\"name\":\"midgard98-golem\",\"full_name\":\"sheeshfr-mods/midgard98-golem\",\"owner\":{\"login\":\"sheeshfr-mods\"},\"private\":false,\"archived\":false,\"description\":\"Midgard\"}"
+                    + "{\"name\":\"FarCry-Sheesh-Mod\",\"full_name\":\"Golem-and-Kiln/FarCry-Sheesh-Mod\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"mod\"},"
+                    + "{\"name\":\".github\",\"full_name\":\"Golem-and-Kiln/.github\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"\"},"
+                    + "{\"name\":\"golem\",\"full_name\":\"Golem-and-Kiln/golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"frontend\"},"
+                    + "{\"name\":\"kiln\",\"full_name\":\"Golem-and-Kiln/kiln\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"workbench\"},"
+                    + "{\"name\":\"random-util\",\"full_name\":\"Golem-and-Kiln/random-util\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"utility\"},"
+                    + "{\"name\":\"other-user-golem\",\"full_name\":\"sheeshfr/other-user-golem\",\"owner\":{\"login\":\"sheeshfr\"},\"private\":false,\"archived\":false,\"description\":\"Not Golem-and-Kiln\"},"
+                    + "{\"name\":\"other-org-golem\",\"full_name\":\"sheeshfr-utilities/other-org-golem\",\"owner\":{\"login\":\"sheeshfr-utilities\"},\"private\":false,\"archived\":false,\"description\":\"Not Golem-and-Kiln\"},"
+                    + "{\"name\":\"evergrace-golem\",\"full_name\":\"Golem-and-Kiln/evergrace-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"Evergrace\"},"
+                    + "{\"name\":\"jfg64-golem\",\"full_name\":\"Golem-and-Kiln/jfg64-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"JFG\"},"
+                    + "{\"name\":\"twine64-golem\",\"full_name\":\"Golem-and-Kiln/twine64-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"TWINE\"},"
+                    + "{\"name\":\"armorines64-golem\",\"full_name\":\"Golem-and-Kiln/armorines64-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"Armorines\"},"
+                    + "{\"name\":\"bodyharvest64-golem\",\"full_name\":\"Golem-and-Kiln/bodyharvest64-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"Body Harvest\"},"
+                    + "{\"name\":\"cvlod64-golem\",\"full_name\":\"Golem-and-Kiln/cvlod64-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"CVLoD\"},"
+                    + "{\"name\":\"kabus22-golem\",\"full_name\":\"Golem-and-Kiln/kabus22-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"Kabus 22\"},"
+                    + "{\"name\":\"mrfhps2-golem\",\"full_name\":\"Golem-and-Kiln/mrfhps2-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"Michigan\"},"
+                    + "{\"name\":\"midgard98-golem\",\"full_name\":\"Golem-and-Kiln/midgard98-golem\",\"owner\":{\"login\":\"Golem-and-Kiln\"},\"private\":false,\"archived\":false,\"description\":\"Midgard\"}"
                     + "]";
                 List<CatalogGameItem> parsedOrg = GitHubCatalogService.ParseOrgReposJson(sampleOrgJson);
-                Assert(parsedOrg.Count == 9 && parsedOrg.All(i => i.GitHubRepoFullName!.StartsWith("sheeshfr-mods/", StringComparison.OrdinalIgnoreCase)),
-                    $"Expected 9 sheeshfr-mods -golem repos after filtering, got {parsedOrg.Count}");
+                Assert(parsedOrg.Count == 9 && parsedOrg.All(i => i.GitHubRepoFullName!.StartsWith("Golem-and-Kiln/", StringComparison.OrdinalIgnoreCase)),
+                    $"Expected 9 Golem-and-Kiln -golem repos after filtering, got {parsedOrg.Count}");
 
                 // Verify BoxArtScraperService dimension parsing, 2:3 aspect scoring, and Lutris/IGDB matching
                 byte[] synthPng = new byte[24];
@@ -9630,7 +9651,7 @@ public partial class MainWindow : Window
                     Platform = "n64",
                     PortVersion = "0.1.0",
                     SourceKind = "GitHub",
-                    GitHubRepoFullName = "sheeshfr-mods/test-golem"
+                    GitHubRepoFullName = "Golem-and-Kiln/test-golem"
                 };
                 ShowDownloadConfirmModal(confirmCatItem);
                 Assert(UpdatePromptOverlay.IsVisible && UpdatePromptBadgeText.Text == "CONFIRM DOWNLOAD",
@@ -9710,9 +9731,9 @@ public partial class MainWindow : Window
                     Assert(parsedMap!.TryGetMap("0", out var preservedEntry) && preservedEntry?.GetString("AppName") == "Existing Game"
                         && preservedEntry.TryGetMap("tags", out var preservedTags) && preservedTags?.GetString("0") == "favorite",
                         "Existing Non-Steam shortcut and its tags must remain intact");
-                    Assert(parsedMap.TryGetMap("1", out var golemEntry) && golemEntry?.GetString("AppName") == "Golem Play"
+                    Assert(parsedMap.TryGetMap("1", out var golemEntry) && golemEntry?.GetString("AppName") == "Golem"
                         && golemEntry.GetString("Exe") == "\"/home/deck/GolemPlayApp/launch_golem_play.sh\"",
-                        "Inserted Golem Play shortcut must serialize AppName and quoted Exe cleanly");
+                        "Inserted Golem shortcut must serialize AppName and quoted Exe cleanly");
                     string expectedGrid = Path.Combine(tempSteamRoot, "grid", $"{firstInsert.AppId}p.png");
                     Assert(File.Exists(expectedGrid), "Grid portrait artwork must be populated for Gaming Mode");
                 }
@@ -9743,8 +9764,8 @@ public partial class MainWindow : Window
                     Platform = "n64",
                     PortVersion = "2.1.0",
                     SourceKind = "GitHub",
-                    GitHubRepoFullName = "sheeshfr-mods/unowned-golem",
-                    ReleaseDownloadApiUrl = "https://api.github.com/repos/sheeshfr-mods/unowned-golem/releases/assets/1"
+                    GitHubRepoFullName = "Golem-and-Kiln/unowned-golem",
+                    ReleaseDownloadApiUrl = "https://api.github.com/repos/Golem-and-Kiln/unowned-golem/releases/assets/1"
                 };
                 _catalog.Insert(0, unownedCatItem);
                 SwitchPage(PageCatalog);
@@ -10111,9 +10132,9 @@ public partial class MainWindow : Window
                     Assert(noteContent.Contains("--- Launch Diagnostics Summary ---", StringComparison.Ordinal)
                         && noteContent.Contains("[Attempt: Primary]", StringComparison.Ordinal),
                         "Crash zip note.txt must inline Launch Diagnostics Summary");
-                    Assert(sysContent.Contains("Golem Play Version:", StringComparison.Ordinal)
+                    Assert(sysContent.Contains("Golem Version:", StringComparison.Ordinal)
                         && sysContent.Contains("OS Description:", StringComparison.Ordinal),
-                        "Crash zip system.txt must include Golem Play Version and OS Description");
+                        "Crash zip system.txt must include Golem Version and OS Description");
                 }
                 finally
                 {
@@ -10154,7 +10175,7 @@ public partial class MainWindow : Window
                     Task.Run(() => SaveStagingManager.CreateSaveZipAsync(remoteDir, "cvl-test", "Castlevania", "n64", "Deck", zipBlank, saveRevision: 3, baseRevision: 0))
                         .GetAwaiter().GetResult();
                     SaveSyncResponse autoBlankResp = Task.Run(() => SaveStagingManager.StageAndEvaluateIncomingSaveZipAsync(
-                        zipBlank, liveDir, stageDir, bakDir, "cvl-test", "Castlevania", "n64", seededRev, revFile, "Golem Play", forceOverwrite: false))
+                        zipBlank, liveDir, stageDir, bakDir, "cvl-test", "Castlevania", "n64", seededRev, revFile, "Golem", forceOverwrite: false))
                         .GetAwaiter().GetResult();
                     Assert(autoBlankResp.Status == SaveSyncStatus.ConflictHeld,
                         $"Auto-sync with blank GPK1 / BaseRevision=0 must hold conflict instead of overwriting populated save, got {autoBlankResp.Status}");
@@ -10164,7 +10185,7 @@ public partial class MainWindow : Window
                     // Manual force push of older real save over newer blank local save
                     File.WriteAllBytes(livePak, blankPak);
                     File.SetLastWriteTimeUtc(livePak, DateTime.UtcNow);
-                    SaveRevisionState blankRev = SaveRevisionTracker.RefreshAndGetState(liveDir, revFile, "cvl-test", "Golem Play");
+                    SaveRevisionState blankRev = SaveRevisionTracker.RefreshAndGetState(liveDir, revFile, "cvl-test", "Golem");
                     File.WriteAllBytes(remotePak, populatedPak);
                     File.SetLastWriteTimeUtc(remotePak, DateTime.UtcNow.AddHours(-2));
                     Task.Run(() => SaveStagingManager.CreateSaveZipAsync(remoteDir, "cvl-test", "Castlevania", "n64", "PC", zipReal, saveRevision: 1, baseRevision: 0))
@@ -10221,18 +10242,18 @@ public partial class MainWindow : Window
 
                     string? launchScript = new[]
                     {
-                        Path.Combine(AppContext.BaseDirectory, "LinuxAssets", "launch_golem_play.sh"),
-                        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "LinuxAssets", "launch_golem_play.sh"))
+                        Path.Combine(AppContext.BaseDirectory, "LinuxAssets", "launch_golem.sh"),
+                        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "LinuxAssets", "launch_golem.sh"))
                     }.FirstOrDefault(File.Exists);
-                    Assert(!string.IsNullOrWhiteSpace(launchScript), "launch_golem_play.sh must exist in LinuxAssets");
+                    Assert(!string.IsNullOrWhiteSpace(launchScript), "launch_golem.sh must exist in LinuxAssets");
                     string launchRaw = File.ReadAllText(launchScript!);
                     Assert(!launchRaw.Contains('\r')
-                        && launchRaw.Contains("exec \"$DIR/Golem.Play\"", StringComparison.Ordinal)
+                        && launchRaw.Contains("exec \"$DIR/Golem\"", StringComparison.Ordinal)
                         && launchRaw.Contains("pgrep", StringComparison.Ordinal),
-                        "launch_golem_play.sh must stay LF-only and enforce single-instance guard before exec");
+                        "launch_golem.sh must stay LF-only and enforce single-instance guard before exec");
                     Assert(launchRaw.Contains("_KILLED_ANY", StringComparison.Ordinal),
-                        "launch_golem_play.sh must wait briefly for freed sockets after replacing an existing instance");
-                    Console.WriteLine("[self-test] Single-instance lock, double-tap rejection & launch_golem_play.sh guard (OK)");
+                        "launch_golem.sh must wait briefly for freed sockets after replacing an existing instance");
+                    Console.WriteLine("[self-test] Single-instance lock, double-tap rejection & launch_golem.sh guard (OK)");
                 }
                 finally
                 {
@@ -10335,7 +10356,7 @@ public partial class MainWindow : Window
                     Height = 640;
                     SwitchPage(PageLibrary);
                     UpdateBannerBadgeText.Text = "UPDATE AVAILABLE";
-                    UpdateBannerText.Text = "A new version of Golem Play is available. Would you like to download and install it?";
+                    UpdateBannerText.Text = "A new version of Golem is available. Would you like to download and install it?";
                     BannerInstallUpdateBtn.Content = "Install App Update";
                     BannerInstallUpdateBtn.IsVisible = true;
                     UpdateBanner.IsVisible = true;
@@ -10392,7 +10413,7 @@ public partial class MainWindow : Window
                     Platform = "n64",
                     PortVersion = "1.0.0",
                     SourceKind = "GitHub",
-                    GitHubRepoFullName = "sheeshfr-mods/test-golem"
+                    GitHubRepoFullName = "Golem-and-Kiln/test-golem"
                 });
                 UpdateLayout();
                 UpdateGamepadFocusRingPosition();
@@ -10435,13 +10456,13 @@ public partial class MainWindow : Window
 
                 // 18. SteamOS Gaming Mode window-switcher preservation & X11 focus handoff selection
                 Assert(!ShouldHideLauncherWindowOnGameLaunch(isLinux: true, isGamingMode: true),
-                    "Golem Play must remain mapped in Gaming Mode so both Golem Play and the game appear in SteamOS window switcher");
+                    "Golem must remain mapped in Gaming Mode so both Golem and the game appear in SteamOS window switcher");
 
                 var preLaunchSet = new HashSet<nint> { (nint)0x2001 };
                 nint selectedGameWin = LinuxX11WindowHelper.SelectNewGameWindow(
                     new (nint, int, int, bool)[]
                     {
-                        ((nint)0x1001, 1920, 1200, true),  // Golem Play itself (must ignore)
+                        ((nint)0x1001, 1920, 1200, true),  // Golem itself (must ignore)
                         ((nint)0x2001, 1920, 1200, true),  // Pre-existing window (must ignore)
                         ((nint)0x3001, 1, 1, true),        // Tiny 1x1 helper window (must ignore)
                         ((nint)0x3002, 1280, 720, false),  // Unmapped Wine staging window (must ignore)

@@ -40,7 +40,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
     public GolemPlayUpdaterService()
     {
         _apiHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-        _apiHttp.DefaultRequestHeaders.UserAgent.ParseAdd("GolemPlay-Updater/1.0");
+        _apiHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Golem-Updater/1.0");
         _apiHttp.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
         var plainHandler = new SocketsHttpHandler
@@ -50,7 +50,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
             AutomaticDecompression = DecompressionMethods.All
         };
         _plainHttp = new HttpClient(plainHandler) { Timeout = TimeSpan.FromMinutes(15) };
-        _plainHttp.DefaultRequestHeaders.UserAgent.ParseAdd("GolemPlay-Updater/1.0");
+        _plainHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Golem-Updater/1.0");
 
         var noRedirectHandler = new HttpClientHandler
         {
@@ -58,7 +58,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
             AutomaticDecompression = DecompressionMethods.All
         };
         _noRedirectAuthHttp = new HttpClient(noRedirectHandler) { Timeout = TimeSpan.FromMinutes(5) };
-        _noRedirectAuthHttp.DefaultRequestHeaders.UserAgent.ParseAdd("GolemPlay-Updater/1.0");
+        _noRedirectAuthHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Golem-Updater/1.0");
 
         var rangeHandler = new SocketsHttpHandler
         {
@@ -73,7 +73,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
             DefaultRequestVersion = HttpVersion.Version11,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
         };
-        _rangeHttp.DefaultRequestHeaders.UserAgent.ParseAdd("GolemPlay-Updater/1.0");
+        _rangeHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Golem-Updater/1.0");
     }
 
     public async Task<UpdateCheckResult> CheckForUpdateAsync(
@@ -188,7 +188,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
             long expectedSize = isWin ? manifest.WindowsSizeBytes : manifest.LinuxSizeBytes;
             if (string.IsNullOrWhiteSpace(assetName))
             {
-                assetName = isWin ? "GolemPlay-win-x64.zip" : "GolemPlay-linux-x64.tar.gz";
+                assetName = isWin ? "Golem-win-x64.zip" : "Golem-linux-x64.tar.gz";
             }
 
             return new UpdateCheckResult
@@ -210,46 +210,93 @@ public sealed class GolemPlayUpdaterService : IDisposable
 
     private async Task<(UpdateCheckResult? Candidate, string? Error)> TryCheckGitHubAsync(PlaySettings settings, CancellationToken ct)
     {
-        string repo = string.IsNullOrWhiteSpace(settings.UpdateGitHubRepo) ? "sheeshfr-mods/golem" : settings.UpdateGitHubRepo.Trim();
-        string tag = string.IsNullOrWhiteSpace(settings.UpdateReleaseTag) ? "golem-play-v0.1.0-beta" : settings.UpdateReleaseTag.Trim();
+        string primaryRepo = string.IsNullOrWhiteSpace(settings.UpdateGitHubRepo) ? "Golem-and-Kiln/golem" : settings.UpdateGitHubRepo.Trim();
+        string primaryTag = string.IsNullOrWhiteSpace(settings.UpdateReleaseTag) ? "golem-v0.1.0-beta" : settings.UpdateReleaseTag.Trim();
+
+        var repoCandidates = new List<string> { primaryRepo };
+        if (!string.Equals(primaryRepo, "sheeshfr-mods/golem", StringComparison.OrdinalIgnoreCase))
+        {
+            repoCandidates.Add("sheeshfr-mods/golem");
+        }
+
+        var tagCandidates = new List<string> { primaryTag };
+        if (!string.Equals(primaryTag, "golem-v0.1.0-beta", StringComparison.OrdinalIgnoreCase))
+        {
+            tagCandidates.Add("golem-v0.1.0-beta");
+        }
+        if (!string.Equals(primaryTag, "golem-play-v0.1.0-beta", StringComparison.OrdinalIgnoreCase))
+        {
+            tagCandidates.Add("golem-play-v0.1.0-beta");
+        }
 
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
 
             bool isWin = OperatingSystem.IsWindows();
-            string escapedTag = Uri.EscapeDataString(tag);
-
-            // Fast path for public releases: 1 direct HTTP request for golem-play-manifest.json
-            UpdateCheckResult? directPublic = await TryFetchPublicManifestDirectAsync(repo, tag, escapedTag, isWin, timeoutCts.Token).ConfigureAwait(false);
-            if (directPublic is not null)
+            foreach (string repo in repoCandidates)
             {
-                return (directPublic, null);
+                foreach (string tag in tagCandidates)
+                {
+                    string escapedTag = Uri.EscapeDataString(tag);
+                    UpdateCheckResult? directPublic = await TryFetchPublicManifestDirectAsync(repo, tag, escapedTag, isWin, timeoutCts.Token).ConfigureAwait(false);
+                    if (directPublic is not null)
+                    {
+                        return (directPublic, null);
+                    }
+                }
             }
 
-            var (releaseDoc, tagStatus) = await FetchGitHubJsonWithStatusAsync(
-                $"https://api.github.com/repos/{repo}/releases/tags/{escapedTag}",
-                timeoutCts.Token).ConfigureAwait(false);
+            JsonDocument? releaseDoc = null;
+            HttpStatusCode? tagStatus = null;
+            string resolvedRepo = primaryRepo;
+            string resolvedTag = primaryTag;
+
+            foreach (string repo in repoCandidates)
+            {
+                foreach (string tag in tagCandidates)
+                {
+                    string escapedTag = Uri.EscapeDataString(tag);
+                    var (doc, status) = await FetchGitHubJsonWithStatusAsync(
+                        $"https://api.github.com/repos/{repo}/releases/tags/{escapedTag}",
+                        timeoutCts.Token).ConfigureAwait(false);
+                    tagStatus = status;
+                    if (doc is not null)
+                    {
+                        releaseDoc = doc;
+                        resolvedRepo = repo;
+                        resolvedTag = tag;
+                        break;
+                    }
+                    if (status != HttpStatusCode.NotFound) break;
+                }
+                if (releaseDoc is not null) break;
+            }
 
             if (releaseDoc is null && tagStatus == HttpStatusCode.NotFound)
             {
-                var (listDoc, _) = await FetchGitHubJsonWithStatusAsync(
-                    $"https://api.github.com/repos/{repo}/releases?per_page=10",
-                    timeoutCts.Token).ConfigureAwait(false);
-                if (listDoc is not null && listDoc.RootElement.ValueKind == JsonValueKind.Array)
+                foreach (string repo in repoCandidates)
                 {
-                    foreach (JsonElement rel in listDoc.RootElement.EnumerateArray())
+                    var (listDoc, _) = await FetchGitHubJsonWithStatusAsync(
+                        $"https://api.github.com/repos/{repo}/releases?per_page=10",
+                        timeoutCts.Token).ConfigureAwait(false);
+                    if (listDoc is not null && listDoc.RootElement.ValueKind == JsonValueKind.Array)
                     {
-                        string relTag = rel.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
-                        if (relTag.Contains("golem-play", StringComparison.OrdinalIgnoreCase))
+                        foreach (JsonElement rel in listDoc.RootElement.EnumerateArray())
                         {
-                            string raw = rel.GetRawText();
-                            releaseDoc = JsonDocument.Parse(raw);
-                            break;
+                            string relTag = rel.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+                            if (relTag.Contains("golem", StringComparison.OrdinalIgnoreCase))
+                            {
+                                releaseDoc = JsonDocument.Parse(rel.GetRawText());
+                                resolvedRepo = repo;
+                                resolvedTag = relTag;
+                                break;
+                            }
                         }
+                        listDoc.Dispose();
                     }
-                    listDoc.Dispose();
+                    if (releaseDoc is not null) break;
                 }
             }
 
@@ -264,7 +311,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
             using (releaseDoc)
             {
                 JsonElement root = releaseDoc.RootElement;
-                string relTagName = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() ?? tag : tag;
+                string relTagName = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() ?? resolvedTag : resolvedTag;
                 if (!root.TryGetProperty("assets", out var assetsEl) || assetsEl.ValueKind != JsonValueKind.Array)
                 {
                     return (null, "GitHub release has no attached assets.");
@@ -273,14 +320,18 @@ public sealed class GolemPlayUpdaterService : IDisposable
                 string? manifestApiUrl = null;
                 PlayUpdateManifest? manifest = null;
 
-                foreach (JsonElement asset in assetsEl.EnumerateArray())
+                foreach (string manifestName in new[] { "golem-manifest.json", "golem-play-manifest.json" })
                 {
-                    string name = asset.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
-                    if (string.Equals(name, "golem-play-manifest.json", StringComparison.OrdinalIgnoreCase))
+                    foreach (JsonElement asset in assetsEl.EnumerateArray())
                     {
-                        manifestApiUrl = asset.TryGetProperty("url", out var uEl) ? uEl.GetString() : null;
-                        break;
+                        string name = asset.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                        if (string.Equals(name, manifestName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            manifestApiUrl = asset.TryGetProperty("url", out var uEl) ? uEl.GetString() : null;
+                            break;
+                        }
                     }
+                    if (!string.IsNullOrWhiteSpace(manifestApiUrl)) break;
                 }
 
                 if (!string.IsNullOrWhiteSpace(manifestApiUrl))
@@ -332,7 +383,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
                 {
                     manifest = new PlayUpdateManifest
                     {
-                        Version = relTagName.Replace("golem-play-", "", StringComparison.OrdinalIgnoreCase).TrimStart('v'),
+                        Version = relTagName.Replace("golem-play-", "", StringComparison.OrdinalIgnoreCase).Replace("golem-", "", StringComparison.OrdinalIgnoreCase).TrimStart('v'),
                         BuildId = $"gh-{assetId}",
                         BuildUtc = updatedAt,
                         Tag = relTagName,
@@ -378,19 +429,28 @@ public sealed class GolemPlayUpdaterService : IDisposable
             using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             directCts.CancelAfter(TimeSpan.FromSeconds(3.5));
 
-            string manifestUrl = $"https://github.com/{repo}/releases/download/{escapedTag}/golem-play-manifest.json";
-            using HttpResponseMessage resp = await _plainHttp.GetAsync(manifestUrl, directCts.Token).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode) return null;
+            PlayUpdateManifest? manifest = null;
+            foreach (string manifestName in new[] { "golem-manifest.json", "golem-play-manifest.json" })
+            {
+                string manifestUrl = $"https://github.com/{repo}/releases/download/{escapedTag}/{manifestName}";
+                using HttpResponseMessage resp = await _plainHttp.GetAsync(manifestUrl, directCts.Token).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) continue;
 
-            await using Stream s = await resp.Content.ReadAsStreamAsync(directCts.Token).ConfigureAwait(false);
-            PlayUpdateManifest? manifest = await JsonSerializer.DeserializeAsync<PlayUpdateManifest>(s, GolemSyncDefaults.JsonOptions, directCts.Token).ConfigureAwait(false);
+                await using Stream s = await resp.Content.ReadAsStreamAsync(directCts.Token).ConfigureAwait(false);
+                manifest = await JsonSerializer.DeserializeAsync<PlayUpdateManifest>(s, GolemSyncDefaults.JsonOptions, directCts.Token).ConfigureAwait(false);
+                if (manifest is not null && !string.IsNullOrWhiteSpace(manifest.BuildId))
+                {
+                    break;
+                }
+                manifest = null;
+            }
             if (manifest is null || string.IsNullOrWhiteSpace(manifest.BuildId)) return null;
 
             string effectiveTag = !string.IsNullOrWhiteSpace(manifest.Tag) ? Uri.EscapeDataString(manifest.Tag.Trim()) : escapedTag;
             string assetName = isWin ? manifest.WindowsAssetName : manifest.LinuxAssetName;
             if (string.IsNullOrWhiteSpace(assetName))
             {
-                assetName = isWin ? "GolemPlay-v0.1.0-beta-win-x64.zip" : "GolemPlay-v0.1.0-beta-linux-x64.tar.gz";
+                assetName = isWin ? "Golem-v0.1.0-beta-win-x64.zip" : "Golem-v0.1.0-beta-linux-x64.tar.gz";
             }
 
             string expectedSha = isWin ? manifest.WindowsSha256 : manifest.LinuxSha256;
@@ -829,7 +889,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
 
         string safeAsset = SyncPathHelper.SanitizeSegment(
             string.IsNullOrWhiteSpace(candidate.AssetName)
-                ? (OperatingSystem.IsWindows() ? "GolemPlay-win-x64.zip" : "GolemPlay-linux-x64.tar.gz")
+                ? (OperatingSystem.IsWindows() ? "Golem-win-x64.zip" : "Golem-linux-x64.tar.gz")
                 : candidate.AssetName);
         string archivePath = Path.Combine(stageDir, safeAsset);
 
@@ -841,7 +901,7 @@ public sealed class GolemPlayUpdaterService : IDisposable
 
         try
         {
-            string dlMsg = $"Downloading Golem Play v{candidate.Manifest.Version} ({candidate.Source})...";
+            string dlMsg = $"Downloading Golem v{candidate.Manifest.Version} ({candidate.Source})...";
             onStatus?.Invoke(dlMsg);
             onPhaseProgress?.Invoke(dlMsg, 2.0);
 
@@ -910,8 +970,12 @@ public sealed class GolemPlayUpdaterService : IDisposable
                 try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); } catch { }
                 try { LinuxDesktopIntegrationService.EnsureRegistered(createDesktopShortcut: false); } catch { }
 
-                string launchSh = Path.Combine(appDir, "launch_golem_play.sh");
-                string launchExe = Path.Combine(appDir, "Golem.Play");
+                string launchSh = File.Exists(Path.Combine(appDir, "launch_golem.sh"))
+                    ? Path.Combine(appDir, "launch_golem.sh")
+                    : Path.Combine(appDir, "launch_golem_play.sh");
+                string launchExe = File.Exists(Path.Combine(appDir, "Golem"))
+                    ? Path.Combine(appDir, "Golem")
+                    : Path.Combine(appDir, "Golem.Play");
                 string launchCmd = File.Exists(launchSh) ? launchSh : launchExe;
                 var execArgs = new List<string> { "--post-update" };
                 if (!string.IsNullOrWhiteSpace(explicitDataDir))
@@ -920,8 +984,8 @@ public sealed class GolemPlayUpdaterService : IDisposable
                     execArgs.Add(explicitDataDir);
                 }
 
-                onStatus?.Invoke("Restarting Golem Play...");
-                onPhaseProgress?.Invoke("Restarting Golem Play...", 100.0);
+                onStatus?.Invoke("Restarting Golem...");
+                onPhaseProgress?.Invoke("Restarting Golem...", 100.0);
                 return new InstallUpdateResult
                 {
                     ShouldExitForSwap = true,
@@ -930,8 +994,8 @@ public sealed class GolemPlayUpdaterService : IDisposable
                 };
             }
 
-            onStatus?.Invoke("Applying update and restarting Golem Play...");
-            onPhaseProgress?.Invoke("Applying update and restarting Golem Play...", 100.0);
+            onStatus?.Invoke("Applying update and restarting Golem...");
+            onPhaseProgress?.Invoke("Applying update and restarting Golem...", 100.0);
             SpawnDetachedSwapper(payloadDir, appDir, stageDir, explicitDataDir);
             return new InstallUpdateResult { ShouldExitForSwap = true };
         }
@@ -1016,21 +1080,29 @@ public sealed class GolemPlayUpdaterService : IDisposable
             throw new InvalidDataException($"Unsupported update archive format: {Path.GetFileName(archivePath)}");
         }
 
-        string exeName = OperatingSystem.IsWindows() ? "Golem.Play.exe" : "Golem.Play";
-        if (File.Exists(Path.Combine(extractDir, exeName)))
+        string[] exeCandidates = OperatingSystem.IsWindows()
+            ? ["Golem.exe", "Golem.Play.exe"]
+            : ["Golem", "Golem.Play"];
+        foreach (string exeCandidate in exeCandidates)
         {
-            return extractDir;
+            if (File.Exists(Path.Combine(extractDir, exeCandidate)))
+            {
+                return extractDir;
+            }
         }
 
         foreach (string sub in Directory.EnumerateDirectories(extractDir))
         {
-            if (File.Exists(Path.Combine(sub, exeName)))
+            foreach (string exeCandidate in exeCandidates)
             {
-                return sub;
+                if (File.Exists(Path.Combine(sub, exeCandidate)))
+                {
+                    return sub;
+                }
             }
         }
 
-        throw new InvalidDataException($"Update archive did not contain expected binary '{exeName}'.");
+        throw new InvalidDataException($"Update archive did not contain expected binary '{exeCandidates[0]}'.");
     }
 
     private static void ApplyLinuxPayloadAtomically(string payloadDir, string appDir)
@@ -1051,7 +1123,8 @@ public sealed class GolemPlayUpdaterService : IDisposable
             {
                 File.Copy(srcFile, tmpDest, overwrite: true);
                 string fileName = Path.GetFileName(destPath);
-                bool shouldBeExecutable = string.Equals(fileName, "Golem.Play", StringComparison.Ordinal)
+                bool shouldBeExecutable = string.Equals(fileName, "Golem", StringComparison.Ordinal)
+                    || string.Equals(fileName, "Golem.Play", StringComparison.Ordinal)
                     || fileName.EndsWith(".sh", StringComparison.OrdinalIgnoreCase)
                     || SyncPathHelper.IsElfBinary(tmpDest);
                 if (shouldBeExecutable)
@@ -1116,7 +1189,8 @@ for ($attempt = 0; $attempt -lt 6; $attempt++) {{
     }}
 }}
 
-$exe = Join-Path $AppDir 'Golem.Play.exe'
+$exe = Join-Path $AppDir 'Golem.exe'
+if (-not (Test-Path $exe)) {{ $exe = Join-Path $AppDir 'Golem.Play.exe' }}
 $argList = @('--post-update')
 {dataArgBlock}
 if (Test-Path $exe) {{
@@ -1165,10 +1239,15 @@ Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
             "done",
             "sleep 0.4",
             "cp -a \"$SRC_DIR/.\" \"$APP_DIR/\"",
-            "chmod +x \"$APP_DIR/Golem.Play\" \"$APP_DIR/install_golem_play.sh\" 2>/dev/null || true",
-            "if [ -f \"$APP_DIR/launch_golem_play.sh\" ]; then",
+            "chmod +x \"$APP_DIR/Golem\" \"$APP_DIR/Golem.Play\" \"$APP_DIR/install_golem.sh\" \"$APP_DIR/install_golem_play.sh\" 2>/dev/null || true",
+            "if [ -f \"$APP_DIR/launch_golem.sh\" ]; then",
+            "  chmod +x \"$APP_DIR/launch_golem.sh\" 2>/dev/null || true",
+            "  LAUNCH_CMD=\"$APP_DIR/launch_golem.sh\"",
+            "elif [ -f \"$APP_DIR/launch_golem_play.sh\" ]; then",
             "  chmod +x \"$APP_DIR/launch_golem_play.sh\" 2>/dev/null || true",
             "  LAUNCH_CMD=\"$APP_DIR/launch_golem_play.sh\"",
+            "elif [ -f \"$APP_DIR/Golem\" ]; then",
+            "  LAUNCH_CMD=\"$APP_DIR/Golem\"",
             "else",
             "  LAUNCH_CMD=\"$APP_DIR/Golem.Play\"",
             "fi",

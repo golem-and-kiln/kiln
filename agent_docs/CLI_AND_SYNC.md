@@ -6,39 +6,39 @@ All CLI verbs run without opening a GUI window (and sync `golem_context.json` wh
 
 - **Dump full live context JSON:**
   ```powershell
-  .\Golem.exe --status-json [--out path\to\out.json]
+  .\Kiln.exe --status-json [--out path\to\out.json]
   ```
 - **Download & install missing toolchain utilities on demand (sorted into `toolchain/<scope>/<id>/`):**
   ```powershell
-  .\Golem.exe --ensure-toolchain <n64|ps1|ps2|pc|shared|all> [--include-optional] [--force]
-  .\Golem.exe --install-tool <toolId[,toolId2,...]>
+  .\Kiln.exe --ensure-toolchain <n64|ps1|ps2|pc|shared|all> [--include-optional] [--force]
+  .\Kiln.exe --install-tool <toolId[,toolId2,...]>
   ```
 - **Link an external 3rd-party tool into Toolchain:**
   ```powershell
-  .\Golem.exe --link-tool <toolId> "<path>"
+  .\Kiln.exe --link-tool <toolId> "<path>"
   ```
 - **Connect an existing custom project folder:**
   ```powershell
-  .\Golem.exe --connect-game "<folder>" [--platform n64|ps1|ps2|pc] [--title "<name>"] [--no-manifest]
+  .\Kiln.exe --connect-game "<folder>" [--platform n64|ps1|ps2|pc] [--title "<name>"] [--no-manifest]
   ```
 - **Add a watched workspace root:**
   ```powershell
-  .\Golem.exe --add-root "<folder>"
+  .\Kiln.exe --add-root "<folder>"
   ```
 - **Create a clean-room sanitized decomp export (`exports/<game>-decomp/`):**
   ```powershell
-  .\Golem.exe --export-decomp "<Game>"
+  .\Kiln.exe --export-decomp "<Game>"
   ```
 - **Modding CLI helpers (`Mods` workspaces):**
   ```powershell
-  .\Golem.exe --mod-status "<ModTitle>"
-  .\Golem.exe --mod-snapshot "<ModTitle>" [--name "<CheckpointName>"] [--note "<Notes>"]
-  .\Golem.exe --mod-export "<ModTitle>" [--out path\to\mod.zip]
+  .\Kiln.exe --mod-status "<ModTitle>"
+  .\Kiln.exe --mod-snapshot "<ModTitle>" [--name "<CheckpointName>"] [--note "<Notes>"]
+  .\Kiln.exe --mod-export "<ModTitle>" [--out path\to\mod.zip]
   ```
 - **Headless verification & UI PNG rendering:**
   ```powershell
-  .\Golem.exe --self-test
-  .\Golem.exe --view <viewId> --render-png path\to\out.png
+  .\Kiln.exe --self-test
+  .\Kiln.exe --view <viewId> --render-png path\to\out.png
   ```
 
 ## Summoning the Live GUI
@@ -46,7 +46,7 @@ All CLI verbs run without opening a GUI window (and sync `golem_context.json` wh
 If Golem is already running, this focuses and switches the active window via named pipe:
 
 ```powershell
-.\Golem.exe [--platform <n64|ps1|ps2|pc>] [--game "<Title>"] [--view decomps|pcports|mods|bugreports|toolchain|toolchain:<scope>|reference|observer|pcport|settings|help] [--focus]
+.\Kiln.exe [--platform <n64|ps1|ps2|pc>] [--game "<Title>"] [--view decomps|pcports|mods|bugreports|toolchain|toolchain:<scope>|reference|observer|pcport|settings|help] [--focus]
 ```
 
 ## `golem_context.json` Top-Level Keys

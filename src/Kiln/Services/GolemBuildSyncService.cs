@@ -339,7 +339,7 @@ public sealed class GolemBuildSyncService : IDisposable
         string cleanPin = new string((pin ?? "").Where(char.IsDigit).ToArray());
         if (cleanPin.Length != 6)
         {
-            return (false, "Enter the 6-digit PIN shown on Golem Play.", null);
+            return (false, "Enter the 6-digit PIN shown on Golem.", null);
         }
 
         string cleanManualHost = (manualHost ?? "").Trim();
@@ -376,7 +376,7 @@ public sealed class GolemBuildSyncService : IDisposable
 
         if (candidates.Count == 0)
         {
-            return (false, "No Golem Play device found on LAN. Make sure the 6-digit PIN popup is open on Golem Play, or enter its IP.", null);
+            return (false, "No Golem device found on LAN. Make sure the 6-digit PIN popup is open on Golem, or enter its IP.", null);
         }
 
         string authToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
@@ -432,10 +432,10 @@ public sealed class GolemBuildSyncService : IDisposable
 
         if (anyRespondedRejected)
         {
-            return (false, lastRejectMessage ?? "Incorrect 6-digit PIN — check the PIN displayed on Golem Play.", null);
+            return (false, lastRejectMessage ?? "Incorrect 6-digit PIN — check the PIN displayed on Golem.", null);
         }
 
-        return (false, $"Could not reach Golem Play on LAN ({lastNetworkError ?? "no response"}).", null);
+        return (false, $"Could not reach Golem on LAN ({lastNetworkError ?? "no response"}).", null);
     }
 
     private PairConfirmResponse HandlePairConfirm(PairConfirmRequest req)
@@ -455,7 +455,7 @@ public sealed class GolemBuildSyncService : IDisposable
         }
 
         string peerId = string.IsNullOrWhiteSpace(req.PeerId) ? Guid.NewGuid().ToString("N")[..12] : req.PeerId.Trim();
-        string alias = string.IsNullOrWhiteSpace(req.Alias) ? "Golem Play" : req.Alias.Trim();
+        string alias = string.IsNullOrWhiteSpace(req.Alias) ? "Golem" : req.Alias.Trim();
         PairedPeerRecord record = _registry.AddOrUpdatePairedPlayDevice(peerId, alias, req.HostIp);
         _peerCatalogState.TryRemove(peerId, out _);
 
@@ -1340,9 +1340,15 @@ public sealed class GolemBuildSyncService : IDisposable
         try
         {
             string exportsDir = Path.Combine(_registry.GolemRoot, "exports");
-            string manifestPath = Path.Combine(exportsDir, "golem-play-manifest.json");
-            if (!File.Exists(manifestPath)) return null;
-            return JsonSerializer.Deserialize<PlayUpdateManifest>(File.ReadAllText(manifestPath), GolemSyncDefaults.JsonOptions);
+            foreach (string name in new[] { "golem-manifest.json", "golem-play-manifest.json" })
+            {
+                string manifestPath = Path.Combine(exportsDir, name);
+                if (File.Exists(manifestPath))
+                {
+                    return JsonSerializer.Deserialize<PlayUpdateManifest>(File.ReadAllText(manifestPath), GolemSyncDefaults.JsonOptions);
+                }
+            }
+            return null;
         }
         catch
         {
@@ -1369,10 +1375,17 @@ public sealed class GolemBuildSyncService : IDisposable
                 if (File.Exists(exact)) return exact;
             }
 
-            string pattern = isWin ? "GolemPlay-*-win-x64.zip" : "GolemPlay-*-linux-x64.tar.gz";
-            return Directory.EnumerateFiles(exportsDir, pattern, SearchOption.TopDirectoryOnly)
-                .OrderByDescending(File.GetLastWriteTimeUtc)
-                .FirstOrDefault();
+            string[] patterns = isWin
+                ? ["Golem-*-win-x64.zip", "GolemPlay-*-win-x64.zip"]
+                : ["Golem-*-linux-x64.tar.gz", "GolemPlay-*-linux-x64.tar.gz"];
+            foreach (string pattern in patterns)
+            {
+                string? found = Directory.EnumerateFiles(exportsDir, pattern, SearchOption.TopDirectoryOnly)
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(found)) return found;
+            }
+            return null;
         }
         catch
         {

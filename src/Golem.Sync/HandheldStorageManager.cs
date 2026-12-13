@@ -16,9 +16,9 @@ public sealed class PlaySettings
     public string InstalledProtonLatestTag { get; set; } = "";
     public Dictionary<string, bool> PreferProtonByGame { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool AutoUpdateOnLaunch { get; set; } = true;
-    public string UpdateGitHubRepo { get; set; } = "sheeshfr-mods/golem";
-    public string UpdateReleaseTag { get; set; } = "golem-play-v0.1.0-beta";
-    public string CatalogGitHubOrg { get; set; } = "sheeshfr-mods";
+    public string UpdateGitHubRepo { get; set; } = "Golem-and-Kiln/golem";
+    public string UpdateReleaseTag { get; set; } = "golem-v0.1.0-beta";
+    public string CatalogGitHubOrg { get; set; } = "Golem-and-Kiln";
     public string DevicePeerId { get; set; } = "";
     public string PairedBuildPeerId { get; set; } = "";
     public string PairedBuildAlias { get; set; } = "";
@@ -68,11 +68,28 @@ public sealed class HandheldStorageManager
     public PlaySettings Settings { get; private set; }
 
     public static string ResolveRootDir(string? explicitRoot = null)
-        => !string.IsNullOrWhiteSpace(explicitRoot)
-            ? Path.GetFullPath(explicitRoot)
-            : OperatingSystem.IsLinux()
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "GolemPlay")
-                : Path.Combine(AppContext.BaseDirectory, "GolemPlayData");
+    {
+        if (!string.IsNullOrWhiteSpace(explicitRoot))
+        {
+            return Path.GetFullPath(explicitRoot);
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string preferred = Path.Combine(home, "Golem");
+            string legacy = Path.Combine(home, "GolemPlay");
+            if (Directory.Exists(preferred)) return preferred;
+            if (Directory.Exists(legacy)) return legacy;
+            return preferred;
+        }
+
+        string winPreferred = Path.Combine(AppContext.BaseDirectory, "GolemData");
+        string winLegacy = Path.Combine(AppContext.BaseDirectory, "GolemPlayData");
+        if (Directory.Exists(winPreferred)) return winPreferred;
+        if (Directory.Exists(winLegacy)) return winLegacy;
+        return winPreferred;
+    }
 
     public HandheldStorageManager(string? explicitRoot = null)
     {
@@ -255,12 +272,25 @@ public sealed class HandheldStorageManager
                             loaded.HttpPort = GolemSyncDefaults.DefaultPlayPort;
                         if (loaded.ManualBuildPort <= 0)
                             loaded.ManualBuildPort = GolemSyncDefaults.DefaultBuildPort;
-                        if (string.IsNullOrWhiteSpace(loaded.UpdateGitHubRepo))
-                            loaded.UpdateGitHubRepo = "sheeshfr-mods/golem";
-                        if (string.IsNullOrWhiteSpace(loaded.UpdateReleaseTag))
-                            loaded.UpdateReleaseTag = "golem-play-v0.1.0-beta";
-                        if (string.IsNullOrWhiteSpace(loaded.CatalogGitHubOrg))
-                            loaded.CatalogGitHubOrg = "sheeshfr-mods";
+                        bool migrated = false;
+                        if (string.IsNullOrWhiteSpace(loaded.UpdateGitHubRepo)
+                            || string.Equals(loaded.UpdateGitHubRepo.Trim(), "sheeshfr-mods/golem", StringComparison.OrdinalIgnoreCase))
+                        {
+                            loaded.UpdateGitHubRepo = "Golem-and-Kiln/golem";
+                            migrated = true;
+                        }
+                        if (string.IsNullOrWhiteSpace(loaded.UpdateReleaseTag)
+                            || string.Equals(loaded.UpdateReleaseTag.Trim(), "golem-play-v0.1.0-beta", StringComparison.OrdinalIgnoreCase))
+                        {
+                            loaded.UpdateReleaseTag = "golem-v0.1.0-beta";
+                            migrated = true;
+                        }
+                        if (string.IsNullOrWhiteSpace(loaded.CatalogGitHubOrg)
+                            || string.Equals(loaded.CatalogGitHubOrg.Trim(), "sheeshfr-mods", StringComparison.OrdinalIgnoreCase))
+                        {
+                            loaded.CatalogGitHubOrg = "Golem-and-Kiln";
+                            migrated = true;
+                        }
                         loaded.DeveloperConnectionMode = string.Equals(loaded.DeveloperConnectionMode?.Trim(), "wired", StringComparison.OrdinalIgnoreCase)
                             ? "wired"
                             : "wireless";
@@ -269,6 +299,10 @@ public sealed class HandheldStorageManager
                         if (string.IsNullOrWhiteSpace(loaded.DevicePeerId))
                         {
                             loaded.DevicePeerId = Guid.NewGuid().ToString("N")[..12];
+                            migrated = true;
+                        }
+                        if (migrated)
+                        {
                             Settings = loaded;
                             SaveSettings(loaded);
                         }

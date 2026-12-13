@@ -1,8 +1,8 @@
 # 140 — Windows PC Ports on Proton & Gamescope Handhelds (Zero-Windows-Compromise Standard)
 
-> **Scope:** Cross-game engineering standard for launching modded or decompiled Windows PC games inside Linux/SteamOS **Proton + Gamescope** (Steam Deck, Legion Go S) via **Golem Play**, **without forking for Linux** and **without breaking or removing any Windows desktop feature**.
+> **Scope:** Cross-game engineering standard for launching modded or decompiled Windows PC games inside Linux/SteamOS **Proton + Gamescope** (Steam Deck, Legion Go S) via **Golem**, **without forking for Linux** and **without breaking or removing any Windows desktop feature**.
 >
-> **Originating Evidence:** Far Cry 1 Sheesh! Mod (`golem_br-far_cry-crash-42646` on `v1.0.37` & `golem_br-far_cry-crash-34660` on `v1.0.39`) paired with `Golem.Play` `0.1.53`–`0.1.54` (`src/Golem.Play/Services/GameLauncherService.cs`) and `Golem.Sync` (`src/Golem.Sync/HandheldStorageManager.cs`).
+> **Originating Evidence:** Far Cry 1 Sheesh! Mod (`golem_br-far_cry-crash-42646` on `v1.0.37` & `golem_br-far_cry-crash-34660` on `v1.0.39`) paired with `Golem` `0.1.53`–`0.1.54` (`src/Golem/Services/GameLauncherService.cs`) and `Golem.Sync` (`src/Golem.Sync/HandheldStorageManager.cs`).
 
 ---
 
@@ -18,7 +18,7 @@
 - Engine-specific secondary override files can also undo primary config edits if missed (e.g., CryEngine 1 loads `systemcfgoverride.cfg` immediately **after** `system.cfg`, where `r_Fullscreen = "0"` in `systemcfgoverride.cfg` re-disables fullscreen).
 - Raw `/sys/class/drm/*/modes` on rotated handheld screens often reports the native panel portrait mode (`1200x1920` on Legion Go S, `800x1280` on Steam Deck) instead of landscape (`1920x1200`, `1280x800`).
 
-### Exact Fix (Implemented in `Golem.Play` — Zero Game Binary Fork)
+### Exact Fix (Implemented in `Golem` — Zero Game Binary Fork)
 1. **Detect Handheld Landscape Display Resolution Pre-Launch (`DetectLinuxDisplayResolution`):**
    - Query `xrandr --current` (`*` active mode, then `current WxH`) → fallback to `xdpyinfo` (`dimensions: WxH pixels`) → fallback to connected `/sys/class/drm/*/modes`.
    - Normalize portrait `(W < H)` modes to landscape `(H, W)` when running inside Gamescope (`GAMESCOPE_WAYLAND_DISPLAY` or `SteamDeck=1`) via `NormalizeHandheldDisplayResolution`.
@@ -97,6 +97,6 @@ Do **not** mistake standard SteamOS/Gamescope/Proton stderr messages for bugs:
 ---
 
 ## 5. Pre-Release Checklist for Windows PC Ports Heading to Proton
-1. Verify `Golem.Play` >= `0.1.54` (`DisableBundledWindowsDxvkForProton` + `PrepareProtonCryEngineDisplayConfigs` w/ `systemcfgoverride.cfg` + landscape DRM normalization + `IsMutableConfigPath`).
+1. Verify `Golem` >= `0.1.54` (`DisableBundledWindowsDxvkForProton` + `PrepareProtonCryEngineDisplayConfigs` w/ `systemcfgoverride.cfg` + landscape DRM normalization + `IsMutableConfigPath`).
 2. Verify all desktop-only DWM/driver hacks inside mod DLLs check `!IsRunningUnderWine()`.
 3. Confirm `userdata/active_session.json` -> `[AUTO HANG / FORCE-QUIT REPORT]` auto-packs `log.txt` + `port.log` if force-quit (`ExitCode=-9`), so remote debugging works in one launch without guessing.

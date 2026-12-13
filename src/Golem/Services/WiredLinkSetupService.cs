@@ -96,7 +96,7 @@ public static class WiredLinkSetupService
         "    echo 0x01 > \"$G_DIR/bDeviceProtocol\" 2>/dev/null || true\n" +
         "    echo \"golem-handheld\" > \"$G_DIR/strings/0x409/serialnumber\"\n" +
         "    echo \"Golem\" > \"$G_DIR/strings/0x409/manufacturer\"\n" +
-        "    echo \"Golem Play USB Link\" > \"$G_DIR/strings/0x409/product\"\n" +
+        "    echo \"Golem USB Link\" > \"$G_DIR/strings/0x409/product\"\n" +
         "    echo \"CDC NCM\" > \"$G_DIR/configs/c.1/strings/0x409/configuration\"\n" +
         "    echo 250 > \"$G_DIR/configs/c.1/MaxPower\" 2>/dev/null || true\n" +
         "    echo \"02:67:6f:6c:65:01\" > \"$G_DIR/functions/ncm.usb0/dev_addr\" 2>/dev/null || true\n" +
@@ -497,14 +497,14 @@ public static class WiredLinkSetupService
                 true,
                 WiredLinkSetupStatus.Ok,
                 "USB-to-Ethernet Direct Link active (Ethernet Adapter Mode).",
-                $"Active link-local adapter(s): {ips}. Golem Play is ready to sync with Golem Build over the Ethernet cable — no USB Device Mode or password needed.");
+                $"Active link-local adapter(s): {ips}. Golem is ready to sync with Kiln over the Ethernet cable — no USB Device Mode or password needed.");
         }
 
         return new WiredLinkSetupResult(
             true,
             WiredLinkSetupStatus.Ok,
             "USB-to-Ethernet enabled (Ethernet Adapter Mode).",
-            "This handheld's USB-C ports are Host-only (no USB Device Mode). Connect your PC and handheld using USB-to-Ethernet adapters + an Ethernet cable — Golem Play will auto-configure link-local (169.254.x.x) and connect automatically.");
+            "This handheld's USB-C ports are Host-only (no USB Device Mode). Connect your PC and handheld using USB-to-Ethernet adapters + an Ethernet cable — Golem will auto-configure link-local (169.254.x.x) and connect automatically.");
     }
 
     private static WiredLinkSetupResult EnableOnLinux(string? sudoPassword, CancellationToken ct)

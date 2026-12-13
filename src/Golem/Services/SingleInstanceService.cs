@@ -192,7 +192,8 @@ public static class SingleInstanceService
             using Process proc = Process.GetProcessById(pid);
             if (proc.HasExited) return false;
             string name = proc.ProcessName ?? "";
-            if (name.Contains("Golem.Play", StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(name, "Golem", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Golem.Play", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("dotnet", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -204,7 +205,9 @@ public static class SingleInstanceService
                 if (File.Exists(cmdlinePath))
                 {
                     string cmd = File.ReadAllText(cmdlinePath).Replace('\0', ' ');
-                    return cmd.Contains("Golem.Play", StringComparison.OrdinalIgnoreCase);
+                    return cmd.Contains("Golem.Play", StringComparison.OrdinalIgnoreCase)
+                        || cmd.Contains("/Golem ", StringComparison.OrdinalIgnoreCase)
+                        || cmd.EndsWith("/Golem", StringComparison.OrdinalIgnoreCase);
                 }
             }
             return false;

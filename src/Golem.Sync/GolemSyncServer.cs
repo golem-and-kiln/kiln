@@ -184,7 +184,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
 
     private static IResult UnauthorizedPairResult()
         => Results.Json(
-            new { error = "Linking required. Press Link Catalog Now on Golem Play and link it from Golem Build." },
+            new { error = "Linking required. Press Link Catalog Now on Golem and link it from Kiln." },
             GolemSyncDefaults.JsonOptions,
             statusCode: StatusCodes.Status401Unauthorized);
 
@@ -389,7 +389,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
                 }
 
                 bool forceOverwrite = string.Equals(ctx.Request.Query["force"].FirstOrDefault(), "1", StringComparison.Ordinal);
-                SaveRevisionState localRev = storage.RefreshSaveRevision(safeId, "Golem Play");
+                SaveRevisionState localRev = storage.RefreshSaveRevision(safeId, "Golem");
                 SaveSyncResponse response = await SaveStagingManager.StageAndEvaluateIncomingSaveZipAsync(
                     tmpZip,
                     storage.GetGameMemcardDir(safeId),
@@ -425,7 +425,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
             InstalledGameState? game = storage.GetInstalledGames()
                 .FirstOrDefault(g => string.Equals(g.GameId, safeId, StringComparison.OrdinalIgnoreCase));
             string memcardDir = storage.GetGameMemcardDir(safeId);
-            SaveRevisionState revState = storage.RefreshSaveRevision(safeId, "Golem Play");
+            SaveRevisionState revState = storage.RefreshSaveRevision(safeId, "Golem");
             string tmpZip = Path.Combine(storage.SavesStagingDir, $".outgoing_{Guid.NewGuid():N}.zip");
             await SaveStagingManager.CreateSaveZipAsync(
                 memcardDir,
@@ -765,7 +765,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
                     loc.Platform,
                     localRev,
                     loc.RevisionStatePath,
-                    "Golem Play",
+                    "Golem",
                     ct).ConfigureAwait(false);
 
                 ActivityLog?.Invoke(FormatShortSaveLog(loc.GameTitle, response.Status));
@@ -804,7 +804,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
         {
             PlayUpdateManifest? manifest = _buildPlayUpdateManifestProvider?.Invoke();
             return manifest is null
-                ? Results.NotFound(new { error = "No Golem Play update manifest published on this Build PC." })
+                ? Results.NotFound(new { error = "No Golem update manifest published on this Kiln PC." })
                 : Results.Json(manifest, GolemSyncDefaults.JsonOptions);
         });
 
@@ -813,7 +813,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
             string? pkgPath = _buildPlayUpdatePackageResolver?.Invoke(rid);
             if (string.IsNullOrWhiteSpace(pkgPath) || !File.Exists(pkgPath))
             {
-                return Results.NotFound(new { error = $"No Golem Play package available for '{rid}'." });
+                return Results.NotFound(new { error = $"No Golem package available for '{rid}'." });
             }
 
             ctx.Response.ContentType = pkgPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)

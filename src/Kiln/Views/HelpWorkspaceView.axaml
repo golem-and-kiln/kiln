@@ -26,12 +26,12 @@
                   Padding="4"
                   Margin="0,0,16,0"
                   VerticalAlignment="Center">
-            <Image Source="avares://Golem/Assets/golem-build-logo.png"
+            <Image Source="avares://Kiln/Assets/kiln-logo.png"
                    Stretch="Uniform"
                    RenderOptions.BitmapInterpolationMode="HighQuality" />
           </Border>
           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-            <TextBlock Text="Golem"
+            <TextBlock Text="Kiln"
                        FontSize="22"
                        FontWeight="Bold"
                        Foreground="#F8FAFC" />

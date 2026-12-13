@@ -27,7 +27,8 @@ Diegetic 4-slot quick-access hotbar for consumables, healing items, tools, or si
 
 - **Bottom-Center Default HUD Bar:** Four compact diegetic sockets centered along the bottom safe margin by default (with optional Bottom-Left or Bottom-Right fallback only when native subtitles, boss bars, or prompts occupy bottom-center).
 - **Diegetic Native Styling & Real Icons:** Matches each game's native HUD framing, materials, and typography while drawing real game item icons, keybind/D-Pad corner plates, and outlined stack counts or equipped highlights.
-- **Instant `1–4` & D-Pad Activation:** Keyboard `1`–`4` (rebindable) and controller D-Pad (`Up` = 1, `Right` = 2, `Down` = 3, `Left` = 4) trigger slots in gameplay without moving the character, while D-Pad keeps normal menu navigation everywhere else.
+- **Dual PC + Controller Activation (`1–4` Direct on PC, `LB`/`RB` Cycle + `X` Use or `D-Pad` on Controller):** Keyboard `1`–`4` stay reserved for instant direct slot activation on PC (`ACTION_QUICK_SLOT_1..4`), while controller either cycles the focused slot (`LB` = previous left, `RB` = next right, `X` = use focused slot) or maps `D-Pad Up/Right/Down/Left` directly when triggers/shoulders are already occupied — keeping full menu navigation everywhere outside gameplay.
+- **Focused Slot Emphasis Without Overlap:** In focus/cycle mode, render the focused active slot (`active`) slightly **larger** with an emphasized highlight border and the 3 unfocused slots slightly **smaller**, stepping X positions sequentially by each slot's exact size + `gap` (bottom- or center-aligned) so nothing ever overlaps.
 - **Inventory Star Badges & 4-Slot Picker:** Eligible items display a star/pin indicator and slot number (`1..4`) in the inventory alongside a `N/4` header count, opening a centered 4-slot assignment popup on click or pad action.
 - **Auto-Populate & Depletion Reconciliation:** Picking up eligible items automatically fills the first empty slot with a pickup flash, and depleted/unowned items clear cleanly (or optionally remember their last assigned slot via `slotMemory`).
 - **Per-Save Persistence & Gameplay Safety Gates:** Saves slot assignments per memory-card slot and quick-save/load without cross-save bleed, and blocks slot triggers during menus, cutscenes, fades, deaths, cooldowns, or vehicle/turret locks.
@@ -45,7 +46,7 @@ float start_x = floorf(safe_x + (safe_w - bar_w) * 0.5f);
 float bottom_y = floorf(safe_y + safe_h - bottom_margin);
 ```
 
-- **Resolution & Aspect Parity:** Scale `sq_size` and `gap` proportionally from the game's reference height (e.g., integer pixel scale `max(1, roundf(vpH * scaleFactor))` for pixel-art/PS1 HUDs, or `floorf(30.0f * (ph / 448.0f))` for HD/PS2 ImGui HUDs) so the bar stays compact and readable from `720p` to `4K` across `4:3`, `16:9`, and `21:9`.
+- **Resolution, Focus Scaling & Zero-Overlap Layout:** Scale sizes proportionally from the game's reference height (e.g., integer pixel scale `max(1, roundf(vpH * scaleFactor))` for pixel-art/PS1 HUDs, or `floorf(30.0f * (ph / 448.0f))` base scale for HD/PS2 ImGui HUDs) so the bar stays compact and readable from `720p` to `4K` across `4:3`, `16:9`, and `21:9`. When using focus cycling (`active` `0..3`), render the focused slot slightly larger (e.g. `focused_size = floorf(35.0f * s)`) and unfocused slots slightly smaller (e.g. `unfocused_size = floorf(26.0f * s)`), advancing `cur_x += slot_size + gap` strictly sequentially and bottom-aligning `sy0 = bottom_y - slot_size` so adjacent sockets, frames, icons, and badges **never overlap**.
 - **Optional Fallback Anchors:** Support a config/style fallback to `Bottom-Left` (used in *King's Field IV* and *Silent Hill*) or `Bottom-Right` only if a game's native subtitles, boss health bar, or interaction prompts collide directly with bottom-center.
 
 ### B. Slot Anatomy & Visual Feedback
@@ -110,13 +111,14 @@ When the inventory / item menu is open, provide frictionless slot pinning withou
 
 ## 4. Input Contract (`1`–`4` Keyboard + D-Pad Controller & Gameplay Gate)
 
-### A. Dual Input Bindings
-- **Keyboard:** Keys `1`, `2`, `3`, `4` (or the port's rebindable `ACTION_QUICK_SLOT_1..4` bindings).
-- **Controller D-Pad:**
-  - `D-Pad Up` -> **Slot 1**
-  - `D-Pad Right` -> **Slot 2**
-  - `D-Pad Down` -> **Slot 3**
-  - `D-Pad Left` -> **Slot 4**
+### A. Dual Input Bindings (`1–4` Keyboard + `LB`/`RB` Cycle & `X` Use — or `D-Pad` Alt)
+- **PC Keyboard (Reserved):** Keys `1`, `2`, `3`, `4` (or `ACTION_QUICK_SLOT_1..4`) always stay direct one-press slot triggers.
+- **Controller (Recommended Focus-Cycle Layout, e.g. *King's Field IV*):**
+  - `LB` (`Left Shoulder` / `L1`): Shift focus **left** (`active = (active + 3) % 4`) with subtle audio/visual feedback (`ACTION_QUICK_SLOT_PREV`)
+  - `RB` (`Right Shoulder` / `R1`): Shift focus **right** (`active = (active + 1) % 4`) (`ACTION_QUICK_SLOT_NEXT`)
+  - `X` (`West Face Button` / `Square`): Use/equip the currently focused slot (`items[active]`) (`ACTION_QUICK_SLOT_USE`)
+- **Controller Alternative (`D-Pad` Direct — *Silent Hill* / Legacy Layout):** When shoulder/face buttons are committed to other core combat actions:
+  - `D-Pad Up` -> **Slot 1**, `D-Pad Right` -> **Slot 2**, `D-Pad Down` -> **Slot 3**, `D-Pad Left` -> **Slot 4**
 
 ### B. D-Pad Movement Isolation & Edge-Sampling Hygiene
 1. **Strip Gameplay D-Pad Locomotion:** When 4 Quick Slots is active during gameplay (`inGameplay == true`), clear physical controller `D-Pad` movement flags before the engine's movement/analog-to-digital step so pressing D-Pad triggers slots `1`–`4` with **zero** character walking/turning.
@@ -152,5 +154,5 @@ Trigger a slot **only** when ALL safety predicates pass:
    - `serialize()` / `parse()` round-trips cleanly and rejects corrupt or duplicate entries.
 2. **Runtime Verification:**
    - **Bottom-Center Alignment:** Bar sits centered along the bottom safe margin across `4:3`, `16:9`, and `21:9` (`720p`–`4K`) and hides cleanly during menus, fades, cutscenes, and pause.
-   - **Input Isolation:** Keyboard `1`–`4` and Controller `D-Pad Up/Right/Down/Left` trigger slots `1`–`4` with amber use flash and zero accidental character movement; holding D-Pad while exiting a menu never triggers a phantom use; D-Pad still navigates all menus and the centered 4-slot picker.
+   - **Input Isolation & Focused Scaling:** Keyboard `1`–`4` remain direct triggers; controller `LB`/`RB` cycle the focused slot (`0..3` wrap-around) and `X` uses the focused slot (or `D-Pad` direct triggers with zero character movement); focused slot renders slightly larger and unfocused slots slightly smaller with zero overlap; holding cycling/use/D-Pad while exiting a menu never triggers a phantom use; `LB`/`RB`/`B`/`D-Pad` still navigate all menus and the centered 4-slot picker cleanly.
    - **Inventory & Persistence:** Picking up an eligible item auto-fills the first empty slot with a pickup flash; consuming the last charge clears (or dims in `slotMemory` mode); saving/loading different slots preserves each save's own 4-slot layout without cross-save bleed.

@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Golem.Play.MainWindow"
-        Title="Golem Play"
+        Title="Golem"
         Width="1024"
         Height="640"
         MinWidth="640"
@@ -28,7 +28,7 @@
             </Border>
             <TextBlock x:Name="UpdateBannerText"
                        Grid.Column="1"
-                       Text="Checking for Golem Play updates..."
+                       Text="Checking for Golem updates..."
                        FontSize="12.5"
                        FontWeight="SemiBold"
                        Foreground="#F8FAFC"
@@ -68,7 +68,7 @@
 
       <Grid Grid.Row="1">
 
-      <!-- Universal Back Button (matches Golem Build's TopbarBackBtn across Detail & Settings) -->
+      <!-- Universal Back Button (matches Kiln's TopbarBackBtn across Detail & Settings) -->
       <Button x:Name="UniversalBackBtn"
               Classes="secondaryActionBtn"
               Width="36"
@@ -228,7 +228,7 @@
                              FontWeight="Bold"
                              Foreground="#F8FAFC"
                              HorizontalAlignment="Center" />
-                  <TextBlock Text="Switch to the Catalog to download PC ports from Golem Build on your PC."
+                  <TextBlock Text="Switch to the Catalog to download PC ports from Kiln on your PC."
                              FontSize="13"
                              Foreground="#94A3B8"
                              TextWrapping="Wrap"
@@ -438,7 +438,7 @@
 
           <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Margin="24,4,24,0" Spacing="28">
 
-          <!-- SECTION 1: INFO (Borderless, Strictly Read-Only from Golem Build) -->
+          <!-- SECTION 1: INFO (Borderless, Strictly Read-Only from Kiln) -->
           <StackPanel x:Name="DetailInfoPanel" Spacing="14">
             <TextBlock Text="INFO" FontSize="12" FontWeight="ExtraBold" Foreground="#94A3B8" LetterSpacing="0.8" />
 
@@ -534,7 +534,7 @@
             <StackPanel Spacing="4">
               <TextBlock Text="SUMMARY" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" />
               <TextBlock x:Name="InfoSummaryText"
-                         Text="No summary provided by Golem Build yet."
+                         Text="No summary provided by Kiln yet."
                          FontSize="13.5"
                          LineHeight="20"
                          Foreground="#E2E8F0"
@@ -653,7 +653,7 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- VIEW 3: SETTINGS (Cedar Boilerplate Settings Layout matching Golem Build) -->
+      <!-- VIEW 3: SETTINGS (Cedar Boilerplate Settings Layout matching Kiln) -->
       <Grid x:Name="SettingsView"
             MaxWidth="1040"
             HorizontalAlignment="Stretch"
@@ -770,7 +770,7 @@
                                  FontSize="13.5"
                                  FontWeight="SemiBold"
                                  Foreground="#F4F4F5" />
-                      <TextBlock Text="Checks Golem Play software updates on startup (games prompt when you hit Play). Save files only transfer when you choose to send them."
+                      <TextBlock Text="Checks Golem software updates on startup (games prompt when you hit Play). Save files only transfer when you choose to send them."
                                  FontSize="11.5"
                                  Foreground="#94A3B8"
                                  LineHeight="17"
@@ -786,10 +786,10 @@
 
                   <Border Height="1" Background="#222634" />
 
-                  <!-- Row 2: Golem Play App Updates (Independent from Golem Build) -->
+                  <!-- Row 2: Golem App Updates (Independent from Kiln) -->
                   <Grid ColumnDefinitions="*,Auto" Margin="0,14">
                     <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,16,0" VerticalAlignment="Center">
-                      <TextBlock Text="Golem Play App Updates"
+                      <TextBlock Text="Golem App Updates"
                                  FontSize="13.5"
                                  FontWeight="SemiBold"
                                  Foreground="#F4F4F5" />
@@ -799,7 +799,7 @@
                                  Foreground="#CBD5E1"
                                  TextWrapping="Wrap" />
                       <TextBlock x:Name="AppUpdateStatusText"
-                                 Text="Checks GitHub Releases (or paired Build PC on LAN) for Golem Play client updates."
+                                 Text="Checks GitHub Releases (or paired Kiln PC on LAN) for Golem client updates."
                                  FontSize="11.5"
                                  Foreground="#94A3B8"
                                  LineHeight="17"
@@ -901,7 +901,7 @@
                                  FontWeight="SemiBold"
                                  Foreground="#F4F4F5" />
                       <TextBlock x:Name="RomsFolderStatusText"
-                                 Text="Drop your retail ROMs/ISOs here — Golem Play pairs them automatically with matching catalog projects (read-only; nothing is dumped or extracted)."
+                                 Text="Drop your retail ROMs/ISOs here — Golem pairs them automatically with matching catalog projects (read-only; nothing is dumped or extracted)."
                                  FontSize="11.5"
                                  Foreground="#94A3B8"
                                  LineHeight="17"
@@ -929,7 +929,7 @@
                                    FontWeight="SemiBold"
                                    Foreground="#F4F4F5" />
                         <TextBlock x:Name="LinuxDesktopStatusText"
-                                   Text="Adds Golem Play directly to Steam as a Non-Steam game so it appears in Gaming Mode (also registers the desktop entry)."
+                                   Text="Adds Golem directly to Steam as a Non-Steam game so it appears in Gaming Mode (also registers the desktop entry)."
                                    FontSize="11.5"
                                    Foreground="#94A3B8"
                                    LineHeight="17"
@@ -984,7 +984,7 @@
                                  FontWeight="SemiBold"
                                  Foreground="#F4F4F5" />
                       <TextBlock x:Name="SendAllSavesStatusText"
-                                 Text="Save files only transfer when you send them. Sends all local game saves from this device to your connected Golem Build PC."
+                                 Text="Save files only transfer when you send them. Sends all local game saves from this device to your connected Kiln PC."
                                  FontSize="11.5"
                                  Foreground="#94A3B8"
                                  LineHeight="17"
@@ -1172,7 +1172,7 @@
                                    FontSize="13"
                                    FontWeight="SemiBold"
                                    Foreground="#F4F4F5" />
-                        <TextBlock Text="Choose Wireless (LAN / PIN) or Wired (USB-to-Ethernet) for local Golem Build sync. Your settings for both modes stay saved."
+                        <TextBlock Text="Choose Wireless (LAN / PIN) or Wired (USB-to-Ethernet) for local Kiln sync. Your settings for both modes stay saved."
                                    FontSize="11.5"
                                    Foreground="#94A3B8"
                                    LineHeight="17"
@@ -1198,11 +1198,11 @@
 
                     <!-- Wireless Mode Controls -->
                     <StackPanel x:Name="DevWirelessPanel">
-                      <!-- Link to Golem Build -->
+                      <!-- Link to Kiln -->
                       <StackPanel Margin="0,14" Spacing="8">
                         <Grid ColumnDefinitions="*,Auto">
                           <TextBlock Grid.Column="0"
-                                     Text="Link to Golem Build"
+                                     Text="Link to Kiln"
                                      FontSize="13"
                                      FontWeight="SemiBold"
                                      Foreground="#F4F4F5"
@@ -1332,7 +1332,7 @@
 
             <!-- Version Footer -->
             <TextBlock x:Name="SettingsVersionFooterText"
-                       Text="Golem Play"
+                       Text="Golem"
                        FontFamily="Cascadia Mono, Consolas, monospace"
                        FontSize="11"
                        Foreground="#52525B"
@@ -1564,7 +1564,7 @@
               <TextBlock Text="LINK CATALOG" FontSize="10.5" FontWeight="ExtraBold" Foreground="#EFF6FF" />
             </Border>
             <TextBlock Grid.Column="1"
-                       Text="Link to Golem Build"
+                       Text="Link to Kiln"
                        FontSize="18"
                        FontWeight="Bold"
                        Foreground="#F8FAFC"
@@ -1593,7 +1593,7 @@
           </Border>
 
           <TextBlock x:Name="LinkPinStatusText"
-                     Text="Waiting for Golem Build on your local network..."
+                     Text="Waiting for Kiln on your local network..."
                      FontSize="12"
                      Foreground="#94A3B8"
                      TextWrapping="Wrap"

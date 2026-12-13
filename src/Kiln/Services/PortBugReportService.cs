@@ -2001,9 +2001,9 @@ public static class PortBugReportService
         {
             sys.Add(("RAM", ramVal));
         }
-        if (GetField("Golem Play Version") is { } playVerVal)
+        if (GetField("Golem Version", "Golem Play Version") is { } playVerVal)
         {
-            sys.Add(("Golem Play", char.IsDigit(playVerVal[0]) ? $"v{playVerVal}" : playVerVal));
+            sys.Add(("Golem", char.IsDigit(playVerVal[0]) ? $"v{playVerVal}" : playVerVal));
         }
 
         // Concise CAPTURE DETAILS card
@@ -2334,7 +2334,7 @@ public static class PortBugReportService
             if (vr.SystemEntries.Count > 5
                 || !vr.SystemEntries.Any(e => e.Label == "Device" && e.Value == "Legion Go S")
                 || !vr.SystemEntries.Any(e => e.Label == "OS" && e.Value == "SteamOS 3.9.8")
-                || !vr.SystemEntries.Any(e => e.Label == "Golem Play" && e.Value == "v0.1.52")
+                || !vr.SystemEntries.Any(e => e.Label == "Golem" && e.Value == "v0.1.52")
                 || vr.SystemEntries.Any(e => noisyLabels.Contains(e.Label))
                 || !vr.CaptureEntries.Any(e => e.Label == "Captured")
                 || !vr.CaptureEntries.Any(e => e.Label == "Version" && e.Value == "v1.0.10")

@@ -822,19 +822,49 @@ def extract_defined_funcs(c_path: Path) -> list[str]:
     return [fn for fn, _ in extract_defined_funcs_with_linkage(c_path)]
 
 
-def read_oracle_stats(repo: Path) -> tuple[int, int, int]:
-    """Return (override_func_count, shadow_calls, shadow_mismatches)."""
+def scan_nul_corruption(repo: Path) -> list[str]:
+    """Return sorted repo-relative paths of source/header/config files containing NUL bytes."""
+    corrupt: list[str] = []
+    scan_roots = (
+        (repo / "src", (".c",)),
+        (repo / "include", (".h",)),
+        (repo / "config", (".json", ".txt")),
+    )
+    for root, exts in scan_roots:
+        if not root.is_dir():
+            continue
+        for p in sorted(root.rglob("*")):
+            if p.is_file() and p.suffix.lower() in exts:
+                try:
+                    if b"\x00" in p.read_bytes():
+                        corrupt.append(p.relative_to(repo).as_posix())
+                except OSError:
+                    pass
+    return corrupt
+
+
+def read_oracle_stats(repo: Path) -> tuple[int, int, int, int, int]:
+    """Return (override_func_count, shadow_fn_count, trace_only_count, shadow_calls, shadow_mismatches)."""
     override_count = 0
+    shadow_fn_count = 0
+    trace_only_count = 0
     for rel in ("config/semantic_overrides.json", "config/overrides.json", "overrides.json"):
         data = load_json_if(repo / rel)
         if isinstance(data.get("functions"), list):
-            override_count = len(data["functions"])
+            funcs_list = data["functions"]
+            override_count = len(funcs_list)
+            for fn in funcs_list:
+                vmode = str(fn.get("verify_mode", "shadow_pure") if isinstance(fn, dict) else "shadow_pure")
+                if vmode in ("shadow_pure", "shadow_struct"):
+                    shadow_fn_count += 1
+                elif vmode == "trace_only":
+                    trace_only_count += 1
             break
 
     rep = load_json_if(repo / "build" / "semantic_verify_report.json")
     calls = int(rep.get("shadow_calls", 0) or 0)
     mismatches = int(rep.get("shadow_mismatches", 0) or 0)
-    return override_count, calls, mismatches
+    return override_count, shadow_fn_count, trace_only_count, calls, mismatches
 
 
 def synthesize_baseline(repo: Path, platform: str, sym_info: dict[str, Any]) -> dict[str, Any]:
@@ -1213,7 +1243,8 @@ def main() -> int:
         "named_globals": named_globals,
     }
 
-    override_count, shadow_calls, shadow_mismatches = read_oracle_stats(repo)
+    nul_corrupt = scan_nul_corruption(repo)
+    override_count, shadow_fn_count, trace_only_count, shadow_calls, shadow_mismatches = read_oracle_stats(repo)
     shadow_verified = shadow_calls > 0 and shadow_mismatches == 0
 
     total_units = max(len(authored_units) + (1 if sdk_unit_funcs > 0 else 0), 1)
@@ -1235,6 +1266,8 @@ def main() -> int:
         "named_code": 0,
         "named_functions": named_funcs,
         "oracle_verified_functions": override_count,
+        "oracle_shadow_functions": shadow_fn_count,
+        "oracle_trace_only_functions": trace_only_count,
         "oracle_shadow_calls": shadow_calls,
         "oracle_shadow_mismatches": shadow_mismatches,
         "shadow_verified": shadow_verified,
@@ -1368,6 +1401,8 @@ def main() -> int:
             "unresolved_externs_sample": top_unresolved_externs,
             "lint_findings": total_lint,
             "lint_by_rule": dict(sorted(lint_by_rule.items())),
+            "nul_corrupt_files": len(nul_corrupt),
+            "nul_corrupt_sample": nul_corrupt[:10],
         },
         "readability": readability_measures,
         "polish": polish_measures,
@@ -1411,10 +1446,16 @@ def main() -> int:
     print(
         f"[semantic_verify] {platform.upper()} '{game_title}' ({binary_id}) | "
         f"semantic={game_verified_funcs}/{total_funcs} fns ({pct(game_verified_bytes, max(total_code, 1)):.2f}%) | "
-        f"named={named_funcs}/{total_funcs} | sdk_quarantined={sdk_unit_funcs} | "
-        f"clang_files={sum(1 for v in clang_ok_map.values() if v)}/{len(studio_c)} | lint={total_lint} | "
-        f"oracle_overrides={override_count} | shadow_calls={shadow_calls} | shadow_mismatches={shadow_mismatches}"
+        f"game={game_verified_funcs}/{game_total_funcs} | named={named_funcs}/{total_funcs} | "
+        f"sdk_quarantined={sdk_unit_funcs} | clang_files={sum(1 for v in clang_ok_map.values() if v)}/{len(studio_c)} | "
+        f"lint={total_lint} | oracle_overrides={override_count} (shadow_fns={shadow_fn_count}, trace_only={trace_only_count}) | "
+        f"shadow_calls={shadow_calls} | shadow_mismatches={shadow_mismatches}"
     )
+    if nul_corrupt:
+        print(
+            f"[semantic_verify][NUL-CORRUPT] {len(nul_corrupt)} file(s) contain NUL bytes "
+            f"(possible NTFS/disk corruption): {', '.join(nul_corrupt[:8])}"
+        )
     if override_count > 0 and shadow_calls == 0:
         print(
             "[semantic_verify] warning: oracle_overrides > 0 but shadow_calls == 0 "
@@ -1450,7 +1491,7 @@ def main() -> int:
             f"Semantic {pct(game_verified_bytes, max(total_code, 1)):.1f}% · {override_count} oracle overrides",
         ])
 
-    strict_ok = (total_lint == 0 and all(clang_ok_map.values()))
+    strict_ok = (total_lint == 0 and all(clang_ok_map.values()) and len(nul_corrupt) == 0)
     shadow_ok = (override_count == 0) or (shadow_calls > 0 and shadow_mismatches == 0)
     if args.require_shadow and not shadow_ok:
         return 1

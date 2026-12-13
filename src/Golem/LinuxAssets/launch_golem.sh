@@ -2,34 +2,36 @@
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-chmod +x "$DIR/Golem.Play" 2>/dev/null || true
+chmod +x "$DIR/Golem" 2>/dev/null || true
 
-# Ensure Golem Play is registered in ~/.local/share/applications for Steam Non-Steam Games
+# Ensure Golem is registered in ~/.local/share/applications for Steam Non-Steam Games
 _APPS_DIR="$HOME/.local/share/applications"
-_DESKTOP_FILE="$_APPS_DIR/golem-play.desktop"
+_DESKTOP_FILE="$_APPS_DIR/golem.desktop"
 _ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
-_ICON_FILE="$_ICON_DIR/golem-play.png"
+_ICON_FILE="$_ICON_DIR/golem.png"
 
 mkdir -p "$_APPS_DIR" "$_ICON_DIR" 2>/dev/null || true
-if [ -f "$DIR/golem-play.png" ]; then
+if [ -f "$DIR/golem.png" ]; then
+  cp -f "$DIR/golem.png" "$_ICON_FILE" 2>/dev/null || true
+elif [ -f "$DIR/golem-play.png" ]; then
   cp -f "$DIR/golem-play.png" "$_ICON_FILE" 2>/dev/null || true
 fi
 
-if [ ! -f "$_DESKTOP_FILE" ] || ! grep -Fq "Exec=\"$DIR/launch_golem_play.sh\"" "$_DESKTOP_FILE" 2>/dev/null; then
+if [ ! -f "$_DESKTOP_FILE" ] || ! grep -Fq "Exec=\"$DIR/launch_golem.sh\"" "$_DESKTOP_FILE" 2>/dev/null; then
   cat > "$_DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Golem Play
+Name=Golem
 GenericName=Golem Handheld Launcher
-Comment=Play and sync Golem PC ports over LAN
-Exec="$DIR/launch_golem_play.sh"
+Comment=Play and sync Kiln PC ports over LAN
+Exec="$DIR/launch_golem.sh"
 Path=$DIR
 Icon=${_ICON_FILE}
 Terminal=false
 Categories=Game;Utility;
 StartupNotify=true
-StartupWMClass=Golem.Play
+StartupWMClass=Golem
 EOF
   chmod +x "$_DESKTOP_FILE" 2>/dev/null || true
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$_APPS_DIR" >/dev/null 2>&1 || true
@@ -37,9 +39,19 @@ fi
 
 if [ -n "${GAMESCOPE_WAYLAND_DISPLAY:-}" ] || [ "${SteamGamepadUI:-0}" = "1" ] || [ "${SteamTenfoot:-0}" = "1" ]; then
   if [ -z "${AVALONIA_GLOBAL_SCALE_FACTOR:-}" ]; then
-    _GOLEM_SETTINGS="${XDG_DATA_HOME:-$HOME/.local/share}/GolemPlay/settings.json"
+    _GOLEM_SETTINGS=""
+    for _cand in \
+      "$HOME/Golem/play_settings.json" \
+      "$HOME/GolemPlay/play_settings.json" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/Golem/settings.json" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/GolemPlay/settings.json"; do
+      if [ -f "$_cand" ]; then
+        _GOLEM_SETTINGS="$_cand"
+        break
+      fi
+    done
     _UI_MODE=""
-    if [ -f "$_GOLEM_SETTINGS" ]; then
+    if [ -n "$_GOLEM_SETTINGS" ] && [ -f "$_GOLEM_SETTINGS" ]; then
       _UI_MODE=$(awk -F'"' '/"UiScaleMode"/ { print tolower($4); exit }' "$_GOLEM_SETTINGS" 2>/dev/null || true)
     fi
     _GOLEM_SCALE=""
@@ -90,11 +102,14 @@ done
 if [ "$_ISOLATED_MODE" -eq 0 ] && command -v pgrep >/dev/null 2>&1; then
   _UID=$(id -u 2>/dev/null || echo "")
   _EXISTING_PIDS=""
-  if [ -n "$_UID" ]; then
-    _EXISTING_PIDS=$(pgrep -u "$_UID" -x Golem.Play 2>/dev/null || true)
-  else
-    _EXISTING_PIDS=$(pgrep -x Golem.Play 2>/dev/null || true)
-  fi
+  for _pname in Golem Golem.Play; do
+    if [ -n "$_UID" ]; then
+      _FOUND=$(pgrep -u "$_UID" -x "$_pname" 2>/dev/null || true)
+    else
+      _FOUND=$(pgrep -x "$_pname" 2>/dev/null || true)
+    fi
+    [ -n "$_FOUND" ] && _EXISTING_PIDS="$_EXISTING_PIDS $_FOUND"
+  done
 
   _KILLED_ANY=0
   for _pid in $_EXISTING_PIDS; do
@@ -135,4 +150,4 @@ if [ "$_ISOLATED_MODE" -eq 0 ] && command -v pgrep >/dev/null 2>&1; then
   fi
 fi
 
-exec "$DIR/Golem.Play" "$@"
+exec "$DIR/Golem" "$@"
