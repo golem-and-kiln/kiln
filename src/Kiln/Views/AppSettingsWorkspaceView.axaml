@@ -715,7 +715,7 @@
                              FontWeight="SemiBold"
                              Foreground="#F4F4F5" />
                   <TextBlock x:Name="WorkspaceRootPathText"
-                             Text="R:\Golem"
+                             Text="R:\Golem and Kiln\Kiln"
                              FontFamily="Cascadia Mono, Consolas, monospace"
                              FontSize="11.5"
                              Foreground="#94A3B8"

@@ -1335,17 +1335,31 @@ public sealed class GolemBuildSyncService : IDisposable
         };
     }
 
+    private IEnumerable<string> GetReleaseDirectories()
+    {
+        string? parentDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_registry.GolemRoot));
+        if (!string.IsNullOrWhiteSpace(parentDir))
+        {
+            string sharedReleases = Path.Combine(parentDir, "Shared", "Releases");
+            if (Directory.Exists(sharedReleases)) yield return sharedReleases;
+        }
+        string localExports = Path.Combine(_registry.GolemRoot, "exports");
+        if (Directory.Exists(localExports)) yield return localExports;
+    }
+
     private PlayUpdateManifest? ResolvePlayUpdateManifest()
     {
         try
         {
-            string exportsDir = Path.Combine(_registry.GolemRoot, "exports");
-            foreach (string name in new[] { "golem-manifest.json", "golem-play-manifest.json" })
+            foreach (string exportsDir in GetReleaseDirectories())
             {
-                string manifestPath = Path.Combine(exportsDir, name);
-                if (File.Exists(manifestPath))
+                foreach (string name in new[] { "golem-manifest.json", "golem-play-manifest.json" })
                 {
-                    return JsonSerializer.Deserialize<PlayUpdateManifest>(File.ReadAllText(manifestPath), GolemSyncDefaults.JsonOptions);
+                    string manifestPath = Path.Combine(exportsDir, name);
+                    if (File.Exists(manifestPath))
+                    {
+                        return JsonSerializer.Deserialize<PlayUpdateManifest>(File.ReadAllText(manifestPath), GolemSyncDefaults.JsonOptions);
+                    }
                 }
             }
             return null;
@@ -1360,30 +1374,30 @@ public sealed class GolemBuildSyncService : IDisposable
     {
         try
         {
-            string exportsDir = Path.Combine(_registry.GolemRoot, "exports");
-            if (!Directory.Exists(exportsDir)) return null;
-
             PlayUpdateManifest? manifest = ResolvePlayUpdateManifest();
             bool isWin = string.Equals(rid, "win-x64", StringComparison.OrdinalIgnoreCase);
             bool isLinux = string.Equals(rid, "linux-x64", StringComparison.OrdinalIgnoreCase);
             if (!isWin && !isLinux) return null;
 
-            string? assetName = isWin ? manifest?.WindowsAssetName : manifest?.LinuxAssetName;
-            if (!string.IsNullOrWhiteSpace(assetName))
+            foreach (string exportsDir in GetReleaseDirectories())
             {
-                string exact = Path.Combine(exportsDir, Path.GetFileName(assetName));
-                if (File.Exists(exact)) return exact;
-            }
+                string? assetName = isWin ? manifest?.WindowsAssetName : manifest?.LinuxAssetName;
+                if (!string.IsNullOrWhiteSpace(assetName))
+                {
+                    string exact = Path.Combine(exportsDir, Path.GetFileName(assetName));
+                    if (File.Exists(exact)) return exact;
+                }
 
-            string[] patterns = isWin
-                ? ["Golem-*-win-x64.zip", "GolemPlay-*-win-x64.zip"]
-                : ["Golem-*-linux-x64.tar.gz", "GolemPlay-*-linux-x64.tar.gz"];
-            foreach (string pattern in patterns)
-            {
-                string? found = Directory.EnumerateFiles(exportsDir, pattern, SearchOption.TopDirectoryOnly)
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .FirstOrDefault();
-                if (!string.IsNullOrWhiteSpace(found)) return found;
+                string[] patterns = isWin
+                    ? ["Golem-*-win-x64.zip", "GolemPlay-*-win-x64.zip"]
+                    : ["Golem-*-linux-x64.tar.gz", "GolemPlay-*-linux-x64.tar.gz"];
+                foreach (string pattern in patterns)
+                {
+                    string? found = Directory.EnumerateFiles(exportsDir, pattern, SearchOption.TopDirectoryOnly)
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .FirstOrDefault();
+                    if (!string.IsNullOrWhiteSpace(found)) return found;
+                }
             }
             return null;
         }

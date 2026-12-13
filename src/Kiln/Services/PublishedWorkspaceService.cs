@@ -63,7 +63,21 @@ public static class PublishedWorkspaceService
     };
 
     public static string GetPublishedRoot(string hubRoot)
-        => Path.Combine(hubRoot, "Published");
+    {
+        if (!string.IsNullOrWhiteSpace(hubRoot))
+        {
+            string? parentDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(hubRoot));
+            if (!string.IsNullOrWhiteSpace(parentDir))
+            {
+                string sharedPublished = Path.Combine(parentDir, "Shared", "Published");
+                if (Directory.Exists(sharedPublished))
+                {
+                    return sharedPublished;
+                }
+            }
+        }
+        return Path.Combine(hubRoot, "Published");
+    }
 
     public static List<PublishedRepoInfo> ScanPublishedRepos(string hubRoot)
     {

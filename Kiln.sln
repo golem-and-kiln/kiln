@@ -7,8 +7,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{F107C411-FEC
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Kiln", "src\Kiln\Kiln.csproj", "{B467DC58-ECCA-426C-BCEC-121AEE04DA94}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Golem", "src\Golem\Golem.csproj", "{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Golem.Sync", "src\Golem.Sync\Golem.Sync.csproj", "{3E4780F9-7864-40E5-A225-E05878BDB917}"
 EndProject
 Global
@@ -16,18 +14,11 @@ Global
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
-	GlobalSection(SolutionProperties) = preSolution
-		HideSolutionNode = FALSE
-	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{B467DC58-ECCA-426C-BCEC-121AEE04DA94}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B467DC58-ECCA-426C-BCEC-121AEE04DA94}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B467DC58-ECCA-426C-BCEC-121AEE04DA94}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B467DC58-ECCA-426C-BCEC-121AEE04DA94}.Release|Any CPU.Build.0 = Release|Any CPU
-		{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D}.Release|Any CPU.Build.0 = Release|Any CPU
 		{3E4780F9-7864-40E5-A225-E05878BDB917}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{3E4780F9-7864-40E5-A225-E05878BDB917}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3E4780F9-7864-40E5-A225-E05878BDB917}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -35,7 +26,6 @@ Global
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{B467DC58-ECCA-426C-BCEC-121AEE04DA94} = {F107C411-FEC5-4548-9213-025F30D98218}
-		{D19DA6DA-1661-4B2A-B8FF-34CDB7C89A6D} = {F107C411-FEC5-4548-9213-025F30D98218}
 		{3E4780F9-7864-40E5-A225-E05878BDB917} = {F107C411-FEC5-4548-9213-025F30D98218}
 	EndGlobalSection
 EndGlobal

@@ -1509,6 +1509,7 @@ public static class ModWorkspaceService
         string[] candidates =
         [
             Path.Combine(AppContext.BaseDirectory, "toolchain", "shared", "git", "cmd", "git.exe"),
+            @"R:\Golem and Kiln\Kiln\toolchain\shared\git\cmd\git.exe",
             @"R:\Golem\toolchain\shared\git\cmd\git.exe",
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd", "git.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Git", "cmd", "git.exe")
