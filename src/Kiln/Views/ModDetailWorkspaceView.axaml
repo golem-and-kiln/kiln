@@ -348,7 +348,7 @@
                         CornerRadius="8"
                         Padding="20">
                   <TextBlock x:Name="EditorPlaceholderText"
-                             Text="Click any text/config file (.cfg, .ini, .lua, .json, .h, .c, .cpp, .md) to view or edit it directly inside Golem."
+                             Text="Click any text/config file (.cfg, .ini, .lua, .json, .h, .c, .cpp, .md) to view or edit it directly inside Kiln."
                              FontSize="12"
                              Foreground="#64748B"
                              TextWrapping="Wrap"

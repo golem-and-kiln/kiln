@@ -1112,7 +1112,7 @@ public partial class HandheldWorkspaceView : UserControl
             catch (HttpRequestException ex) when (packedManifest.IsDelta && ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest)
             {
                 StatusText.Text = $"Delta mismatch for {cleanTitle} — packing full build ({version})...";
-                AppendLog($"Delta mismatch for {cleanTitle} — falling back to full build.");
+                AppendLog($"Delta mismatch for {cleanTitle} ({ex.Message}) — falling back to full build.");
                 try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
                 await ReleaseBundlePacker.PackRcBundleAsync(
                     proj.Snapshot.Title,
@@ -1262,7 +1262,7 @@ public partial class HandheldWorkspaceView : UserControl
             string portDir = proj.Snapshot.PcPortDir;
             string memcardDir = IOPath.Combine(portDir, "userdata", "memcard");
             string revStatePath = IOPath.Combine(portDir, "userdata", "save_revision.json");
-            SaveRevisionState localRev = SaveRevisionTracker.RefreshAndGetState(memcardDir, revStatePath, gameId, "Golem");
+            SaveRevisionState localRev = SaveRevisionTracker.RefreshAndGetState(memcardDir, revStatePath, gameId, "Kiln");
             SaveSyncResponse resp = await SaveStagingManager.StageAndEvaluateIncomingSaveZipAsync(
                 tmpZip,
                 memcardDir,

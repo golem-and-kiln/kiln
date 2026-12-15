@@ -426,7 +426,7 @@
                     </Border>
                     <TextBlock Text="Controls Managed In-Game" FontSize="14" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
                   </StackPanel>
-                  <TextBlock Text="Native PC titles handle keyboard, mouse, and controller bindings directly inside the game's own Options / Controls menu rather than Golem's console-port controller mapper."
+                  <TextBlock Text="Native PC titles handle keyboard, mouse, and controller bindings directly inside the game's own Options / Controls menu rather than Kiln's console-port controller mapper."
                              FontSize="12"
                              Foreground="#CBD5E1"
                              TextWrapping="Wrap" />
@@ -649,7 +649,7 @@
                          ScrollViewer.VerticalScrollBarVisibility="Auto"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                 <TextBlock x:Name="PortLogEmptyText"
-                           Text="No log entries yet. Launch this PC port from Golem to automatically record crashes, errors, warnings, and runtime diagnostics into userdata/port.log."
+                           Text="No log entries yet. Launch this PC port from Kiln to automatically record crashes, errors, warnings, and runtime diagnostics into userdata/port.log."
                            FontSize="12"
                            Foreground="#64748B"
                            TextWrapping="Wrap"

@@ -276,6 +276,10 @@ public static class BugBundlePacker
             Assembly? entryAsm = Assembly.GetEntryAssembly();
             string? playVer = entryAsm?
                 .GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(a => string.Equals(a.Key, "GolemVersion", StringComparison.Ordinal))?
+                .Value
+                ?? entryAsm?
+                .GetCustomAttributes<AssemblyMetadataAttribute>()
                 .FirstOrDefault(a => string.Equals(a.Key, "GolemPlayVersion", StringComparison.Ordinal))?
                 .Value;
             if (string.IsNullOrWhiteSpace(playVer))

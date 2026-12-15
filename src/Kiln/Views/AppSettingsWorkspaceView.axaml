@@ -162,7 +162,7 @@
                              FontSize="13.5"
                              FontWeight="SemiBold"
                              Foreground="#F4F4F5" />
-                  <TextBlock Text="When checked (default), you don't need to pre-download the toolchain ahead of time. Before starting a decompilation or port task, Golem automatically downloads, sorts, and installs any required utilities using its built-in downloader."
+                  <TextBlock Text="When checked (default), you don't need to pre-download the toolchain ahead of time. Before starting a decompilation or port task, Kiln automatically downloads, sorts, and installs any required utilities using its built-in downloader."
                              FontSize="11.5"
                              Foreground="#94A3B8"
                              LineHeight="17"
@@ -488,7 +488,7 @@
           </Border>
         </StackPanel>
 
-        <!-- Section 4: Golem Play Pairing & Connection PIN -->
+        <!-- Section 4: Golem Pairing & Connection PIN -->
         <StackPanel x:Name="GolemPlaySection" Spacing="10">
           <StackPanel Orientation="Horizontal" Spacing="9" Margin="4,0,4,0">
             <PathIcon Width="17"
@@ -682,7 +682,7 @@
             <StackPanel>
               <Grid ColumnDefinitions="*,Auto" Margin="0,14">
                 <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,20,0" VerticalAlignment="Center">
-                  <TextBlock Text="Golem"
+                  <TextBlock Text="Kiln"
                              FontSize="13.5"
                              FontWeight="SemiBold"
                              Foreground="#F4F4F5" />
@@ -736,7 +736,7 @@
         </StackPanel>
 
         <!-- Version Footer -->
-        <TextBlock Text="Golem v1.0.0"
+        <TextBlock Text="Kiln v1.0.0"
                    FontFamily="Cascadia Mono, Consolas, monospace"
                    FontSize="11"
                    Foreground="#52525B"

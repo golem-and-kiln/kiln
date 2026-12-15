@@ -25,7 +25,7 @@ public static class ReleaseBundlePacker
 
     private static readonly HashSet<string> SkippedRuntimeExts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".pdb", ".ilk", ".exp", ".lib", ".a", ".o", ".obj", ".log", ".tmp", ".dmp",
+        ".pdb", ".ilk", ".exp", ".lib", ".a", ".o", ".obj", ".log", ".tmp", ".dmp", ".bak", ".dxvk-cache",
         ".ninja", ".ninja_deps", ".ninja_log", ".cmake", ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh"
     };
 
@@ -41,7 +41,7 @@ public static class ReleaseBundlePacker
 
     private static readonly HashSet<string> SkippedNativePcDirs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "editor", "screenshots", "backups", ".git", "_golem_vanilla_backup"
+        "editor", "screenshots", "backups", ".git", "_golem_vanilla_backup", "savegames", "save", "saves"
     };
 
     private static readonly string[] SkippedNativePcRelPrefixes =
@@ -51,7 +51,8 @@ public static class ReleaseBundlePacker
 
     private static readonly HashSet<string> SkippedNativePcFiles = new(StringComparer.OrdinalIgnoreCase)
     {
-        "editor.exe", "farcry_winsv.exe", "editor.lua", "farcry_d3d9.log", "error.log", "log.txt", "editor.log", "collectibles.cfg"
+        "editor.exe", "farcry_winsv.exe", "editor.lua", "farcry_d3d9.log", "error.log", "log.txt", "editor.log", "collectibles.cfg",
+        ".gitignore", ".gitattributes"
     };
 
     private static readonly HashSet<string> AlreadyCompressedExts = new(StringComparer.OrdinalIgnoreCase)

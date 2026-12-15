@@ -20,7 +20,7 @@
                            FontSize="16"
                            FontWeight="Bold"
                            Foreground="#F8FAFC" />
-                <TextBlock Text="Download upstream tools into Golem's toolchain directory, or link existing 3rd-party installs on your machine."
+                <TextBlock Text="Download upstream tools into Kiln's toolchain directory, or link existing 3rd-party installs on your machine."
                            FontSize="12"
                            Foreground="#94A3B8"
                            TextWrapping="Wrap" />
@@ -122,7 +122,7 @@
                   </Button>
                   <Button x:Name="AgentsOpenFolderBtn"
                           Classes="secondaryPillBtn"
-                          Content="Open Golem Folder"
+                          Content="Open Kiln Folder"
                           MinHeight="28"
                           Padding="10,4"
                           FontSize="11"
@@ -171,7 +171,7 @@
                              FontSize="14.5"
                              FontWeight="Bold"
                              Foreground="#F8FAFC" />
-                  <TextBlock Text="Add your own local executables, folders, GitHub releases, direct downloads, or Python packages for Golem and AI agents."
+                  <TextBlock Text="Add your own local executables, folders, GitHub releases, direct downloads, or Python packages for Kiln and AI agents."
                              FontSize="11.5"
                              Foreground="#94A3B8"
                              TextWrapping="Wrap" />
@@ -220,7 +220,7 @@
                     HorizontalAlignment="Center"
                     Margin="0,4,0,0">
           <TextBlock x:Name="VersionFooterText"
-                     Text="Golem v1.0.0"
+                     Text="Kiln v1.0.0"
                      FontFamily="Cascadia Mono, Consolas, monospace"
                      FontSize="11"
                      Foreground="#52525B"

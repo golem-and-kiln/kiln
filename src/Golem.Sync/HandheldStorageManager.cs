@@ -686,6 +686,22 @@ public sealed class HandheldStorageManager
         string activeVersion = game.ActiveVersion;
         string indexPath = Path.Combine(activeDir, FileIndexFileName);
 
+        // Restore any orphaned .win_dxvk_disabled files left behind if a Proton game crashed/was killed
+        try
+        {
+            foreach (string disabledFile in Directory.EnumerateFiles(activeDir, "*.win_dxvk_disabled", SearchOption.AllDirectories))
+            {
+                string originalFile = disabledFile[..^".win_dxvk_disabled".Length];
+                if (!File.Exists(originalFile))
+                {
+                    try { File.Move(disabledFile, originalFile); } catch { }
+                }
+            }
+        }
+        catch
+        {
+        }
+
         if (File.Exists(indexPath))
         {
             try
@@ -696,10 +712,71 @@ public sealed class HandheldStorageManager
                     && (string.IsNullOrWhiteSpace(existing.Version)
                         || string.Equals(existing.Version, activeVersion, StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (string.IsNullOrWhiteSpace(existing.GameId)) existing.GameId = safeId;
-                    if (string.IsNullOrWhiteSpace(existing.Version)) existing.Version = activeVersion;
-                    return existing;
+                    DateTime indexTimeUtc = DateTimeOffset.TryParse(existing.GeneratedAtUtc, out DateTimeOffset parsedGen)
+                        ? parsedGen.UtcDateTime
+                        : File.GetLastWriteTimeUtc(indexPath);
+                    DateTime indexCutoffUtc = indexTimeUtc.AddSeconds(2);
+
+                    var verifiedFiles = new List<ReleaseFileEntry>(existing.Files.Count);
+                    foreach (ReleaseFileEntry entry in existing.Files)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (string.IsNullOrWhiteSpace(entry.Path)) continue;
+
+                        string fullPath;
+                        try
+                        {
+                            fullPath = SyncPathHelper.GetSafeSubPath(activeDir, entry.Path);
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+
+                        var fi = new FileInfo(fullPath);
+                        if (!fi.Exists || fi.Length != entry.SizeBytes)
+                        {
+                            // Omitting missing or size-mutated files forces Kiln to include them in the delta ZIP.
+                            continue;
+                        }
+
+                        string sha = entry.Sha256;
+                        if (fi.LastWriteTimeUtc > indexCutoffUtc && fi.Length <= 32L * 1024 * 1024)
+                        {
+                            try
+                            {
+                                sha = await SyncPathHelper.ComputeSha256Async(fullPath, ct).ConfigureAwait(false);
+                            }
+                            catch
+                            {
+                                continue;
+                            }
+                        }
+
+                        verifiedFiles.Add(new ReleaseFileEntry
+                        {
+                            Path = SyncPathHelper.NormalizeForwardSlashes(entry.Path),
+                            SizeBytes = fi.Length,
+                            Sha256 = sha
+                        });
+                    }
+
+                    if (verifiedFiles.Count > 0)
+                    {
+                        return new ReleaseFileIndex
+                        {
+                            GameId = safeId,
+                            Version = activeVersion,
+                            PortVersion = existing.PortVersion,
+                            GeneratedAtUtc = existing.GeneratedAtUtc,
+                            Files = verifiedFiles
+                        };
+                    }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch
             {
@@ -918,6 +995,11 @@ public sealed class HandheldStorageManager
                     else
                     {
                         string baseFile = SyncPathHelper.GetSafeSubPath(baseDir, entry.Path);
+                        string disabledSibling = baseFile + ".win_dxvk_disabled";
+                        if (!File.Exists(baseFile) && File.Exists(disabledSibling))
+                        {
+                            try { File.Move(disabledSibling, baseFile); } catch { }
+                        }
                         if (!File.Exists(baseFile))
                         {
                             throw new InvalidDataException($"Delta base missing file '{entry.Path}' for '{manifest.GameId}'.");
@@ -1369,7 +1451,7 @@ public sealed class HandheldStorageManager
 
             SaveSaveOriginsLocked(gameId, store);
         }
-        RefreshSaveRevision(gameId, "Golem Play");
+        RefreshSaveRevision(gameId, "Golem");
     }
 
     public void ScanAndMarkLocalPlaySaves(string gameId)
@@ -1393,7 +1475,7 @@ public sealed class HandheldStorageManager
                     store.Files[rel] = new SaveOriginEntry
                     {
                         RelativePath = rel,
-                        Origin = "Golem Play",
+                        Origin = "Golem",
                         Sha256 = sha,
                         SizeBytes = fi.Length,
                         LastWriteUtc = fi.LastWriteTimeUtc,
@@ -1409,7 +1491,7 @@ public sealed class HandheldStorageManager
 
             SaveSaveOriginsLocked(gameId, store);
         }
-        RefreshSaveRevision(gameId, "Golem Play");
+        RefreshSaveRevision(gameId, "Golem");
     }
 
     public List<SaveFileViewItem> GetSaveEntriesWithOrigin(string gameId)
@@ -1426,8 +1508,8 @@ public sealed class HandheldStorageManager
                 string rel = SyncPathHelper.NormalizeForwardSlashes(Path.GetRelativePath(memcardDir, file));
                 var fi = new FileInfo(file);
                 string origin = store.Files.TryGetValue(rel, out SaveOriginEntry? entry) && !string.IsNullOrWhiteSpace(entry.Origin)
-                    ? entry.Origin
-                    : "Golem Play";
+                    ? NormalizeSaveOrigin(entry.Origin)
+                    : "Golem";
                 list.Add(new SaveFileViewItem
                 {
                     RelativePath = rel,
@@ -1441,13 +1523,21 @@ public sealed class HandheldStorageManager
         }
     }
 
+    private static string NormalizeSaveOrigin(string origin)
+    {
+        string trimmed = origin.Trim();
+        if (string.Equals(trimmed, "Golem Play", StringComparison.OrdinalIgnoreCase)) return "Golem";
+        if (string.Equals(trimmed, "Golem Build", StringComparison.OrdinalIgnoreCase)) return "Kiln";
+        return trimmed;
+    }
+
     private string GetSaveOriginPath(string gameId)
         => Path.Combine(SettingsDir, SyncPathHelper.SanitizeSegment(gameId), "save_origin.json");
 
     public string GetSaveRevisionPath(string gameId)
         => Path.Combine(SettingsDir, SyncPathHelper.SanitizeSegment(gameId), "save_revision.json");
 
-    public SaveRevisionState RefreshSaveRevision(string gameId, string localOrigin = "Golem Play")
+    public SaveRevisionState RefreshSaveRevision(string gameId, string localOrigin = "Golem")
     {
         string safeId = SyncPathHelper.SanitizeSegment(gameId);
         return SaveRevisionTracker.RefreshAndGetState(GetGameMemcardDir(safeId), GetSaveRevisionPath(safeId), safeId, localOrigin);

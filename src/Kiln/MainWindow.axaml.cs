@@ -648,7 +648,7 @@ public partial class MainWindow : Window
         {
             if (_buildSyncService is null)
             {
-                throw new InvalidOperationException("Golem sync service is unavailable.");
+                throw new InvalidOperationException("Kiln sync service is unavailable.");
             }
             List<HandheldSendTarget> targets = _buildSyncService.GetAvailableSendTargets();
             HandheldSendTarget? target = !string.IsNullOrWhiteSpace(peerId)
@@ -1781,7 +1781,7 @@ public partial class MainWindow : Window
             ModProjectEntry modToUnlink = activeMod;
             var unlinkItem = new MenuItem
             {
-                Header = "Unlink Mod from Golem",
+                Header = "Unlink Mod from Kiln",
                 Foreground = ParseBrush("#F87171", "#F87171")
             };
             unlinkItem.Click += (_, _) =>
@@ -3266,7 +3266,7 @@ public partial class MainWindow : Window
                 Name = "SelfTest Custom Utility",
                 Description = "Synthetic test entry",
                 SourceKind = "local",
-                LocalPath = Environment.ProcessPath ?? System.IO.Path.Combine(_hubRoot, "Golem.exe")
+                LocalPath = Environment.ProcessPath ?? System.IO.Path.Combine(_hubRoot, "Kiln.exe")
             });
             tempCustomId = addedCustom.Id;
             SettingsWorkspaceHost.RefreshToolchainStatus();
@@ -4753,8 +4753,8 @@ public partial class MainWindow : Window
     {
         string heading = "Delete Project?";
         string msg = snap.IsRomDisconnected
-            ? $"Are you sure you want to delete \"{snap.Title}\" from Golem? This removes the disconnected entry from your workspace list without deleting any files on disk."
-            : $"Are you sure you want to delete \"{snap.Title}\" from Golem? This removes the project entry from your workspace list without deleting any files on disk.";
+            ? $"Are you sure you want to delete \"{snap.Title}\" from Kiln? This removes the disconnected entry from your workspace list without deleting any files on disk."
+            : $"Are you sure you want to delete \"{snap.Title}\" from Kiln? This removes the project entry from your workspace list without deleting any files on disk.";
         bool confirmDelete = await ShowConfirmDialogAsync("Delete Project?", heading, msg, "Cancel", "Yes, Delete");
         if (!confirmDelete)
         {

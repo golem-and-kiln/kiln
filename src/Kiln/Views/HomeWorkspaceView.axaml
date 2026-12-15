@@ -90,7 +90,7 @@
                      Foreground="#F8FAFC"
                      HorizontalAlignment="Center" />
           <TextBlock x:Name="EmptyStateDescText"
-                     Text="Connect a game folder or collection to import console ROMs (N64/PS1/PS2) or link PC games into Golem's semantic/ and pc port/ environment — your original folders are never modified."
+                     Text="Connect a game folder or collection to import console ROMs (N64/PS1/PS2) or link PC games into Kiln's semantic/ and pc port/ environment — your original folders are never modified."
                      FontSize="12"
                      Foreground="#94A3B8"
                      TextWrapping="Wrap"

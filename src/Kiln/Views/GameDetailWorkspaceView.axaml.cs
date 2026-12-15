@@ -756,8 +756,8 @@ public partial class GameDetailWorkspaceView : UserControl
             DecompEmptyOpenFolderBtn.IsVisible = !string.IsNullOrWhiteSpace(externalDecomp) && Directory.Exists(externalDecomp);
             DecompEmptyOpenFolderBtn.Tag = externalDecomp;
             DecompEmptyDescText.Text = !string.IsNullOrWhiteSpace(externalDecomp)
-                ? $"This game references an external decomp folder ({externalDecomp}) rather than a Golem semantic/ decomp project."
-                : "This entry does not have a Golem semantic/ decomp workspace yet.";
+                ? $"This game references an external decomp folder ({externalDecomp}) rather than a Kiln semantic/ decomp project."
+                : "This entry does not have a Kiln semantic/ decomp workspace yet.";
         }
     }
 
@@ -1395,7 +1395,7 @@ public partial class GameDetailWorkspaceView : UserControl
             }
             else
             {
-                PcPortEmptyTitleText.Text = "No Golem PC Port linked";
+                PcPortEmptyTitleText.Text = "No Kiln PC Port linked";
                 PcPortEmptyDescText.Text = "This game is currently tracked through its Mod workspace. You can register a community port/recomp or connect its base game.";
 
                 var regBtn = new Button

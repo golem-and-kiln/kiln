@@ -756,13 +756,13 @@
                   VerticalAlignment="Top"
                   Margin="0,28,0,0">
             <StackPanel Spacing="10" HorizontalAlignment="Center">
-              <TextBlock Text="No Golem semantic decomp linked"
+              <TextBlock Text="No Kiln semantic decomp linked"
                          FontSize="15.5"
                          FontWeight="Bold"
                          Foreground="#F8FAFC"
                          HorizontalAlignment="Center" />
               <TextBlock x:Name="DecompEmptyDescText"
-                         Text="This entry is linked via a mod or community port without a semantic/ decomp project in Golem yet."
+                         Text="This entry is linked via a mod or community port without a semantic/ decomp project in Kiln yet."
                          FontSize="12"
                          Foreground="#94A3B8"
                          TextWrapping="Wrap"
@@ -798,13 +798,13 @@
                   Margin="0,28,0,0">
             <StackPanel Spacing="10" HorizontalAlignment="Center">
               <TextBlock x:Name="PcPortEmptyTitleText"
-                         Text="No Golem PC Port linked"
+                         Text="No Kiln PC Port linked"
                          FontSize="15.5"
                          FontWeight="Bold"
                          Foreground="#F8FAFC"
                          HorizontalAlignment="Center" />
               <TextBlock x:Name="PcPortEmptyDescText"
-                         Text="This game does not have a Golem pc port/ workspace yet. You can register an existing community port or connect the base game."
+                         Text="This game does not have a Kiln pc port/ workspace yet. You can register an existing community port or connect the base game."
                          FontSize="12"
                          Foreground="#94A3B8"
                          TextWrapping="Wrap"

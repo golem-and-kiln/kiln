@@ -364,6 +364,7 @@ public sealed class CatalogPushEnvelope
     public int SourcePort { get; set; } = GolemSyncDefaults.DefaultBuildPort;
     public string SourceTransport { get; set; } = "lan"; // "lan" or "wired"
     public bool IsPrimaryDevice { get; set; }
+    public PlayUpdateManifest? AppUpdateManifest { get; set; }
     public List<CatalogGameItem> Items { get; set; } = [];
 
     [JsonIgnore]
@@ -374,7 +375,7 @@ public sealed class CatalogPushEnvelope
 public sealed class HandheldPendingRequest
 {
     public string RequestId { get; set; } = "";
-    public string Kind { get; set; } = ""; // "refresh_catalog", "install_game", "pull_saves", "push_saves", "push_bug_bundle", "pair_confirm"
+    public string Kind { get; set; } = ""; // "refresh_catalog", "install_game", "install_app_update", "pull_saves", "push_saves", "push_bug_bundle", "pair_confirm"
     public string GameId { get; set; } = "";
     public string GameTitle { get; set; } = "";
     public string FileName { get; set; } = "";

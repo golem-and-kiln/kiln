@@ -149,7 +149,7 @@ public partial class WorkspaceWorkspaceView : UserControl
             {
                 ShowNoticeModal(
                     "No Game Executables Found",
-                    $"No .exe executables found in '{scan.InstallDir}'. Point Golem at the root install folder of a Windows PC game.");
+                    $"No .exe executables found in '{scan.InstallDir}'. Point Kiln at the root install folder of a Windows PC game.");
                 return;
             }
             ShowLinkPcGameModal(scan);
@@ -164,7 +164,7 @@ public partial class WorkspaceWorkspaceView : UserControl
     {
         ModalTitleText.Text = "Link Installed PC Game";
         ModalMessageText.Text =
-            $"Golem keeps your link pointed at '{scan.InstallDir}' and copies ONLY the checked PE binaries (.exe / game .dlls) into semantic/<Game>/intake/ for read-only analysis. Nothing in your game folder is modified.";
+            $"Kiln keeps your link pointed at '{scan.InstallDir}' and copies ONLY the checked PE binaries (.exe / game .dlls) into semantic/<Game>/intake/ for read-only analysis. Nothing in your game folder is modified.";
 
         ModalBodyPanel.Children.Clear();
         ModalButtonsPanel.Children.Clear();
@@ -434,13 +434,13 @@ public partial class WorkspaceWorkspaceView : UserControl
 
     private void ShowRomFolderImportModal(RomFolderScanResult scan)
     {
-        ModalTitleText.Text = "Connect ROMs into Golem";
+        ModalTitleText.Text = "Connect ROMs into Kiln";
         string ignoredNote = scan.IgnoredNonRomCount > 0
             ? $" ({scan.IgnoredNonRomCount} non-ROM files ignored)"
             : "";
         ModalMessageText.Text =
             $"Found {scan.Candidates.Count} game ROM(s){ignoredNote} in {scan.FolderPath}.\n" +
-            "Do you want Golem to make a copy to keep in its console folders (roms/n64, roms/ps1, roms/ps2), or keep them linked in place? Golem never writes to or deletes anything in your ROMs folder.";
+            "Do you want Kiln to make a copy to keep in its console folders (roms/n64, roms/ps1, roms/ps2), or keep them linked in place? Kiln never writes to or deletes anything in your ROMs folder.";
 
         ModalBodyPanel.Children.Clear();
         ModalButtonsPanel.Children.Clear();
@@ -811,7 +811,7 @@ public partial class WorkspaceWorkspaceView : UserControl
     private void ShowReconnectRomModal(string romId, string title, string? lastPath, string? lastFolder)
     {
         ModalTitleText.Text = $"Reconnect · {title}";
-        ModalMessageText.Text = "Golem can no longer find this ROM at its last linked location. Point to its new ROMs folder (batch-reconnects all matching ROMs) or pick the ROM file directly.";
+        ModalMessageText.Text = "Kiln can no longer find this ROM at its last linked location. Point to its new ROMs folder (batch-reconnects all matching ROMs) or pick the ROM file directly.";
         ModalBodyPanel.Children.Clear();
         ModalButtonsPanel.Children.Clear();
 
@@ -931,7 +931,7 @@ public partial class WorkspaceWorkspaceView : UserControl
 
     private void ShowSmartCollectionImportModal(SmartGameFolderScanResult scan)
     {
-        ModalTitleText.Text = "Connect Game(s) into Golem";
+        ModalTitleText.Text = "Connect Game(s) into Kiln";
         int totalFound = scan.PcGameCandidates.Count + scan.RomCandidates.Count;
         string recNote = scan.RecursiveUsed ? " (recursive scan)" : "";
         ModalMessageText.Text =
@@ -1277,7 +1277,7 @@ public partial class WorkspaceWorkspaceView : UserControl
             progressPanel.IsVisible = true;
             progressBar.Value = 0;
             progressText.Foreground = ParseBrush("#38BDF8");
-            progressText.Text = "Connecting selected games into Golem...";
+            progressText.Text = "Connecting selected games into Kiln...";
 
             _copyCts = new CancellationTokenSource();
             int doneCount = 0;

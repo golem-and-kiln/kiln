@@ -279,7 +279,7 @@ public partial class SettingsWorkspaceView : UserControl
         if (result.Updates.Count == 0)
         {
             string msg = result.ErrorCount == 0
-                ? $"Checked {result.CheckedCount} upstream tool(s). Everything installed in Golem's toolchain is already up to date."
+                ? $"Checked {result.CheckedCount} upstream tool(s). Everything installed in Kiln's toolchain is already up to date."
                 : $"Checked {result.CheckedCount} upstream tool(s) ({result.ErrorCount} failed: {result.LastError}). No updates found for installed tools.";
             ShowInfoModal("Up to Date", msg);
             return;
@@ -1070,7 +1070,7 @@ public partial class SettingsWorkspaceView : UserControl
         ModalDialogBorder.MaxWidth = 560;
         ModalBodyScroll.MaxHeight = 260;
         ModalTitleText.Text = $"Link External · {tool.Name}";
-        ModalMessageText.Text = "Point Golem to an existing installation folder or executable on your machine. Golem will track this path without copying files.";
+        ModalMessageText.Text = "Point Kiln to an existing installation folder or executable on your machine. Kiln will track this path without copying files.";
         ModalBodyPanel.Children.Clear();
         ModalButtonsPanel.Children.Clear();
 
@@ -1789,7 +1789,7 @@ public partial class SettingsWorkspaceView : UserControl
                         },
                         new TextBlock
                         {
-                            Text = "Click \"+ Add Custom Tool\" above to register a local executable/folder, GitHub release repo, direct download URL, or Python/pip package. Golem will track it and expose it in golem_context.json for AI agents.",
+                            Text = "Click \"+ Add Custom Tool\" above to register a local executable/folder, GitHub release repo, direct download URL, or Python/pip package. Kiln will track it and expose it in golem_context.json for AI agents.",
                             FontSize = 11.5,
                             Foreground = ParseBrush("#94A3B8", "#94A3B8"),
                             TextWrapping = TextWrapping.Wrap
@@ -1871,7 +1871,7 @@ public partial class SettingsWorkspaceView : UserControl
                 "github" => $"GitHub Release: {item.GitHubRepo}",
                 "url" => $"Download URL: {item.DirectDownloadUrl}",
                 "pip" => $"Python packages: {item.PipPackages}",
-                _ => "Custom local utility registered with Golem."
+                _ => "Custom local utility registered with Kiln."
             };
 
         var descBlock = new TextBlock
@@ -2017,7 +2017,7 @@ public partial class SettingsWorkspaceView : UserControl
         ModalTitleText.Text = isEdit ? $"Edit Custom Tool · {existing!.Name}" : "Add Custom Toolchain Item";
         ModalMessageText.Text = isEdit
             ? "Update this custom utility's metadata or source."
-            : "Register a local executable/folder, GitHub release, direct download URL, or Python package so Golem and AI agents can use it.";
+            : "Register a local executable/folder, GitHub release, direct download URL, or Python package so Kiln and AI agents can use it.";
         ModalBodyPanel.Children.Clear();
         ModalButtonsPanel.Children.Clear();
 

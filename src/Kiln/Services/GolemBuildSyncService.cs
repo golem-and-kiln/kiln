@@ -93,11 +93,13 @@ public sealed class GolemBuildSyncService : IDisposable
             ResolveArtworkPath,
             BuildRcZipForDownloadAsync,
             ResolveRomForDownload,
-            ResolvePlayUpdateManifest,
-            ResolvePlayUpdatePackage,
+            () => ResolvePlayUpdateManifest(),
+            rid => ResolvePlayUpdatePackage(rid),
             ValidateIncomingAuth,
             HandlePairConfirm,
-            buildRcDeltaZipProvider: (gameId, baseIdx, ct) => BuildRcZipForDownloadAsync(gameId, packProgress: null, ct, baseIdx));
+            buildRcDeltaZipProvider: (gameId, baseIdx, ct) => BuildRcZipForDownloadAsync(gameId, packProgress: null, ct, baseIdx),
+            buildPlayUpdateManifestResolver: preferLegacy => ResolvePlayUpdateManifest(preferLegacy),
+            buildPlayUpdatePackageResolverEx: (rid, preferLegacy) => ResolvePlayUpdatePackage(rid, preferLegacy));
 
         _discovery = new LanDiscoveryService(BuildAnnouncement, buildPeerId);
 
@@ -656,7 +658,7 @@ public sealed class GolemBuildSyncService : IDisposable
                             Path.Combine(portDir, "userdata", "memcard"),
                             Path.Combine(portDir, "userdata", "save_revision.json"),
                             gameId,
-                            "Golem")
+                            "Kiln")
                         : new SaveRevisionState { GameId = gameId };
 
                     catalog.Add(new CatalogGameItem
@@ -716,7 +718,7 @@ public sealed class GolemBuildSyncService : IDisposable
                             Path.Combine(portDir, "userdata", "memcard"),
                             Path.Combine(portDir, "userdata", "save_revision.json"),
                             gameId,
-                            "Golem")
+                            "Kiln")
                         : new SaveRevisionState { GameId = gameId };
 
                     catalog.Add(new CatalogGameItem
@@ -1347,13 +1349,16 @@ public sealed class GolemBuildSyncService : IDisposable
         if (Directory.Exists(localExports)) yield return localExports;
     }
 
-    private PlayUpdateManifest? ResolvePlayUpdateManifest()
+    private PlayUpdateManifest? ResolvePlayUpdateManifest(bool preferLegacyBridge = false)
     {
         try
         {
+            string[] names = preferLegacyBridge
+                ? ["golem-play-manifest.json", "golem-manifest.json"]
+                : ["golem-manifest.json", "golem-play-manifest.json"];
             foreach (string exportsDir in GetReleaseDirectories())
             {
-                foreach (string name in new[] { "golem-manifest.json", "golem-play-manifest.json" })
+                foreach (string name in names)
                 {
                     string manifestPath = Path.Combine(exportsDir, name);
                     if (File.Exists(manifestPath))
@@ -1370,11 +1375,11 @@ public sealed class GolemBuildSyncService : IDisposable
         }
     }
 
-    private string? ResolvePlayUpdatePackage(string rid)
+    private string? ResolvePlayUpdatePackage(string rid, bool preferLegacyBridge = false)
     {
         try
         {
-            PlayUpdateManifest? manifest = ResolvePlayUpdateManifest();
+            PlayUpdateManifest? manifest = ResolvePlayUpdateManifest(preferLegacyBridge);
             bool isWin = string.Equals(rid, "win-x64", StringComparison.OrdinalIgnoreCase);
             bool isLinux = string.Equals(rid, "linux-x64", StringComparison.OrdinalIgnoreCase);
             if (!isWin && !isLinux) return null;
@@ -1389,8 +1394,12 @@ public sealed class GolemBuildSyncService : IDisposable
                 }
 
                 string[] patterns = isWin
-                    ? ["Golem-*-win-x64.zip", "GolemPlay-*-win-x64.zip"]
-                    : ["Golem-*-linux-x64.tar.gz", "GolemPlay-*-linux-x64.tar.gz"];
+                    ? (preferLegacyBridge
+                        ? ["GolemPlay-*-win-x64.zip", "Golem-*-win-x64.zip"]
+                        : ["Golem-*-win-x64.zip", "GolemPlay-*-win-x64.zip"])
+                    : (preferLegacyBridge
+                        ? ["GolemPlay-*-linux-x64.tar.gz", "Golem-*-linux-x64.tar.gz"]
+                        : ["Golem-*-linux-x64.tar.gz", "GolemPlay-*-linux-x64.tar.gz"]);
                 foreach (string pattern in patterns)
                 {
                     string? found = Directory.EnumerateFiles(exportsDir, pattern, SearchOption.TopDirectoryOnly)
@@ -1553,7 +1562,9 @@ public sealed class GolemBuildSyncService : IDisposable
         if (playPeers.Count == 0) return;
 
         List<CatalogGameItem> catalog = BuildCatalog();
-        string catalogSig = string.Join("|", catalog.Select(c => $"{c.GameId}:{c.PortVersion}:{c.PortBinaryHash}:{c.SaveRevision}"));
+        PlayUpdateManifest? appManifest = ResolvePlayUpdateManifest();
+        string catalogSig = string.Join("|", catalog.Select(c => $"{c.GameId}:{c.PortVersion}:{c.PortBinaryHash}:{c.SaveRevision}"))
+            + $"|app:{appManifest?.BuildId ?? ""}";
         string alias = GetDeviceAlias();
         int listenPort = ListenPort;
 
@@ -1652,6 +1663,7 @@ public sealed class GolemBuildSyncService : IDisposable
                             SourcePort = listenPort,
                             SourceTransport = transport,
                             IsPrimaryDevice = paired?.IsPrimary == true,
+                            AppUpdateManifest = appManifest,
                             Items = catalog
                         }, ct, peerToken).ConfigureAwait(false);
                         _peerCatalogState[peerKey] = (catalogSig, DateTime.UtcNow);
@@ -1716,13 +1728,16 @@ public sealed class GolemBuildSyncService : IDisposable
             try
             {
                 List<CatalogGameItem> catalog = BuildCatalog();
-                string catalogSig = string.Join("|", catalog.Select(c => $"{c.GameId}:{c.PortVersion}:{c.PortBinaryHash}:{c.SaveRevision}"));
+                PlayUpdateManifest? appManifest = ResolvePlayUpdateManifest();
+                string catalogSig = string.Join("|", catalog.Select(c => $"{c.GameId}:{c.PortVersion}:{c.PortBinaryHash}:{c.SaveRevision}"))
+                    + $"|app:{appManifest?.BuildId ?? ""}";
                 await _client.PushCatalogAsync(peer.HostIp, peer.HttpPort, new CatalogPushEnvelope
                 {
                     SourceAlias = GetDeviceAlias(),
                     SourceHost = LanDiscoveryService.GetLocalIpForPeer(peer.HostIp),
                     SourcePort = ListenPort,
                     SourceTransport = peer.IsDirectWired ? "wired" : "lan",
+                    AppUpdateManifest = appManifest,
                     Items = catalog
                 }, ct, peerToken).ConfigureAwait(false);
                 _peerCatalogState[peerKey] = (catalogSig, DateTime.UtcNow);
@@ -1730,6 +1745,99 @@ public sealed class GolemBuildSyncService : IDisposable
             }
             catch
             {
+            }
+            return;
+        }
+
+        if (kind == "install_app_update")
+        {
+            string rid = string.IsNullOrWhiteSpace(req.FileName) ? "linux-x64" : req.FileName.Trim();
+            try
+            {
+                PlayUpdateManifest? appManifest = ResolvePlayUpdateManifest();
+                string? pkgPath = ResolvePlayUpdatePackage(rid);
+                if (string.IsNullOrWhiteSpace(pkgPath) || !File.Exists(pkgPath))
+                {
+                    await _client.SendTransferStatusAsync(peer.HostIp, peer.HttpPort, new HandheldTransferStatusUpdate
+                    {
+                        RequestId = req.RequestId,
+                        GameId = req.GameId,
+                        Phase = "failed",
+                        Message = $"No Golem update package found on this Kiln PC for '{rid}'.",
+                        Percentage = 0
+                    }, ct, peerToken).ConfigureAwait(false);
+                    return;
+                }
+
+                long pkgBytes = new FileInfo(pkgPath).Length;
+                string verLabel = appManifest is not null && !string.IsNullOrWhiteSpace(appManifest.Version)
+                    ? $"v{appManifest.Version.TrimStart('v', 'V')}"
+                    : rid;
+                await _client.SendTransferStatusAsync(peer.HostIp, peer.HttpPort, new HandheldTransferStatusUpdate
+                {
+                    RequestId = req.RequestId,
+                    GameId = req.GameId,
+                    Phase = "working",
+                    Message = $"Sending Golem {verLabel} ({SyncPathHelper.FormatBytes(pkgBytes)})...",
+                    Percentage = 2
+                }, ct, peerToken).ConfigureAwait(false);
+
+                long lastSentTicks = 0;
+                double lastSentPct = -1;
+                var appProg = new Progress<TransferProgress>(p =>
+                {
+                    long nowTicks = Environment.TickCount64;
+                    double pct = Math.Clamp(p.Percentage * 0.75, 0.0, 75.0);
+                    if (Math.Abs(pct - lastSentPct) < 2.0 && (nowTicks - lastSentTicks) < 350 && p.Percentage < 99.5)
+                    {
+                        return;
+                    }
+                    lastSentPct = pct;
+                    lastSentTicks = nowTicks;
+                    _ = _client.SendTransferStatusAsync(peer.HostIp, peer.HttpPort, new HandheldTransferStatusUpdate
+                    {
+                        RequestId = req.RequestId,
+                        GameId = req.GameId,
+                        Phase = "working",
+                        Message = $"Sending Golem {verLabel}: {p.Percentage:0}%",
+                        Percentage = pct
+                    }, CancellationToken.None, peerToken);
+                });
+
+                string? expectedSha = string.Equals(rid, "win-x64", StringComparison.OrdinalIgnoreCase)
+                    ? appManifest?.WindowsSha256
+                    : appManifest?.LinuxSha256;
+                await _client.PushAppUpdatePackageAsync(
+                    peer.HostIp,
+                    peer.HttpPort,
+                    pkgPath,
+                    rid,
+                    req.RequestId,
+                    expectedSha,
+                    appProg,
+                    ct,
+                    peerToken).ConfigureAwait(false);
+
+                ActivityLog?.Invoke($"Sent Golem {verLabel} ({rid}) to {peer.Alias}");
+                await _client.SendTransferStatusAsync(peer.HostIp, peer.HttpPort, new HandheldTransferStatusUpdate
+                {
+                    RequestId = req.RequestId,
+                    GameId = req.GameId,
+                    Phase = "completed",
+                    Message = $"Delivered Golem {verLabel}.",
+                    Percentage = 75
+                }, CancellationToken.None, peerToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await _client.SendTransferStatusAsync(peer.HostIp, peer.HttpPort, new HandheldTransferStatusUpdate
+                {
+                    RequestId = req.RequestId,
+                    GameId = req.GameId,
+                    Phase = "failed",
+                    Message = ex.Message,
+                    Percentage = 0
+                }, CancellationToken.None, peerToken).ConfigureAwait(false);
             }
             return;
         }
@@ -1953,6 +2061,7 @@ public sealed class GolemBuildSyncService : IDisposable
                     isDelta = false;
                     packLabel = $"Packing full {displayTitle}";
                     sendLabel = $"Sending full {displayTitle}";
+                    ActivityLog?.Invoke($"Delta mismatch for {displayTitle}: {ex.Message} — falling back to full build.");
                     await SendStatusAsync("working", $"Delta mismatch — packing full build for {displayTitle}...", budget.PackStart, force: true).ConfigureAwait(false);
                     zipPath = await BuildRcZipForDownloadAsync(req.GameId, packProg, txCt, baseFileIndex: null).ConfigureAwait(false);
                     if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
@@ -2028,7 +2137,7 @@ public sealed class GolemBuildSyncService : IDisposable
                 SaveLocationInfo? loc = ResolveSaveLocation(req.GameId);
                 if (loc is null) throw new InvalidOperationException($"No PC project found for '{req.GameId}'.");
                 Directory.CreateDirectory(loc.StagingDir);
-                SaveRevisionState revState = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, req.GameId, "Golem");
+                SaveRevisionState revState = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, req.GameId, "Kiln");
                 tmpZip = Path.Combine(loc.StagingDir, $".rev_out_{Guid.NewGuid():N}.zip");
                 await SaveStagingManager.CreateSaveZipAsync(
                     loc.MemcardDir,
@@ -2083,7 +2192,7 @@ public sealed class GolemBuildSyncService : IDisposable
                 tmpZip = Path.Combine(loc.StagingDir, $".rev_in_{Guid.NewGuid():N}.zip");
                 await _client.PullSavesAsync(peer.HostIp, peer.HttpPort, req.GameId, tmpZip, ct, peerToken).ConfigureAwait(false);
 
-                SaveRevisionState localRev = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, req.GameId, "Golem");
+                SaveRevisionState localRev = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, req.GameId, "Kiln");
                 SaveSyncResponse response = await SaveStagingManager.StageAndEvaluateIncomingSaveZipAsync(
                     tmpZip,
                     loc.MemcardDir,
@@ -2094,7 +2203,7 @@ public sealed class GolemBuildSyncService : IDisposable
                     loc.Platform,
                     localRev,
                     loc.RevisionStatePath,
-                    "Golem Play",
+                    "Golem",
                     ct).ConfigureAwait(false);
 
                 ActivityLog?.Invoke(FormatShortSaveSyncLog("←", loc.GameTitle, response.Status, response.Message));

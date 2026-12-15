@@ -31,7 +31,7 @@
                      FontWeight="Bold"
                      Foreground="#F8FAFC"
                      HorizontalAlignment="Center" />
-          <TextBlock Text="Drop a vanilla decompilation or PC port repo into reference_library/ or link an external folder so Golem can inspect it read-only."
+          <TextBlock Text="Drop a vanilla decompilation or PC port repo into reference_library/ or link an external folder so Kiln can inspect it read-only."
                      FontSize="12"
                      Foreground="#94A3B8"
                      TextWrapping="Wrap"

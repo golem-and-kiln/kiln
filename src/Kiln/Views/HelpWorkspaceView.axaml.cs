@@ -33,7 +33,7 @@ public partial class HelpWorkspaceView : UserControl
             Number: "01",
             Title: "The Decompilation Process",
             Hook: "How retail binaries become clean, portable C99 without brittle byte-matching or lint shortcuts.",
-            Lead: "Instead of forcing modern C to emit 1990s assembly quirk-for-quirk, Golem starts with an untouched Truth Oracle and lifts gameplay functions bottom-up into idiomatic, typed C99 verified against that baseline.",
+            Lead: "Instead of forcing modern C to emit 1990s assembly quirk-for-quirk, Kiln starts with an untouched Truth Oracle and lifts gameplay functions bottom-up into idiomatic, typed C99 verified against that baseline.",
             CalloutTitle: null,
             CalloutBody: null,
             Sections:
@@ -66,7 +66,7 @@ public partial class HelpWorkspaceView : UserControl
                 new("05", "Decomp Ready (Polish & Export)", "Pass all 5 polish gates and export a clean-room repository.", "#A7F3D0",
                 [
                     "Stage 5 requires semantic_verify.py --strict --require-polish at 100% (5/5 polish gates, 0 lint, 0 unresolved externs, 100% Clang): zero hex globals (D_XXXXXXXX), zero func_XXXXXXXX references or comments, zero raw pointer-cast helpers, and modular file sizes.",
-                    "Use More Options → Copy Decomp Prompt in the game view's top bar for an autonomous Stages 0–5 workflow, then run Golem.exe --export-decomp \"<Game>\" and re-run --strict --require-polish on exports/<game>-decomp/."
+                    "Use More Options → Copy Decomp Prompt in the game view's top bar for an autonomous Stages 0–5 workflow, then run Kiln.exe --export-decomp \"<Game>\" and re-run --strict --require-polish on exports/<game>-decomp/."
                 ])
             ]),
 
@@ -74,8 +74,8 @@ public partial class HelpWorkspaceView : UserControl
             Id: "glossary",
             Number: "02",
             Title: "Glossary",
-            Hook: "Plain-English definitions for Golem's workflow terms, verification gates, and PC port standards.",
-            Lead: "Click any term below for a quick explanation of what it means inside Golem.",
+            Hook: "Plain-English definitions for Kiln's workflow terms, verification gates, and PC port standards.",
+            Lead: "Click any term below for a quick explanation of what it means inside Kiln.",
             CalloutTitle: null,
             CalloutBody: null,
             Sections:
@@ -86,7 +86,7 @@ public partial class HelpWorkspaceView : UserControl
                 ]),
                 new(null, "Reference (Read-Only Vanilla)", null, "#C084FC",
                 [
-                    "Untouched upstream decompilations and PC ports stored in reference_library/ (or linked via New Reference) and browsed in Golem's standalone Reference tab for SDK, struct, and renderer reference."
+                    "Untouched upstream decompilations and PC ports stored in reference_library/ (or linked via New Reference) and browsed in Kiln's standalone Reference tab for SDK, struct, and renderer reference."
                 ]),
                 new(null, "Blueprints & Custom Prompts", null, "#22D3EE",
                 [
@@ -98,7 +98,7 @@ public partial class HelpWorkspaceView : UserControl
                 ]),
                 new(null, "Port Runtime Log (userdata/port.log)", null, "#F59E0B",
                 [
-                    "Per-port persistent log captured automatically whenever a console PC port runs from Golem, recording session timestamps, stdout/stderr diagnostics, and abnormal/crash exit codes in the PC Port → Log tab."
+                    "Per-port persistent log captured automatically whenever a console PC port runs from Kiln, recording session timestamps, stdout/stderr diagnostics, and abnormal/crash exit codes in the PC Port → Log tab."
                 ]),
                 new(null, "Truth Oracle (recomp/src/)", null, "#86EFAC",
                 [
@@ -134,7 +134,7 @@ public partial class HelpWorkspaceView : UserControl
                 ]),
                 new(null, "Translation Unit (TU)", null, "#94A3B8",
                 [
-                    "A single C or C++ source file representing one logical engine or gameplay subsystem compiled by Clang and tracked individually inside Golem's Decomp view."
+                    "A single C or C++ source file representing one logical engine or gameplay subsystem compiled by Clang and tracked individually inside Kiln's Decomp view."
                 ])
             ]),
 
@@ -143,7 +143,7 @@ public partial class HelpWorkspaceView : UserControl
             Number: "03",
             Title: "How PC Ports Work",
             Hook: "Native static recompilation, universal PC port hooks, and 30-second live smoke testing.",
-            Lead: "Instead of emulating console instructions frame-by-frame, Golem ports compile gameplay and recompiled code natively for Windows, bridge hardware layers to modern GPU/audio/input backends, and smoke-test the running executable.",
+            Lead: "Instead of emulating console instructions frame-by-frame, Kiln ports compile gameplay and recompiled code natively for Windows, bridge hardware layers to modern GPU/audio/input backends, and smoke-test the running executable.",
             CalloutTitle: null,
             CalloutBody: null,
             Sections:
@@ -160,12 +160,12 @@ public partial class HelpWorkspaceView : UserControl
                 ]),
                 new(null, "Standard PC Capabilities (12 Universal Hooks)", "Audited per game in the PC Port tab alongside platform safeguards.", "#93C5FD",
                 [
-                    "Golem audits 12 standardized capabilities on PS2 and N64 (8 on PS1) across Display (Borderless Windowed desktop-native default, live render resolution, frame rate, VSync), Graphics (hardware PC renderer, MSAA, 16:9 widescreen), Controls (console-faithful + interactive Custom rebinding profile, IME-safe F1 overlay, 1-second idle cursor auto-hide), Saves (8 MB folder memory card / N64 Combo Pak, F5/F9 Quick Save/Load), and System (audio volume/mute, F8 3.0× Fast-Forward with audio, portable userdata/settings.json, native .exe).",
+                    "Kiln audits 12 standardized capabilities on PS2 and N64 (8 on PS1) across Display (Borderless Windowed desktop-native default, live render resolution, frame rate, VSync), Graphics (hardware PC renderer, MSAA, 16:9 widescreen), Controls (console-faithful + interactive Custom rebinding profile, IME-safe F1 overlay, 1-second idle cursor auto-hide), Saves (8 MB folder memory card / N64 Combo Pak, F5/F9 Quick Save/Load), and System (audio volume/mute, F8 3.0× Fast-Forward with audio, portable userdata/settings.json, native .exe).",
                     "Sharing one contract across platforms keeps controls, overlay menus, settings sync, and F12 bug reports consistent without per-game UI hacks."
                 ]),
                 new(null, "Settings & Folder Memory Cards (userdata/)", "Human-readable config and native Windows save directories.", "#FCD34D",
                 [
-                    "Per-game video, audio, control, and custom-binding preferences sync automatically between Golem's PC Port tabs and userdata/settings.json alongside the port executable.",
+                    "Per-game video, audio, control, and custom-binding preferences sync automatically between Kiln's PC Port tabs and userdata/settings.json alongside the port executable.",
                     "Console save APIs (PS2 libmc, N64 Controller Pak + Rumble Pak) map onto userdata/memcard/ and userdata/quicksaves/ for straightforward backups and quick saves."
                 ]),
                 new(null, "Automated First-30-Seconds Smoke Test", "Verify the live executable before calling any port complete.", "#60A5FA",
@@ -176,11 +176,11 @@ public partial class HelpWorkspaceView : UserControl
                 new(null, "Persistent Port Log (userdata/port.log)", "Automatic session, stderr, and crash capture in PC Port → Log.", "#F59E0B",
                 [
                     "Every PC port includes a Log tab displaying <portDir>/userdata/port.log along with its file size, line count, Open File, and Reset Log controls.",
-                    "Launching a console PC port through Golem records session headers, runtime warnings/errors emitted to stderr/stdout, and any non-zero crash exit codes so issues stay readable even after the window closes."
+                    "Launching a console PC port through Kiln records session headers, runtime warnings/errors emitted to stderr/stdout, and any non-zero crash exit codes so issues stay readable even after the window closes."
                 ]),
                 new(null, "In-Game F12 Bug Reports & Living Backport", "Turn live test captures into fixes and cleaner decomp symbols.", "#C4B5FD",
                 [
-                    "Pressing F12 in-game packages a compact report bundle (userdata/reports/golem_br-<game>-xxxxx.zip with downscaled JPEG screenshot, 24 kHz IMA ADPCM audio tail, state, and word-wrapped notes) that Golem unpacks automatically in the Bug Reports tab.",
+                    "Pressing F12 in-game packages a compact report bundle (userdata/reports/golem_br-<game>-xxxxx.zip with downscaled JPEG screenshot, 24 kHz IMA ADPCM audio tail, state, and word-wrapped notes) that Kiln unpacks automatically in the Bug Reports tab.",
                     "Transient autonomous smoke bundles are auto-cleaned unless explicitly flagged as Needs Inspection with a written reason; copying a ticket's LLM prompt offers an immediate one-click delete option. Confirmed constants and structs found during porting are backported into semantic/<Game>/decomp/."
                 ])
             ]),
@@ -192,17 +192,17 @@ public partial class HelpWorkspaceView : UserControl
             Hook: "Pre/post-export verification, clean-room sanitization, and ROM-free PC port releases.",
             Lead: "Shipping a clean-room decomp or PC port means publishing only your authored C/C++ source, headers, symbol maps, and docs while keeping retail binaries, raw disassemblies, and local paths strictly out of Git.",
             CalloutTitle: "Verify, Sanitize & Export Without Touching semantic/",
-            CalloutBody: "Run semantic_verify.py --strict --require-polish before AND after Golem.exe --export-decomp \"<Game>\". The exporter stages only whitelisted source files into exports/<game>-decomp/, redacts local paths, generates a strict .gitignore + BYO-media README, and audits every file.",
+            CalloutBody: "Run semantic_verify.py --strict --require-polish before AND after Kiln.exe --export-decomp \"<Game>\". The exporter stages only whitelisted source files into exports/<game>-decomp/, redacts local paths, generates a strict .gitignore + BYO-media README, and audits every file.",
             Sections:
             [
                 new(null, "1. Pre-Export Gate & Clean Staging", "Verify 5/5 polish gates and build a sanitized copy under exports/<game>-decomp.", "#86EFAC",
                 [
                     "First confirm python \"toolchain/bundled/golem-semantic-scripts/semantic_verify.py\" --repo \"<decomp_dir>\" --strict --require-polish passes at 100% (0 lint, 0 unresolved externs, 5/5 polish gates).",
-                    "Then run Golem.exe --export-decomp \"<Game>\" to copy only whitelisted C99 source units (src/game/), headers (include/), configs (config/), docs/, and optional bridge/ into exports/<game>-decomp/ while leaving semantic/ untouched. Retail media, raw asm/, lifting datasets, build outputs, and local drive paths are blocked or redacted automatically."
+                    "Then run Kiln.exe --export-decomp \"<Game>\" to copy only whitelisted C99 source units (src/game/), headers (include/), configs (config/), docs/, and optional bridge/ into exports/<game>-decomp/ while leaving semantic/ untouched. Retail media, raw asm/, lifting datasets, build outputs, and local drive paths are blocked or redacted automatically."
                 ]),
                 new(null, "2. Post-Export Audit, Push & PC Releases", "Re-verify the exported tree and ship ROM-free port bundles.", "#93C5FD",
                 [
-                    "After exporting, re-run semantic_verify.py --strict --require-polish on exports/<game>-decomp/ and confirm Golem's export audit reported zero binary/NUL bytes, blocked files, local paths, usernames, emails, or tokens before pushing to GitHub.",
+                    "After exporting, re-run semantic_verify.py --strict --require-polish on exports/<game>-decomp/ and confirm Kiln's export audit reported zero binary/NUL bytes, blocked files, local paths, usernames, emails, or tokens before pushing to GitHub.",
                     "For PC games and ports, use Export Clean Release (.zip) in the PC Port tab (or pc port/<Game>/releases/) to package only your built port/mod binaries and docs with zero retail ROMs, ISOs, or copyrighted game assets."
                 ])
             ]),
@@ -211,31 +211,31 @@ public partial class HelpWorkspaceView : UserControl
             Id: "pcgames",
             Number: "05",
             Title: "PC Games & Local Vault",
-            Hook: "Link installed PC games cleanly, isolate C/C++ code in Golem, and deploy or restore vanilla in one click.",
-            Lead: "PC games spread gigabytes of assets across Steam, GOG, or standalone folders. Golem snapshots only the small executables into semantic/<Game>/intake/ so your own code stays isolated inside Golem — and pushes or reverts the real game folder deterministically.",
+            Hook: "Link installed PC games cleanly, isolate C/C++ code in Kiln, and deploy or restore vanilla in one click.",
+            Lead: "PC games spread gigabytes of assets across Steam, GOG, or standalone folders. Kiln snapshots only the small executables into semantic/<Game>/intake/ so your own code stays isolated inside Kiln — and pushes or reverts the real game folder deterministically.",
             CalloutTitle: "Clean Separation Without Breaking Windows Paths",
-            CalloutBody: "All C/C++ decomp, MinHook proxy DLLs, and rebuilt modules live strictly inside semantic/ and pc port/. Golem's Deploy button copies built files into the linked game folder where Windows expects them, backs up any overwritten vanilla files, and lets you revert to 100% vanilla anytime.",
+            CalloutBody: "All C/C++ decomp, MinHook proxy DLLs, and rebuilt modules live strictly inside semantic/ and pc port/. Kiln's Deploy button copies built files into the linked game folder where Windows expects them, backs up any overwritten vanilla files, and lets you revert to 100% vanilla anytime.",
             Sections:
             [
                 new("1", "Connect a Game or PC Port (New Decomp / New PC Port)", "Point at Steam/GOG or a local folder; snapshot only .exe and engine .dll binaries.", "#22C55E",
                 [
                     "In Decomps or PC Ports, click 'New Decomp' / 'New PC Port' (or 'New Community Port' on the PC Ports view for existing third-party ports/SDKs) and select the game folder.",
-                    "For PC games, Golem snapshots ONLY the selected .exe and .dll files into semantic/<Game>/intake/ (leaving gigabytes of textures/audio untouched in place) so address layouts stay frozen even if Steam updates later."
+                    "For PC games, Kiln snapshots ONLY the selected .exe and .dll files into semantic/<Game>/intake/ (leaving gigabytes of textures/audio untouched in place) so address layouts stay frozen even if Steam updates later."
                 ]),
                 new("2", "Isolated Clean Code Staging", "Keep your Git-ready code completely separate from retail assets.", "#38BDF8",
                 [
                     "Reverse engineering happens against semantic/<Game>/intake/, while your clean C/C++ hook or port code lives strictly inside pc port/<Game>/src/ and builds into out/ (or deploy/).",
                     "Because your code is never mixed into the game's install folder, you can review, version-control, or publish pc port/<Game>/ without sorting through retail files."
                 ]),
-                new("3", "1-Click Deploy, Restore Vanilla & Clean Release", "Deterministic file management built directly into Golem.", "#FCD34D",
+                new("3", "1-Click Deploy, Restore Vanilla & Clean Release", "Deterministic file management built directly into Kiln.", "#FCD34D",
                 [
-                    "Open the game's PC Port view and click 'Deploy to Game' to push built files from out/ (or deploy/) directly into the linked game folder. Golem records every file in .golem_manifest.json and backs up any replaced vanilla file in _golem_vanilla_backup/.",
+                    "Open the game's PC Port view and click 'Deploy to Game' to push built files from out/ (or deploy/) directly into the linked game folder. Kiln records every file in .golem_manifest.json and backs up any replaced vanilla file in _golem_vanilla_backup/.",
                     "Click 'Restore Vanilla' at any time to remove all deployed mod files and restore every vanilla backup bit-for-bit, or click 'Export Clean Release (.zip)' to bundle ONLY your mod binaries plus install instructions with zero retail assets."
                 ]),
                 new("4", "Local User Vault (vault/) vs. Reference (reference_library/)", "Keep private ROM-derived artifacts separate from vanilla upstream repos.", "#C4B5FD",
                 [
-                    "Files Golem generates from your own local discs or decomps (like PS2 Sony SDK signatures, PC game codex indexes, or archived silos) belong in Golem/vault/ — excluded in .gitignore so they stay strictly on your machine.",
-                    "Untouched upstream repos you want to browse in Golem's Reference tab belong in read-only reference_library/ (or linked via 'New Reference')."
+                    "Files Kiln generates from your own local discs or decomps (like PS2 Sony SDK signatures, PC game codex indexes, or archived silos) belong in Kiln/vault/ — excluded in .gitignore so they stay strictly on your machine.",
+                    "Untouched upstream repos you want to browse in Kiln's Reference tab belong in read-only reference_library/ (or linked via 'New Reference')."
                 ])
             ]),
 
@@ -244,7 +244,7 @@ public partial class HelpWorkspaceView : UserControl
             Number: "06",
             Title: "Blueprints, Mods & GDDS",
             Hook: "Reuse port blueprints, track Blueprint vs. Custom mod scope, and browse the GDDS codex.",
-            Lead: "Golem ties together reusable game-feel blueprints, mod workbench scope tracking, live bug/log capture, and the call-numbered GDDS engineering library so improvements carry forward across games.",
+            Lead: "Kiln ties together reusable game-feel blueprints, mod workbench scope tracking, live bug/log capture, and the call-numbered GDDS engineering library so improvements carry forward across games.",
             CalloutTitle: null,
             CalloutBody: null,
             Sections:
@@ -257,12 +257,12 @@ public partial class HelpWorkspaceView : UserControl
                 new(null, "Mods Workbench & Blueprint Scope Tracking", "Separate shared blueprint behavior from per-mod custom work.", "#C084FC",
                 [
                     "Use 'New Mod' on the Mods tab (or 'New Community Port' on PC Ports to spawn mods from existing ports) to manage standalone mods alongside optional decomp links.",
-                    "In a Mod's 'Blueprints & Scope' tab, tag which Blueprints the mod inherits and list custom changes outside those blueprints; Golem surfaces those pills in the Mods table and embeds them into More Options → Copy Mod Prompt."
+                    "In a Mod's 'Blueprints & Scope' tab, tag which Blueprints the mod inherits and list custom changes outside those blueprints; Kiln surfaces those pills in the Mods table and embeds them into More Options → Copy Mod Prompt."
                 ]),
                 new(null, "GDDS Engineering Codex Navigator", "Search 000–300 call-numbered hardware, SDK, and porting books.", "#38BDF8",
                 [
                     "Open the GDDS tab directly above Help in the sidebar to filter engineering notes by Console (All, N64, PS2, PS1, PC), Dewey Shelf (000 Catalog, 100 Hardware, 200 SDKs & VMs, 300 Engines & Porting), or symptom keywords.",
-                    "Read formatted specifications, code snippets, and 000 symptom-to-call-number triage tables directly inside Golem — or click Copy Path / Open File to share a book with your coding agent."
+                    "Read formatted specifications, code snippets, and 000 symptom-to-call-number triage tables directly inside Kiln — or click Copy Path / Open File to share a book with your coding agent."
                 ]),
                 new(null, "Consistent Workspace Actions & Live Logs", "Predictable controls across every section.", "#6EE7B7",
                 [
@@ -321,7 +321,7 @@ public partial class HelpWorkspaceView : UserControl
 
         GuideIndexPanel.Children.Add(new TextBlock
         {
-            Text = "GOLEM GUIDE",
+            Text = "KILN GUIDE",
             FontSize = 11,
             FontWeight = FontWeight.Bold,
             Foreground = ParseBrush("#94A3B8", "#94A3B8"),

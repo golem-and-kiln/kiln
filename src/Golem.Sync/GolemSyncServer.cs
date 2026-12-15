@@ -29,6 +29,8 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
     private readonly Func<string, (string Path, string FileName, string Platform, string Sha256)?>? _buildRomResolver;
     private readonly Func<PlayUpdateManifest?>? _buildPlayUpdateManifestProvider;
     private readonly Func<string, string?>? _buildPlayUpdatePackageResolver;
+    private readonly Func<bool, PlayUpdateManifest?>? _buildPlayUpdateManifestResolver;
+    private readonly Func<string, bool, string?>? _buildPlayUpdatePackageResolverEx;
     private readonly Func<HttpContext, bool>? _authValidator;
     private readonly Func<PairConfirmRequest, PairConfirmResponse>? _buildPairHandler;
     private readonly Func<DeviceLinkRequest, DeviceLinkResponse>? _playLinkHandler;
@@ -57,6 +59,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
     public event Action<PairConfirmResponse>? PairResultReceived;
     public event Action<ReleaseManifest>? ReleaseReceived;
     public event Action<string>? RcBundleDownloaded;
+    public event Action<string, string>? AppUpdatePackageReceived;
     public Func<List<HandheldPendingRequest>>? PendingRequestsProvider { get; set; }
 
     public static GolemSyncServer CreatePlayServer(
@@ -80,8 +83,10 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
         Func<string, string?>? buildPlayUpdatePackageResolver = null,
         Func<HttpContext, bool>? authValidator = null,
         Func<PairConfirmRequest, PairConfirmResponse>? buildPairHandler = null,
-        Func<string, ReleaseFileIndex?, CancellationToken, Task<string?>>? buildRcDeltaZipProvider = null)
-        => new("build", port, infoFactory, null, buildSaveResolver, buildBugHandler, buildCatalogProvider, buildArtworkResolver, buildRcZipProvider, buildRomResolver, buildPlayUpdateManifestProvider, buildPlayUpdatePackageResolver, authValidator, buildPairHandler, null, buildRcDeltaZipProvider);
+        Func<string, ReleaseFileIndex?, CancellationToken, Task<string?>>? buildRcDeltaZipProvider = null,
+        Func<bool, PlayUpdateManifest?>? buildPlayUpdateManifestResolver = null,
+        Func<string, bool, string?>? buildPlayUpdatePackageResolverEx = null)
+        => new("build", port, infoFactory, null, buildSaveResolver, buildBugHandler, buildCatalogProvider, buildArtworkResolver, buildRcZipProvider, buildRomResolver, buildPlayUpdateManifestProvider, buildPlayUpdatePackageResolver, authValidator, buildPairHandler, null, buildRcDeltaZipProvider, buildPlayUpdateManifestResolver, buildPlayUpdatePackageResolverEx);
 
     private GolemSyncServer(
         string role,
@@ -99,7 +104,9 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
         Func<HttpContext, bool>? authValidator,
         Func<PairConfirmRequest, PairConfirmResponse>? buildPairHandler,
         Func<DeviceLinkRequest, DeviceLinkResponse>? playLinkHandler,
-        Func<string, ReleaseFileIndex?, CancellationToken, Task<string?>>? buildRcDeltaZipProvider = null)
+        Func<string, ReleaseFileIndex?, CancellationToken, Task<string?>>? buildRcDeltaZipProvider = null,
+        Func<bool, PlayUpdateManifest?>? buildPlayUpdateManifestResolver = null,
+        Func<string, bool, string?>? buildPlayUpdatePackageResolverEx = null)
     {
         _role = role;
         _port = port;
@@ -115,6 +122,8 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
         _buildRomResolver = buildRomResolver;
         _buildPlayUpdateManifestProvider = buildPlayUpdateManifestProvider;
         _buildPlayUpdatePackageResolver = buildPlayUpdatePackageResolver;
+        _buildPlayUpdateManifestResolver = buildPlayUpdateManifestResolver;
+        _buildPlayUpdatePackageResolverEx = buildPlayUpdatePackageResolverEx;
         _authValidator = authValidator;
         _buildPairHandler = buildPairHandler;
         _playLinkHandler = playLinkHandler;
@@ -398,13 +407,13 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
                     safeId,
                     localRevisionState: localRev,
                     localRevisionStatePath: storage.GetSaveRevisionPath(safeId),
-                    incomingOrigin: "Golem",
+                    incomingOrigin: "Kiln",
                     ct: ct,
                     forceOverwrite: forceOverwrite).ConfigureAwait(false);
 
                 if (response.Status == SaveSyncStatus.AutoPromoted)
                 {
-                    storage.MarkAllCurrentSavesOrigin(safeId, "Golem");
+                    storage.MarkAllCurrentSavesOrigin(safeId, "Kiln");
                 }
 
                 ActivityLog?.Invoke(FormatShortSaveLog(safeId, response.Status));
@@ -555,6 +564,53 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
                 resp,
                 GolemSyncDefaults.JsonOptions,
                 statusCode: resp.Success ? StatusCodes.Status200OK : StatusCodes.Status401Unauthorized);
+        });
+
+        app.MapPost("/api/app-update/package", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            if (!IsAuthorized(ctx)) return UnauthorizedPairResult();
+            DisableRequestBodyLimit(ctx);
+            string rawName = WebUtility.UrlDecode(ctx.Request.Headers["X-Golem-FileName"].FirstOrDefault() ?? "");
+            string rid = ctx.Request.Headers["X-Golem-Rid"].FirstOrDefault() ?? "";
+            string requestId = ctx.Request.Headers["X-Golem-Request-Id"].FirstOrDefault() ?? "";
+            string defaultName = rid.Contains("win", StringComparison.OrdinalIgnoreCase) ? "Golem-update.zip" : "Golem-update.tar.gz";
+            string safeFileName = SyncPathHelper.SanitizeSegment(Path.GetFileName(rawName), defaultName);
+
+            Directory.CreateDirectory(storage.UpdatesDir);
+            string destPath = Path.Combine(storage.UpdatesDir, $"pushed_{Guid.NewGuid():N}_{safeFileName}");
+            (Guid txId, CancellationToken txCt) = RegisterActiveTransfer(ctx, ct);
+            try
+            {
+                await using (var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 128, useAsync: true))
+                {
+                    await ctx.Request.Body.CopyToAsync(fs, txCt).ConfigureAwait(false);
+                }
+
+                long len = new FileInfo(destPath).Length;
+                if (len <= 0)
+                {
+                    try { File.Delete(destPath); } catch { }
+                    return Results.BadRequest(new { error = "Empty app update payload." });
+                }
+
+                AppUpdatePackageReceived?.Invoke(requestId, destPath);
+                ActivityLog?.Invoke($"Received Golem update package ({SyncPathHelper.FormatBytes(len)})");
+                return Results.Json(new { accepted = true, path = destPath, sizeBytes = len }, GolemSyncDefaults.JsonOptions);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+                return Results.StatusCode(499);
+            }
+            catch
+            {
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+                throw;
+            }
+            finally
+            {
+                UnregisterActiveTransfer(txId);
+            }
         });
     }
 
@@ -711,7 +767,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
             }
 
             Directory.CreateDirectory(loc.StagingDir);
-            SaveRevisionState revState = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, gameId, "Golem");
+            SaveRevisionState revState = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, gameId, "Kiln");
             string tmpZip = Path.Combine(loc.StagingDir, $".outgoing_{Guid.NewGuid():N}.zip");
             try
             {
@@ -754,7 +810,7 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
                     await ctx.Request.Body.CopyToAsync(fs, ct).ConfigureAwait(false);
                 }
 
-                SaveRevisionState localRev = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, gameId, "Golem");
+                SaveRevisionState localRev = SaveRevisionTracker.RefreshAndGetState(loc.MemcardDir, loc.RevisionStatePath, gameId, "Kiln");
                 SaveSyncResponse response = await SaveStagingManager.StageAndEvaluateIncomingSaveZipAsync(
                     tmpZip,
                     loc.MemcardDir,
@@ -800,17 +856,23 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
             return Results.Json(res, GolemSyncDefaults.JsonOptions);
         });
 
-        app.MapGet("/api/golem-play/manifest", () =>
+        IResult HandleManifestRequest(HttpContext ctx, bool legacyRoute)
         {
-            PlayUpdateManifest? manifest = _buildPlayUpdateManifestProvider?.Invoke();
+            bool preferLegacyBridge = legacyRoute && IsLegacyGolemPlayUpdater(ctx);
+            PlayUpdateManifest? manifest = _buildPlayUpdateManifestResolver is not null
+                ? _buildPlayUpdateManifestResolver(preferLegacyBridge)
+                : _buildPlayUpdateManifestProvider?.Invoke();
             return manifest is null
                 ? Results.NotFound(new { error = "No Golem update manifest published on this Kiln PC." })
                 : Results.Json(manifest, GolemSyncDefaults.JsonOptions);
-        });
+        }
 
-        app.MapGet("/api/golem-play/package/{rid}", async (HttpContext ctx, string rid, CancellationToken ct) =>
+        async Task<IResult> HandlePackageRequestAsync(HttpContext ctx, string rid, bool legacyRoute, CancellationToken ct)
         {
-            string? pkgPath = _buildPlayUpdatePackageResolver?.Invoke(rid);
+            bool preferLegacyBridge = legacyRoute && IsLegacyGolemPlayUpdater(ctx);
+            string? pkgPath = _buildPlayUpdatePackageResolverEx is not null
+                ? _buildPlayUpdatePackageResolverEx(rid, preferLegacyBridge)
+                : _buildPlayUpdatePackageResolver?.Invoke(rid);
             if (string.IsNullOrWhiteSpace(pkgPath) || !File.Exists(pkgPath))
             {
                 return Results.NotFound(new { error = $"No Golem package available for '{rid}'." });
@@ -823,7 +885,18 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
             await using var fs = new FileStream(pkgPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 128, useAsync: true);
             await fs.CopyToAsync(ctx.Response.Body, ct).ConfigureAwait(false);
             return Results.Empty;
-        });
+        }
+
+        app.MapGet("/api/golem/manifest", (HttpContext ctx) => HandleManifestRequest(ctx, legacyRoute: false));
+        app.MapGet("/api/golem-play/manifest", (HttpContext ctx) => HandleManifestRequest(ctx, legacyRoute: true));
+        app.MapGet("/api/golem/package/{rid}", (HttpContext ctx, string rid, CancellationToken ct) => HandlePackageRequestAsync(ctx, rid, legacyRoute: false, ct));
+        app.MapGet("/api/golem-play/package/{rid}", (HttpContext ctx, string rid, CancellationToken ct) => HandlePackageRequestAsync(ctx, rid, legacyRoute: true, ct));
+    }
+
+    private static bool IsLegacyGolemPlayUpdater(HttpContext ctx)
+    {
+        string ua = ctx.Request.Headers.UserAgent.ToString();
+        return ua.StartsWith("GolemPlay-Updater/", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<IResult> StreamRcZipAsync(HttpContext ctx, string gameId, string? zipPath, CancellationToken ct)

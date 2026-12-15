@@ -235,9 +235,63 @@ public sealed class GolemSyncClient : IDisposable
         req.Content = new ProgressStreamContent(fs, "Uploading RC Build", fileName, size, progress, pauseGate, ct);
 
         using HttpResponseMessage resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
+        if (!resp.IsSuccessStatusCode)
+        {
+            string errBody = "";
+            try
+            {
+                errBody = (await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).Trim();
+                if (errBody.Length > 400) errBody = errBody[..400];
+            }
+            catch
+            {
+            }
+            string detail = string.IsNullOrWhiteSpace(errBody)
+                ? $"HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})"
+                : $"HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase}): {errBody}";
+            throw new HttpRequestException(detail, null, resp.StatusCode);
+        }
         await using Stream rs = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         return await JsonSerializer.DeserializeAsync<ReleaseManifest>(rs, GolemSyncDefaults.JsonOptions, ct).ConfigureAwait(false);
+    }
+
+    public async Task PushAppUpdatePackageAsync(
+        string host,
+        int port,
+        string packagePath,
+        string rid,
+        string requestId,
+        string? expectedSha256 = null,
+        IProgress<TransferProgress>? progress = null,
+        CancellationToken ct = default,
+        string? authToken = null,
+        TransferPauseGate? pauseGate = null)
+    {
+        if (!File.Exists(packagePath))
+            throw new FileNotFoundException("Update package not found.", packagePath);
+
+        string fileName = Path.GetFileName(packagePath);
+        long size = new FileInfo(packagePath).Length;
+        string url = $"{BuildBaseUrl(host, port)}/api/app-update/package";
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        ApplyAuth(req, authToken);
+        req.Headers.Add("X-Golem-FileName", WebUtility.UrlEncode(fileName));
+        req.Headers.Add("X-Golem-Rid", rid);
+        if (!string.IsNullOrWhiteSpace(requestId))
+        {
+            req.Headers.Add("X-Golem-Request-Id", requestId);
+        }
+        if (!string.IsNullOrWhiteSpace(expectedSha256))
+        {
+            req.Headers.Add("X-Golem-Sha256", expectedSha256.Trim());
+        }
+
+        await using var fs = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1024 * 128, useAsync: true);
+        req.Content = new ProgressStreamContent(fs, "Sending Golem Update", fileName, size, progress, pauseGate, ct);
+
+        using HttpResponseMessage resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
     }
 
     public async Task<SaveSyncResponse?> PushSavesAsync(
