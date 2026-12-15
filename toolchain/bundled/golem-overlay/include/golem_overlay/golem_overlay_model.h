@@ -163,7 +163,7 @@ struct GolemControlsState {
     std::vector<std::string> mkb_mapping_bullets;
     bool has_twin_stick_tuning = false;
     float twin_stick_sensitivity = 1.0f;
-    bool has_invert_look_x = false;
+    bool has_invert_look_x = true;
     bool invert_look_x = false;
     std::vector<GolemControlBindingRow> custom_bindings;
     GolemPadLiveState live_pad;

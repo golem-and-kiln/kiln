@@ -8,9 +8,9 @@
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_COMPILER": "R:/Golem/toolchain/shared/llvm-mingw/bin/clang.exe",
-        "CMAKE_CXX_COMPILER": "R:/Golem/toolchain/shared/llvm-mingw/bin/clang++.exe",
-        "CMAKE_MAKE_PROGRAM": "R:/Golem/toolchain/shared/ninja/ninja.exe"
+        "CMAKE_C_COMPILER": "${sourceDir}/../../shared/llvm-mingw/bin/clang.exe",
+        "CMAKE_CXX_COMPILER": "${sourceDir}/../../shared/llvm-mingw/bin/clang++.exe",
+        "CMAKE_MAKE_PROGRAM": "${sourceDir}/../../shared/ninja/ninja.exe"
       }
     }
   ],

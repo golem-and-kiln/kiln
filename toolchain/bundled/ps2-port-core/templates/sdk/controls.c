@@ -424,6 +424,7 @@ static int bindings[CONTROLS_LAYOUTS][ACTION_COUNT][BINDING_SLOTS];
 static int menu_mouse[3];
 static int menu_side_keys;
 static double sensitivity;
+static int invert_x;
 static int invert_y;
 static int mouse_lead = 1; /* instant mouse look (port/include/port/mouse_lead.h) */
 static int mouse_mode = 1; /* camera mouse look + classic M+KB controls */
@@ -437,6 +438,7 @@ static void reset_layout(int layout) {
     memcpy(menu_mouse, default_menu_mouse, sizeof(menu_mouse));
     menu_side_keys = 1;
     sensitivity = 0.5;
+    invert_x = 0;
     invert_y = 0;
 }
 
@@ -554,6 +556,11 @@ int port_controls_mouse_invert(void) {
     return invert_y;
 }
 
+int port_controls_invert_x(void) {
+    tables_init();
+    return invert_x;
+}
+
 static char controls_msg[128];
 
 const char *port_controls_message(void) {
@@ -564,6 +571,11 @@ void port_controls_set_mouse(double new_sensitivity, int new_invert_y) {
     tables_init();
     sensitivity = new_sensitivity < 0.05 ? 0.05 : new_sensitivity > 10.0 ? 10.0 : new_sensitivity;
     invert_y = new_invert_y != 0;
+}
+
+void port_controls_set_invert_x(int new_invert_x) {
+    tables_init();
+    invert_x = new_invert_x != 0;
 }
 
 void port_controls_step_mouse_sensitivity(int dir) {
@@ -1445,7 +1457,7 @@ static int apply_absolute_edge_turn(double now) {
         win_abs.hold_x_s += dt;
         ramp = clamp_double(win_abs.hold_x_s / 0.06, 0.25, 1.0);
         depth = clamp_double((edge_x - dist_x) / edge_x, 0.35, 1.0);
-        pc.yaw += (double)dir_x * 2.4 * sens_scale * ramp * depth * dt;
+        pc.yaw += (double)(invert_x ? -dir_x : dir_x) * 2.4 * sens_scale * ramp * depth * dt;
         moved = 1;
     } else {
         win_abs.hold_x_s = 0.0;
@@ -1800,7 +1812,7 @@ void port_controls_sample_mouse(void) {
     if (dx == 0 && dy == 0 && !edge_moved) {
         return;
     }
-    pc.yaw += dx * RADIANS_PER_PIXEL * sensitivity;
+    pc.yaw += (invert_x ? -dx : dx) * RADIANS_PER_PIXEL * sensitivity;
     pc.pitch += (invert_y ? dy : -dy) * RADIANS_PER_PIXEL * sensitivity;
     lead_waiting();
 }
@@ -2180,7 +2192,7 @@ void port_controls_read(unsigned int *buttons, int axis[4], void *sdl_controller
             dx = 0;
             dy = 0;
         }
-        pc.yaw += dx * RADIANS_PER_PIXEL * sensitivity;
+        pc.yaw += (invert_x ? -dx : dx) * RADIANS_PER_PIXEL * sensitivity;
         pc.pitch += (invert_y ? dy : -dy) * RADIANS_PER_PIXEL * sensitivity;
         apply_absolute_edge_turn(wall_now);
     } else {

@@ -138,6 +138,19 @@
                                  FontWeight="SemiBold"
                                  Foreground="#A5F3FC" />
                     </Border>
+                    <Button x:Name="DetailPreviewOverlayBtn"
+                            Classes="primaryPillBtn"
+                            Background="#0E7490"
+                            BorderBrush="#06B6D4"
+                            Foreground="#ECFEFF"
+                            Content="Preview Golem Menu"
+                            Height="26"
+                            MinHeight="26"
+                            Padding="10,2"
+                            FontSize="11"
+                            VerticalAlignment="Center"
+                            IsVisible="False"
+                            Click="OnPreviewGolemOverlayClicked" />
                     <Button x:Name="DetailEditBtn"
                             Classes="secondaryPillBtn"
                             Content="Edit"

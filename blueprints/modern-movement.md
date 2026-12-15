@@ -22,8 +22,8 @@ Unified modern control blueprint combining **Mouse & Keyboard (`MKB`)** and **Tw
 
 - **Smart Control Filter (`Modern` / `Classic` / `MKB` / `Custom`):** Auto-engages `Modern` twin-stick on controller and `MKB` on mouse/keyboard while keeping 1:1 `Classic` console controls one toggle away in `F1 -> Controls`.
 - **Decoupled Movement (`WASD` & Left Stick):** `W`/`S` or Left Stick Y moves forward/backward and `A`/`D` or Left Stick X strafes left/right relative to the active camera/view without unwanted yaw turning or axis drift.
-- **Direct 1:1 Mouse Look (1st & 3rd Person):** Calibrated pixel-accurate mouse yaw & pitch (`kMouseYawRadPerPx`, `kMousePitchRadPerPx`) with zero deadzone or acceleration, independent `mouse_sensitivity`, Invert X/Y parity, and `80%` precision slowdown while aiming.
-- **Twin-Stick Right-Stick Camera (1st & 3rd Person) with Separate Stick Sensitivity:** Right Stick drives camera yaw & pitch just like the mouse — circular radial deadzone (`0.15` default), progressive response curve, optional sustained outer-rim turn boost, ADS/zoom scaling, Invert X/Y parity, and an **independent** `stick_sensitivity` / `twin_stick_sensitivity` slider (never shared with `mouse_sensitivity`; scaled ~3x higher by default on slow console speed-cap games so analog turning feels crisp out of the box).
+- **Direct 1:1 Mouse Look (1st & 3rd Person):** Calibrated pixel-accurate mouse yaw & pitch (`kMouseYawRadPerPx`, `kMousePitchRadPerPx`) with zero deadzone or acceleration, independent `mouse_sensitivity`, independent `Invert Camera X` & `Invert Camera Y` toggles, and `80%` precision slowdown while aiming.
+- **Twin-Stick Right-Stick Camera (1st & 3rd Person) with Separate Stick Sensitivity & X/Y Inversion:** Right Stick drives camera yaw & pitch just like the mouse — circular radial deadzone (`0.15` default), progressive response curve, optional sustained outer-rim turn boost, ADS/zoom scaling, independent **`Invert Camera X` & `Invert Camera Y`** toggles editable live in the Golem F1 Menu (`F1 -> Controls`) and persisted in `userdata/settings.json`, and an **independent** `stick_sensitivity` / `twin_stick_sensitivity` slider (never shared with `mouse_sensitivity`; scaled ~3x higher by default on slow console speed-cap games so analog turning feels crisp out of the box).
 - **Auto-Level & Auto-Follow Suppression:** Disables 1st-person pitch auto-centering (`Look Ahead` / `Look Spring`) and 3rd-person behind-player auto-follow while `MKB` or `Modern` is active, cleanly yielding to lock-on/recenter, fixed cameras, cutscenes, and `Classic` mode.
 - **Gameplay Mouse Capture, Menu Release & Menu-Mode Restoration:** Locks relative mouse mode during active gameplay via the 5-layer capture predicate, releases the cursor automatically in menus/overlays, and restores Left Stick -> D-Pad/UI navigation whenever `menu_mode` is active.
 
@@ -39,8 +39,8 @@ Unified modern control blueprint combining **Mouse & Keyboard (`MKB`)** and **Tw
    - `mouse_sensitivity`: independent `float` slider for mouse look only (`[0.20f, 3.00f]` or `[0.05f, 10.0f]`, never shared with analog stick sensitivity).
    - `stick_sensitivity` (or `twin_stick_sensitivity`): independent `float` slider for right-stick look only. Default `1.00f` when using calibrated rad/s rates, or **`3.00f` (~3x higher)** (`[0.50f, 6.00f]`) when scaling slow native console turn/look caps (`limits.top_turn`, `limits.top_look`).
    - **Rule:** Always expose separate **Mouse Sensitivity** and **Stick Sensitivity** sliders in `F1 -> Controls` (and any in-game Option menu); never combine mouse and controller stick sensitivity into a single control.
-   - `invert_look_x`: `bool` (default `false`).
-   - `invert_look_y`: `bool` (default `false`).
+   - `invert_look_x`: `bool` (default `false`; also accept PS2 `"invert_x"` alias for backwards compatibility).
+   - `invert_look_y`: `bool` (default `false`; also accept PS2 `"invert_y"` alias for backwards compatibility).
    - `stick_deadzone`: `float` (default `0.15f`).
    - `trigger_threshold`: `float` (default `0.25f`).
    - `classic_controls`: `bool` (default `false`).
@@ -134,7 +134,8 @@ For engines where the port injects `yaw_delta` and `pitch_delta` directly into t
 For engines that drive turn and pitch through native angular speed limits (`top_turn`, `top_look`) rather than direct angle writes:
 - Apply radial deadzone `0.15f` and power curves `WALK_CURVE = 1.0f` (Left Stick) and `LOOK_CURVE = 1.35f` (Right Stick).
 - Multiply native console caps by the independent `stick_sensitivity` (defaulting to **`3.0f` — ~3x higher** than sluggish retro PS2/N64/PS1 turn caps, adjustable `0.5x–6.0x`):
-  `out.turn = right.x * limits.top_turn * stick_sensitivity` and `out.look = -right.y * limits.top_look * stick_sensitivity` with **zero easing while driven**.
+  `out.turn = rx * limits.top_turn * stick_sensitivity` and `out.look = -ry * limits.top_look * stick_sensitivity` with **zero easing while driven**.
+- **Twin-Stick Invert X & Y (`port_twin_stick_set_invert(invert_x, invert_y)`):** Store `invert_x` / `invert_y` in `twin_stick.c` (persisted in `userdata/settings.json` and editable in `F1 -> Controls`), flipping `rx = invert_x ? -right.x : right.x` and `ry = invert_y ? -right.y : right.y` in both `twin_stick_held()` and `twin_stick_speeds()` (plus `port_controls_invert_x()` / `port_controls_mouse_invert()` in PS2 camera bridge hooks such as `er_port_hooks.cpp`, `eg_port_hooks.cpp`, and `mich_port_hooks.cpp`).
 - Track `DROVE_TURN` / `DROVE_LOOK` flags so the tick immediately after the stick returns to rest zeroes residual engine angular velocity (`game = 0.0f`) instead of coasting.
 
 ### D. 3rd-Person Twin-Stick Orbit (Donor: *Castlevania: Legacy of Darkness* `cvl_twin_stick_camera.cpp`)
@@ -157,6 +158,10 @@ For 3rd-person action-adventure games that originally used D-pad / C-button / sh
    - **Manual Orbit Hook (replaces D-pad/C-button yaw orbit):** Write smoothed yaw velocity directly into the camera rig's yaw velocity, zero angular acceleration, and set the engine's yaw-output flag. Leave yaw velocity untouched while lock-on/recenter (`recenter_target`) is actively interpolating.
    - **Pitch-Hold Hook:** Integrate `g_custom_pitch = clamp(g_custom_pitch + pitch_vel, kPitchMinRad, kPitchMaxRad)` and sync both active and saved pitch while zeroing auto-target snap-back; reset smoother state cleanly on stage transitions, camera controller swaps, distance preset changes (`Close`/`Med`/`Far`), or recenter (`R` / `LB` / `R3`).
    - **First-Person Look Handoff:** When a 3rd-person game enters manual 1st-person look mode (`ctrl->mode == 2`), forward Right Stick `(rx, ry)` (with `Invert Camera X/Y` applied) or mouse look seamlessly into 1st-person aiming.
+
+### E. Right-Stick -> C-Buttons Fallback (Donor: *Armorines* / *Body Harvest* / *Jet Force Gemini*)
+For N64 ports where Right Stick currently routes into `C_LEFT`/`C_RIGHT`/`C_UP`/`C_DOWN` until dedicated free-camera hooks are wired:
+- Apply `rx = cfg->invert_look_x ? -in->rx : in->rx;` and `ry = cfg->invert_look_y ? -in->ry : in->ry;` before thresholding `c_stick_threshold` in `Modern` mode so both `Invert Camera X` and `Invert Camera Y` work universally from day one.
 
 ---
 
@@ -201,8 +206,8 @@ if (want_capture != s_relative_mouse) {
 - **Transition Click-Through Latch:** When transitioning `menu -> gameplay`, snapshot `mouse_lmb_held` / `mouse_rmb_held` and suppress `fire_held` / `aim_held` until the player physically releases the button used to click the menu item.
 - **Centered 4:3 Projection & Menu Mouse UX:** Enable Windows `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` before `SDL_Init` and wire `blueprints/universal-menu-mouse-ux.md` so hover/click/wheel works across all 4 control profiles (`Modern`, `Classic`, `MKB`, `Custom`).
 - **`F1 -> Controls` Overlay Parity (`port/overlay/overlay.cpp` & `settings.c`):**
-  - Expose two **separate** sensitivity sliders — `Mouse Sensitivity` and `Stick Sensitivity` (never merged into one slider) — alongside `Invert Camera X (Horizontal)`, `Invert Camera Y (Vertical)`, `Stick Deadzone`, `Trigger Threshold (LT/RT)`, `Controller Rumble`, `Classic Controls`, and `Use Custom Bindings` in `F1 -> Controls`, persisted independently under `"controls"` in `userdata/settings.json`.
-  - If the original console options menu lacks X/Y camera inversion, `F1 -> Controls` guarantees universal inversion parity across both `MKB` and `Modern` twin-stick.
+  - Expose two **separate** sensitivity sliders — `Mouse Sensitivity` and `Stick Sensitivity` — alongside **`Invert Camera X`** (`invert_look_x` / `invert_x`), **`Invert Camera Y`** (`invert_look_y` / `invert_y`), `Stick Deadzone`, `Trigger Threshold (LT/RT)`, `Controller Rumble`, `Classic Controls`, and `Use Custom Bindings` in `F1 -> Controls`, persisted independently under `"controls"` in `userdata/settings.json`.
+  - If the original console options menu lacks X/Y camera inversion, `F1 -> Controls` guarantees universal X and Y inversion parity across both `MKB` and `Modern` twin-stick.
 
 ---
 
@@ -212,7 +217,7 @@ if (want_capture != s_relative_mouse) {
    - Smart Control Filter resolves controller input to `Modern` (default) or `Classic` when `classic_controls` is ON, and auto-switches to `MKB` on mouse/keyboard activity.
    - In gameplay (`menu_mode == false`): `WASD` and Left Stick produce decoupled forward/back + strafe without yaw contamination; Right Stick stays isolated from legacy `OSContPad` movement axes and obeys radial deadzone, progressive curve, and `Invert Camera X/Y`.
    - In menu mode (`menu_mode == true`): Left Stick maps to `DPAD_*` and menu Confirm/Cancel stay intact.
-   - `mouse_sensitivity`, `twin_stick_sensitivity`, `invert_look_x`, `invert_look_y`, and `classic_controls` persist cleanly across `port_settings_save` / `port_settings_load`.
+   - `mouse_sensitivity`, `twin_stick_sensitivity`, `invert_look_x`, `invert_look_y`, and `classic_controls` persist cleanly across `port_settings_save` / `port_settings_load`, and `twin_stick_test.c` verifies `port_twin_stick_set_invert(invert_x, invert_y)` on both `twin_stick_held` and `twin_stick_speeds`.
 2. **Runtime Verification (`MKB` + `Modern` + `Classic`):**
    - **`MKB`:** Cursor auto-captures in gameplay and releases on Pause / `F1` / Menus; `WASD` moves forward/back and strafes cleanly; mouse rotates yaw/pitch at `1.0x`, slows while aiming (`80%`), respects `Invert X/Y`, and never drifts back to center.
    - **`Modern` (Twin-Stick):** Left Stick moves/strafes cleanly without auto-follow fight (3rd-person) or legacy turn drift (1st-person); Right Stick orbits/looks smoothly with crisp stop on release, rim boost on full tilt, ADS slowdown, and `Invert X/Y`; lock-on/recenter, cutscenes, pause, and 1st-person look handoffs yield cleanly.

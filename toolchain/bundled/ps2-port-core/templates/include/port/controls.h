@@ -162,7 +162,9 @@ void port_controls_set_menu_side_keys(int on);
 /* Verdite's mouse look: a multiple of 0.15 degrees a pixel, and whether up and down are swapped */
 double port_controls_mouse_sensitivity(void);
 int port_controls_mouse_invert(void);
+int port_controls_invert_x(void);
 void port_controls_set_mouse(double sensitivity, int invert_y);
+void port_controls_set_invert_x(int invert_x);
 void port_controls_step_mouse_sensitivity(int dir);
 const char *port_controls_message(void);
 /* Instant mouse look (port/include/port/mouse_lead.h): the pictures between show the mouse's turn by the vblank

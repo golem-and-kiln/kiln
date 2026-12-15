@@ -26,18 +26,18 @@ Reusable Dear ImGui F1 Settings, HUD overlays, and F12 Bug Report UI located in 
 - **Instant Quick Menu:** Press `F1` on keyboard or `Select + Start` on any controller to pause gameplay and audio, with one-click access to Continue, Save/Load State, Reset, and Quit.
 - **Big-Screen Readable Scaling:** Menus and text automatically scale cleanly across 720p, 1080p, 1440p, and 4K displays so everything stays crisp and legible on handhelds, monitors, and TVs.
 - **Visual Save States & Live HUD:** Browse save slots with game thumbnails, toggle fast-forward pills and notifications, and manage local folders through native file pickers.
-- **Smart Controls & A-to-Z Mods:** Switch between Modern, Classic, MKB, and Custom controls with a live controller visualizer, and toggle mods in clean A-to-Z load order.
+- **Smart Controls & Invert X/Y Parity:** Switch between Modern, Classic, MKB, and Custom controls with a live controller visualizer, separate Mouse/Right-Stick sensitivity sliders, built-in **Invert Camera X** and **Invert Camera Y** toggles (`has_invert_look_x = true` by default), and A-to-Z mods load order.
 - **Developer-Only Bug Reporting:** When launched from Kiln or a wireless/wired Golem developer connection (`GOLEM_BUG_REPORT_ENABLED=1`), press `F12` (or use the overlay Debug tab) to capture a fresh gameplay screenshot and bundle diagnostics into a ready-to-share zip archive; ordinary player launches keep bug reporting hidden.
-- **Full Gamepad Navigation & Theme Studio:** Navigate every screen and Quick Menu option (`Continue`, `Save State`, `Load State`, `Reset`, `Quit`) with D-pad / Left Stick + `A` (Select) + `B` (Back/Close) + `LB`/`RB` (Tabs) using a high-contrast electric-cyan focus highlight (`#38BDF8` ring + left accent pill, `ImGuiChildFlags_NavFlattened` across cards, `pad_quiet` bounce guard on open, and a 240 ms post-close gamepad absorb), and preview or restyle themes anytime in `GolemOverlayPreview` (`F3`).
+- **Full Two-Pane Gamepad Navigation & Clear Sidebar Split:** Distinct Sidebar vs. Center Menu contrast with a vertical divider and active-pane top accent bar; D-Pad / Left Stick `Up`/`Down` smoothly navigates Sidebar tabs (with `ImGuiButtonFlags_EnableNav` via `IMGUI_VERSION_NUM >= 19100`) and live-switches the right pane without losing Sidebar focus; `Right` / `A` enters the Center Menu and `Left` / `B` returns to the Sidebar; `WindowRectRelToAbs` keeps the `#38BDF8` focus glow pixel-aligned on scrolled or padded widgets; and **Preview Golem Menu** inside Kiln's **Blueprints -> Golem Overlay** launches `GolemOverlayPreview.exe` directly.
 
 ---
 
 ## 1. Launching & Styling Outside of a Game
 
-Run the standalone preview sandbox directly — no retail ROM, ISO, or game build required:
+Click **Preview Golem Menu** directly on the **Golem Overlay** blueprint inside Kiln, or run the standalone preview sandbox directly — no retail ROM, ISO, or game build required:
 
 ```powershell
-& "R:\Golem\toolchain\bundled\golem-overlay\out\GolemOverlayPreview.exe"
+& "R:\Golem and Kiln\Kiln\toolchain\bundled\golem-overlay\out\GolemOverlayPreview.exe"
 ```
 
 ### Sandbox Controls
@@ -46,14 +46,14 @@ Run the standalone preview sandbox directly — no retail ROM, ISO, or game buil
 - **`F3`**: Open **Golem Theme Studio** (live preset switching, custom RGB accent picker, UI scale, corner rounding, density, panel alpha, backdrop dim, and **Copy Theme Snippet**).
 - **`F8`**: Toggle simulated Fast-Forward (`>> 3.0x` pill).
 - **`F12`**: Open the F12 Bug Report modal with live screenshot preview and `.zip` budget progress bar.
-- **`--screenshot-dir <dir>`**: Headlessly captures PNG screenshots of all major views (`01_display_overlay.png` .. `07_gameplay_hud.png`) and exits cleanly.
+- **`--screenshot-dir <dir>`**: Headlessly captures PNG screenshots of all major views (`00_quick_menu.png` .. `07_gameplay_hud.png`) and exits cleanly.
 
 To rebuild the sandbox after editing `toolchain/bundled/golem-overlay/src/*`:
 
 ```powershell
-Set-Location "R:\Golem\toolchain\bundled\golem-overlay"
-& "R:\Golem\toolchain\shared\cmake\bin\cmake.exe" --preset windows-clang-release
-& "R:\Golem\toolchain\shared\cmake\bin\cmake.exe" --build --preset windows-clang-release
+Set-Location "R:\Golem and Kiln\Kiln\toolchain\bundled\golem-overlay"
+& "..\..\shared\cmake\bin\cmake.exe" --preset windows-clang-release
+& "..\..\shared\cmake\bin\cmake.exe" --build --preset windows-clang-release
 ```
 
 ---
@@ -91,4 +91,5 @@ If a standalone port does not already build Dear ImGui, set `GOLEM_OVERLAY_BUILD
 8. **Controller Navigation & Toggle Bounce Prevention:**
    - Call `ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll)` right after every `ImGui_ImplSDL2_Init*` context init and forward `SDL_CONTROLLERDEVICEADDED` / `SDL_CONTROLLERDEVICEREMOVED` into `ImGui_ImplSDL2_ProcessEvent` so any connected/hotplugged gamepad navigates F1 menus while game input is suppressed.
    - Set `SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0")` in SDL initialization and strictly isolate `SDL_PollEvent` forwarding by checking the SDL window ID against the overlay window ID (instead of unguarded `ev.window.windowID`).
-   - All cards use `ImGuiChildFlags_NavFlattened` so D-pad/Left Stick navigates smoothly between cards, `GolemUI::ToggleSwitch`, `SegmentedControl`, sidebar tabs, and Quick Menu buttons render the bright Golem-style `#38BDF8` focus highlight (`GolemUI::DrawFocusHighlightRect`), `B` steps hierarchically back from any settings tab to **Quick Menu** (and closes Quick Menu back to the game), `pad_quiet` suppresses held opening-chord buttons on open, and every port absorbs gamepad input for `240 ms` after closing so `B` never leaks into gameplay.
+   - All cards use `ImGuiChildFlags_NavFlattened` so D-pad/Left Stick navigates smoothly between cards; `GolemUI::ToggleSwitch`, `SegmentedControl`, sidebar tabs (`ImGuiButtonFlags_EnableNav` gated by `IMGUI_VERSION_NUM >= 19100`), and Quick Menu buttons draw the `#38BDF8` focus highlight (`GolemUI::DrawFocusHighlightRect`), while fallback foreground highlighting uses `ImGui::WindowRectRelToAbs(nw, rel)` + `g.NavIdIsAlive` so the glow ring never drifts above/left on padded or scrolled panes.
+   - `Up`/`Down` in the Sidebar live-switches tabs while keeping Sidebar focus; `Right`/`A` enters the Center Menu; `Left`/`B` returns from Center Menu to Sidebar (and `B` from Sidebar or Quick Menu goes back to Quick Menu / closes the overlay), with `pad_quiet` bounce guard on open and a 240 ms post-close gamepad absorb.

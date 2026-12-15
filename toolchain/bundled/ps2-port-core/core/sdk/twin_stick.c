@@ -19,6 +19,8 @@
 #define DROVE_LOOK 2
 
 static int setting = 1;
+static int invert_x = 0;
+static int invert_y = 0;
 static unsigned char drove; /* DROVE_: what the right stick drove last call */
 
 int port_twin_stick_setting(void) {
@@ -27,6 +29,19 @@ int port_twin_stick_setting(void) {
 
 void port_twin_stick_set(int on) {
     setting = on != 0;
+}
+
+int port_twin_stick_invert_x(void) {
+    return invert_x;
+}
+
+int port_twin_stick_invert_y(void) {
+    return invert_y;
+}
+
+void port_twin_stick_set_invert(int inv_x, int inv_y) {
+    invert_x = inv_x != 0;
+    invert_y = inv_y != 0;
 }
 
 /* KF4_TWIN_STICK_SCRIPTED=1: on with a pad script too, to test it (tests/twin_stick.pad) */
@@ -88,12 +103,14 @@ unsigned short twin_stick_held(unsigned short held, unsigned short pad_held, Pad
     Stick left = left_stick(sticks);
     Stick right = right_stick(sticks);
     unsigned short made = held & ~pad_held & from_sticks;
+    float rx = invert_x ? -right.x : right.x;
+    float ry = invert_y ? -right.y : right.y;
 
     held &= (unsigned short)~made;
     held |= axis_buttons(left.y, buttons.forward, buttons.back);
     held |= axis_buttons(left.x, buttons.step_left, buttons.step_right);
-    held |= axis_buttons(right.x, buttons.turn_left, buttons.turn_right);
-    held |= axis_buttons(right.y, buttons.look_down, buttons.look_up); /* up raises the view */
+    held |= axis_buttons(rx, buttons.turn_left, buttons.turn_right);
+    held |= axis_buttons(ry, buttons.look_down, buttons.look_up); /* up raises the view */
     return held;
 }
 
@@ -144,8 +161,10 @@ PlayerSpeeds twin_stick_speeds(PlayerSpeeds after, PadSticks sticks, SpeedLimits
     if (left.x != 0.0f && (buttons & (move.step_left | move.step_right))) {
         out.strafe = walk.strafe;
     }
-    out.turn = view_speed(right.x, limits.top_turn, after.turn, move.turn_left | move.turn_right, buttons, DROVE_TURN);
-    out.look = view_speed(-right.y, limits.top_look, after.look, move.look_up | move.look_down, buttons, DROVE_LOOK);
+    float rx = invert_x ? -right.x : right.x;
+    float ry = invert_y ? -right.y : right.y;
+    out.turn = view_speed(rx, limits.top_turn, after.turn, move.turn_left | move.turn_right, buttons, DROVE_TURN);
+    out.look = view_speed(-ry, limits.top_look, after.look, move.look_up | move.look_down, buttons, DROVE_LOOK);
     return out;
 }
 

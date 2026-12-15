@@ -1137,6 +1137,7 @@ void controls_page() {
 
     {
         float sensitivity = (float)port_controls_mouse_sensitivity();
+        bool invert_x = port_controls_invert_x() != 0;
         bool invert = port_controls_mouse_invert() != 0;
         if (ImGui::SliderFloat("Mouse sensitivity", &sensitivity, 0.05f, 10.0f, "%.2fx",
                                ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic)) {
@@ -1157,8 +1158,14 @@ void controls_page() {
         if (ImGui::Button("0.5x (Default)##sens_rst")) {
             port_controls_step_mouse_sensitivity(0);
         }
-        if (ImGui::Checkbox("Invert camera up / down", &invert)) {
+        if (ImGui::Checkbox("Invert camera X (left / right)", &invert_x)) {
+            port_controls_set_invert_x(invert_x);
+            port_twin_stick_set_invert(invert_x, invert);
+            changed();
+        }
+        if (ImGui::Checkbox("Invert camera Y (up / down)", &invert)) {
             port_controls_set_mouse(sensitivity, invert);
+            port_twin_stick_set_invert(invert_x, invert);
             changed();
         }
         ImGui::SameLine();
@@ -1232,6 +1239,7 @@ void controls_page() {
     }
     if (ImGui::Button("Defaults")) {
         port_controls_reset(layout);
+        port_twin_stick_set_invert(port_controls_invert_x(), port_controls_mouse_invert());
         changed();
     }
     tooltip("Puts this layout's keys, buttons and mouse settings back as they were.");

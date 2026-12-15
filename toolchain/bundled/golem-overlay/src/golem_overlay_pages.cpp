@@ -548,13 +548,13 @@ unsigned GolemOverlay_DrawControlsPage(GolemOverlayState& st, const GolemPalette
                     flags |= GOLEM_ACT_SETTINGS_CHANGED;
                 }
             }
-            if (c.has_invert_look_x && !c.classic_controls) {
+            if (!c.classic_controls && (c.has_twin_stick_tuning || c.has_invert_look_x)) {
                 if (GolemUI::ToggleSwitch("inv_x_pad", "Invert Camera X", &c.invert_look_x, c.invert_look_x,
-                                          "Reverses horizontal Right Stick camera orbit.")) {
+                                          "Reverses horizontal Right Stick camera turn / orbit.")) {
                     flags |= GOLEM_ACT_SETTINGS_CHANGED;
                 }
                 if (GolemUI::ToggleSwitch("inv_y_pad", "Invert Camera Y", &c.invert_look_y, c.invert_look_y,
-                                          "Reverses vertical Right Stick camera orbit.")) {
+                                          "Reverses vertical Right Stick camera pitch / look.")) {
                     flags |= GOLEM_ACT_SETTINGS_CHANGED;
                 }
             }

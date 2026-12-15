@@ -282,8 +282,8 @@ void apply_platform_preset(PreviewApp& app, int preset_idx) {
     st.controls.smart_filter_enabled = true;
     st.controls.classic_controls = false;
     st.controls.custom_controls = false;
-    st.controls.has_twin_stick_tuning = false;
-    st.controls.has_invert_look_x = false;
+    st.controls.has_twin_stick_tuning = true;
+    st.controls.has_invert_look_x = true;
     st.mods.items.clear();
     st.saves.slots.clear();
     st.system.about_lines.clear();
@@ -337,10 +337,10 @@ void apply_platform_preset(PreviewApp& app, int preset_idx) {
              "Low-res N64 scope overlay", "Vector-clean high-res scope crosshairs", false, true},
         };
         st.system.media_label = "External Read-Only Retail ROM (.v64 / .z64 / .n64)";
-        st.system.media_path = "R:\\Golem\\roms\\n64\\007 The World Is Not Enough.v64";
+        st.system.media_path = "R:\\Golem and Kiln\\Kiln\\roms\\n64\\007 The World Is Not Enough.v64";
         st.system.media_valid = true;
         st.system.rom_or_disc_id = "NO7E";
-        st.system.settings_path = "R:\\Golem\\pc port\\007 The World Is Not Enough\\userdata\\settings.json";
+        st.system.settings_path = "R:\\Golem and Kiln\\Kiln\\pc port\\007 The World Is Not Enough\\userdata\\settings.json";
         st.system.about_lines = {
             "Semantic C99 Decompilation + N64Recomp + RSPRecomp (MusyX)",
             "RT64 Vulkan/SPIR-V Renderer + Shared Golem F1 Overlay",
@@ -385,10 +385,10 @@ void apply_platform_preset(PreviewApp& app, int preset_idx) {
              "L2/R2 stepped shoulder turn", "Full analog right-stick & mouse camera", true, false},
         };
         st.system.media_label = "External Read-Only PS2 Disc Image (.iso / .chd)";
-        st.system.media_path = "R:\\Golem\\roms\\ps2\\Evergrace (USA).iso";
+        st.system.media_path = "R:\\Golem and Kiln\\Kiln\\roms\\ps2\\Evergrace (USA).iso";
         st.system.media_valid = true;
         st.system.rom_or_disc_id = "SLUS-20046";
-        st.system.settings_path = "R:\\Golem\\pc port\\Evergrace\\userdata\\settings.json";
+        st.system.settings_path = "R:\\Golem and Kiln\\Kiln\\pc port\\Evergrace\\userdata\\settings.json";
         st.system.about_lines = {
             "Semantic C99 + PS2Recomp EE/VU1 Recompiler",
             "Granite Vulkan + paraLLEl-GS + ico-audio SPU2",
@@ -420,10 +420,10 @@ void apply_platform_preset(PreviewApp& app, int preset_idx) {
              "4:3 GTE viewport", "Expanded 16:9 aspect projection", false, true},
         };
         st.system.media_label = "External Read-Only PS1 Disc (.bin / .cue / .chd)";
-        st.system.media_path = "R:\\Golem\\roms\\ps1\\Game.chd";
+        st.system.media_path = "R:\\Golem and Kiln\\Kiln\\roms\\ps1\\Game.chd";
         st.system.media_valid = false;
         st.system.rom_or_disc_id = "SLUS-00551";
-        st.system.settings_path = "R:\\Golem\\pc port\\SamplePS1\\userdata\\settings.json";
+        st.system.settings_path = "R:\\Golem and Kiln\\Kiln\\pc port\\SamplePS1\\userdata\\settings.json";
         st.system.about_lines = {"PsyCross Native PS1 HAL + Shared Golem F1 Overlay"};
         st.debug.extra_lines = {"GTE PGXP: Enabled  |  SPU: 44.1 kHz"};
     }

@@ -527,11 +527,13 @@ public partial class BlueprintsWorkspaceView : UserControl
         {
             EmptyDetailText.IsVisible = true;
             BlueprintDetailPanel.IsVisible = false;
+            DetailPreviewOverlayBtn.IsVisible = false;
             return;
         }
 
         EmptyDetailText.IsVisible = false;
         BlueprintDetailPanel.IsVisible = true;
+        DetailPreviewOverlayBtn.IsVisible = string.Equals(bp.Id, "golem-f1-overlay", StringComparison.OrdinalIgnoreCase);
 
         DetailTitleText.Text = bp.Title;
         (string pBg, string pBorder, string pFg) = GetConsoleBadgeColors(bp);
@@ -645,6 +647,32 @@ public partial class BlueprintsWorkspaceView : UserControl
 
     private void OnEditBlueprintClicked(object? sender, RoutedEventArgs e)
         => OpenEditSelectedBlueprintModal();
+
+    private void OnPreviewGolemOverlayClicked(object? sender, RoutedEventArgs e)
+    {
+        string baseRoot = !string.IsNullOrWhiteSpace(_hubRoot) ? _hubRoot : AppContext.BaseDirectory;
+        string exePath = Path.Combine(baseRoot, "toolchain", "bundled", "golem-overlay", "out", "GolemOverlayPreview.exe");
+        if (!File.Exists(exePath))
+        {
+            ShowToast("GolemOverlayPreview.exe not found (rebuild toolchain/bundled/golem-overlay)");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = exePath,
+                WorkingDirectory = Path.GetDirectoryName(exePath) ?? baseRoot,
+                UseShellExecute = true
+            });
+            ShowToast("Launched Golem Menu Preview ✓");
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Preview launch failed: {ex.Message}");
+        }
+    }
 
     private void OnCloseNewModalClicked(object? sender, RoutedEventArgs e)
         => CloseNewBlueprintModal();

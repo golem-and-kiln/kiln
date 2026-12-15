@@ -58,8 +58,8 @@ GolemPalette GolemOverlay_GetPalette(const GolemThemeConfig& cfg) {
     GolemPalette p{};
     const float a = std::clamp(cfg.panel_alpha, 0.70f, 1.0f);
 
-    p.canvas_bg      = rgba(0.068f, 0.078f, 0.098f, a);
-    p.sidebar_bg     = rgba(0.052f, 0.060f, 0.077f, a);
+    p.canvas_bg      = rgba(0.074f, 0.085f, 0.108f, a);
+    p.sidebar_bg     = rgba(0.038f, 0.045f, 0.060f, a);
     p.header_bg      = rgba(0.058f, 0.067f, 0.085f, a);
     p.card_bg        = rgba(0.102f, 0.116f, 0.145f, std::min(1.0f, a * 0.96f));
     p.card_border    = rgba(0.215f, 0.245f, 0.305f, 0.65f);
@@ -227,10 +227,29 @@ void GolemOverlay_ApplyTheme(const GolemThemeConfig& cfg) {
     c[ImGuiCol_TableRowBg]           = rgba(0, 0, 0, 0);
     c[ImGuiCol_TableRowBgAlt]        = rgba(1.0f, 1.0f, 1.0f, 0.025f);
     c[ImGuiCol_TextSelectedBg]       = with_alpha(p.accent, 0.35f);
-    c[ImGuiCol_NavCursor]            = rgba(0.22f, 0.74f, 0.97f, 1.0f);
+    c[ImGuiCol_NavCursor]            = rgba(0.22f, 0.74f, 0.97f, 0.0f);
 
     st.ScaleAllSizes(scale);
     st.FontScaleMain = scale;
+}
+
+static int s_last_custom_focus_frame = -1;
+static int s_last_left_consumer_frame = -1;
+
+void GolemOverlay_MarkCustomFocusDrawn() {
+    s_last_custom_focus_frame = ImGui::GetFrameCount();
+}
+
+bool GolemOverlay_WasCustomFocusDrawnThisFrame() {
+    return s_last_custom_focus_frame == ImGui::GetFrameCount();
+}
+
+void GolemOverlay_NotifyFocusedItemConsumesLeft() {
+    s_last_left_consumer_frame = ImGui::GetFrameCount();
+}
+
+bool GolemOverlay_FocusedItemConsumedLeftThisFrame() {
+    return s_last_left_consumer_frame == ImGui::GetFrameCount();
 }
 
 namespace GolemUI {
@@ -471,6 +490,7 @@ void KeyPill(const char* key_label, const char* action_label) {
 
 void DrawFocusHighlightRect(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float rounding, float scale) {
     if (!dl) return;
+    GolemOverlay_MarkCustomFocusDrawn();
     const float s = std::max(0.5f, scale);
     const float r_inner = rounding + 1.0f * s;
     const float r_outer = rounding + 3.0f * s;
@@ -544,12 +564,13 @@ bool ToggleSwitch(const char* id, const char* label, bool* value, bool modified,
     SettingRowLabel(label, modified);
 
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.0f * s, ImGui::GetWindowContentRegionMax().x - w));
-    ImVec2 p = ImGui::GetCursorScreenPos();
     ImGuiButtonFlags btn_flags = ImGuiButtonFlags_None;
-#ifdef ImGuiButtonFlags_EnableNav
+#if IMGUI_VERSION_NUM >= 19100
     btn_flags |= ImGuiButtonFlags_EnableNav;
 #endif
     bool pressed = ImGui::InvisibleButton("##sw", ImVec2(w, h), btn_flags);
+    ImVec2 p = ImGui::GetItemRectMin();
+    ImVec2 p_max = ImGui::GetItemRectMax();
     ImGuiID gid = ImGui::GetID("##sw");
     if (pressed) {
         const uint32_t now_ms = SDL_GetTicks();
@@ -577,12 +598,12 @@ bool ToggleSwitch(const char* id, const char* label, bool* value, bool modified,
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float rad = h * 0.5f;
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ImGui::ColorConvertFloat4ToU32(track_col), rad);
+    dl->AddRectFilled(p, p_max, ImGui::ColorConvertFloat4ToU32(track_col), rad);
     if (focused) {
-        DrawFocusHighlightRect(dl, p, ImVec2(p.x + w, p.y + h), rad, s);
+        DrawFocusHighlightRect(dl, p, p_max, rad, s);
     } else if (hovered) {
         ImVec4 bd = t_has_pal ? t_active_pal.accent_hover : rgba(1, 1, 1, 0.85f);
-        dl->AddRect(p, ImVec2(p.x + w, p.y + h), ImGui::ColorConvertFloat4ToU32(bd), rad, 0, 1.5f * s);
+        dl->AddRect(p, p_max, ImGui::ColorConvertFloat4ToU32(bd), rad, 0, 1.5f * s);
     }
     float knob_r = rad - 3.0f * s;
     float kx = p.x + rad + cur * (w - h);
@@ -657,6 +678,9 @@ bool SegmentedControl(const char* id,
             }
         }
         if (ImGui::IsItemFocused()) {
+            if (i > 0) {
+                GolemOverlay_NotifyFocusedItemConsumesLeft();
+            }
             DrawFocusHighlightRect(ImGui::GetWindowDrawList(),
                                    ImGui::GetItemRectMin(),
                                    ImGui::GetItemRectMax(),

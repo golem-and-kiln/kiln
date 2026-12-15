@@ -22,3 +22,8 @@ unsigned GolemOverlay_DrawModsPage(GolemOverlayState& st, const GolemPalette& pa
 unsigned GolemOverlay_DrawSystemPage(GolemOverlayState& st, const GolemPalette& pal);
 unsigned GolemOverlay_DrawDebugPage(GolemOverlayState& st, const GolemPalette& pal);
 unsigned GolemOverlay_DrawSearchResults(GolemOverlayState& st, const GolemPalette& pal);
+
+void GolemOverlay_MarkCustomFocusDrawn();
+bool GolemOverlay_WasCustomFocusDrawnThisFrame();
+void GolemOverlay_NotifyFocusedItemConsumesLeft();
+bool GolemOverlay_FocusedItemConsumedLeftThisFrame();
