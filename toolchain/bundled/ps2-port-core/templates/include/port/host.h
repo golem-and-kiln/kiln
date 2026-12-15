@@ -121,6 +121,8 @@ void port_fatal(const char *file, int line, const char *fmt, ...) __attribute__(
    switch off it is never sent). The GS front end squeezes that 2D horizontally to keep its 4:3 shape;
    everything drawn by PATH3 (the menus, the title) is 2D and squeezed without being told. */
 int port_widescreen(void);
+float port_widescreen_aspect(void);
+float port_widescreen_x_scale(void);
 #define PORT_GS_REG_WIDESCREEN 0x7E
 #define PORT_WIDESCREEN_3D 0      /* what follows is the 3D world: drawn as it comes (the default) */
 #define PORT_WIDESCREEN_2D 1      /* 2D at 4:3, squeezed into the middle of the 16:9 picture */

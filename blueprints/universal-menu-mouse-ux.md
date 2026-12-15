@@ -134,6 +134,13 @@ When a game's menu hover/click "isn't applying", check these 11 exact failure mo
 11. **Modal Confirmation Popups Bypassing Main Nav Handlers & Inverted `B=Yes` / `A=No` Mapping:**
    - *Trap:* Modal confirmation/alert popups (such as TWINE's Pause Menu `Restart Level?`, `Exit Mission?`, and Controller Pak prompts) often enter a separate menu state (`menu_actor->state == 0x18` -> `MenuPageGroup` / `Menu_TickSelectionList`) that NEVER calls the regular menu navigation hook, hide the main cursor highlight bar (`cursor_ov`), and swap `B`/`A` semantics (`B` = `Yes`, `A` = `No`). Blindly mapping RMB to `B` on these popups triggers destructive `Yes` actions!
    - *Fix:* Intercept active modal groups at the pre-tick frame input hook (clearing main menu click latches so nothing bleeds through), read each button's exact bound input slot (`stat_id`) and result value (`res`) from the modal entry table, bind RMB strictly to the `res == 0` Cancel/`No` entry (or single-button alert dismissal), union small adjacent `(B)`/`(A)` companion icon sprites (`<= 32x32`, excluding border frames) into the button hitboxes, apply a high-contrast gold hover color when `cursor_ov` is hidden, and wait `>= 2` modal ticks before accepting clicks.
+12. **Stuck OS Cursor on SteamOS / Proton / Gamescope (Requiring Manual Off-Screen Drag):**
+   - *Trap:* Under Wine/Proton + Gamescope, `SDL_ShowCursor(SDL_QUERY)` can report `SDL_DISABLE` even while XWayland/Wine still paints a stale desktop cursor, sub-pixel stick/emulated pointer drift (`<= 2px` Manhattan delta) repeatedly resets `kIdleHideMs`, and pressing controller buttons leaves the cursor lingering for a full second (or permanently if focus changes).
+   - *Fix (Bulletproof Auto-Hide Standard):*
+     1. Maintain a 1×1 fully transparent `SDL_Cursor` (`blank_cursor = SDL_CreateCursor(&z, &z, 1, 1, 0, 0)`) alongside the retro arrow.
+     2. Whenever the cursor should be hidden (`!want_os_cursor` or `idle_hidden`), call **both** `SDL_SetCursor(blank_cursor)` and `SDL_ShowCursor(SDL_DISABLE)`, and re-assert them on `SDL_WINDOWEVENT_ENTER`, `SDL_WINDOWEVENT_FOCUS_GAINED`, and `SDL_WINDOWEVENT_RESTORED` (never trust `SDL_ShowCursor(SDL_QUERY)` alone to skip hiding).
+     3. Expose `*_Cursor_HideNow()` and call it immediately on `SDL_CONTROLLERBUTTONDOWN` / `SDL_JOYBUTTONDOWN` / large stick movement (`> 12000`), as well as on startup when `GOLEM_GAMEPAD_MODE=1`.
+     4. Require `abs(mx - last_mx) + abs(my - last_my) > 2 || btn != last_btn` when polling `SDL_GetMouseState` so synthetic 1–2 px jitter never wakes the cursor.
 
 ---
 
@@ -185,7 +192,7 @@ constexpr const char *kCursorBitmap[kCursorGridH] = {
 1. **SDL Hardware Cursor Path (`port/cursor.cpp` — N64 / SDL ports):**
    - Scale each grid cell by `block_px = (desktop_h > 1200) ? 3 : 2` (`24×38` at `<=1200p`, `36×57` at `>1200p`).
    - Pad into a square power-of-two RGBA32 surface (`32×32` if `w <= 32 && h <= 32`, else `64×64`) and create via `SDL_CreateColorCursor(surf, 0, 0)` so Windows WDDM/DWM keeps the hardware cursor plane active over Vulkan/D3D12 fullscreen.
-   - Track pointer motion with an explicit `bool g_has_activity` flag + raw `SDL_GetTicks()` (auto-hiding after `1000 ms` of stillness).
+   - Track pointer motion with an explicit `bool g_has_activity` flag + raw `SDL_GetTicks()` (auto-hiding after `1000 ms` of stillness or immediately on `*_Cursor_HideNow()` from gamepad input / `GOLEM_GAMEPAD_MODE=1`). Always keep a 1×1 transparent blank `SDL_Cursor` applied alongside `SDL_ShowCursor(SDL_DISABLE)` whenever hidden.
 2. **ImGui Foreground Cursor Path (`port/overlay/cursor_tex.h` + `overlay.cpp` — PS2 / ImGui-overlay ports):**
    - Embed the canonical N64 arrow (`36×57` crisp `3×` nearest-neighbor RGBA32, `CURSOR_HOTSPOT_NORM_X = 0.0f`, `CURSOR_HOTSPOT_NORM_Y = 0.0f`) in `port/overlay/cursor_tex.h` (`cursor_tex_rgba`).
    - Track pointer motion with a dedicated `bool has_mouse_activity = false;` flag alongside the raw `Uint32 last_mouse_activity_ticks = SDL_GetTicks();` timestamp — **never** use `SDL_GetTicks() | 1u` or any bit-twiddled sentinel value (which underflows `(Uint32)(T - (T + 1))` to `0xFFFFFFFFu` on every even millisecond and makes the cursor flash while moving).

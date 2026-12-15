@@ -412,12 +412,88 @@ int port_video_refresh_rate(void) {
     return __atomic_load_n(&refresh_rate, __ATOMIC_ACQUIRE);
 }
 
+static int active_out_w = 0, active_out_h = 0;
+
+static int golem_env_display_size(int *out_w, int *out_h) {
+    const char *ws = getenv("GOLEM_DISPLAY_WIDTH");
+    const char *hs = getenv("GOLEM_DISPLAY_HEIGHT");
+    int w = (ws != NULL) ? atoi(ws) : 0;
+    int h = (hs != NULL) ? atoi(hs) : 0;
+    if (w >= 320 && h >= 240) {
+        if (out_w != NULL) {
+            *out_w = w;
+        }
+        if (out_h != NULL) {
+            *out_h = h;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static float clamp_widescreen_aspect(double a) {
+    const double min_a = 4.0 / 3.0;
+    const double max_a = 32.0 / 9.0;
+    if (a < min_a) {
+        return (float)min_a;
+    }
+    if (a > max_a) {
+        return (float)max_a;
+    }
+    return (float)a;
+}
+
+float port_widescreen_aspect(void) {
+    int ow, oh;
+    const char *as;
+    if (!port_options.widescreen) {
+        return 4.0f / 3.0f;
+    }
+    ow = __atomic_load_n(&active_out_w, __ATOMIC_ACQUIRE);
+    oh = __atomic_load_n(&active_out_h, __ATOMIC_ACQUIRE);
+    if (ow > 0 && oh > 0) {
+        return clamp_widescreen_aspect((double)ow / (double)oh);
+    }
+    as = getenv("GOLEM_DISPLAY_ASPECT");
+    if (as != NULL) {
+        double ea = atof(as);
+        if (ea >= (4.0 / 3.0) && ea <= (32.0 / 9.0)) {
+            return clamp_widescreen_aspect(ea);
+        }
+    }
+    if (golem_env_display_size(&ow, &oh)) {
+        return clamp_widescreen_aspect((double)ow / (double)oh);
+    }
+#ifdef KF4_HAVE_SDL
+    if (SDL_WasInit(SDL_INIT_VIDEO) != 0) {
+        SDL_DisplayMode mode;
+        if (SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.w > 0 && mode.h > 0) {
+            return clamp_widescreen_aspect((double)mode.w / (double)mode.h);
+        }
+    }
+#endif
+    return 16.0f / 9.0f;
+}
+
+float port_widescreen_x_scale(void) {
+    if (!port_options.widescreen) {
+        return 1.0f;
+    }
+    return (4.0f / 3.0f) / port_widescreen_aspect();
+}
+
 #ifdef KF4_HAVE_SDL
 /* The picture's place in a window of out_w x out_h pixels: the TV's 4:3, whatever the scanout's size;
-   with --widescreen a 16:9 TV's (the game drew its picture squeezed for it, port/platform/gs.c); or
-   the whole window, stretched */
+   with --widescreen a widescreen TV's fitted to the active aspect (the game drew its picture squeezed for it,
+   port/platform/gs.c); or the whole window, stretched */
 void port_video_fit(int out_w, int out_h, int *x, int *y, int *width, int *height) {
-    double aspect = port_options.widescreen ? 16.0 / 9.0 : 4.0 / 3.0;
+    double aspect;
+
+    if (out_w > 0 && out_h > 0) {
+        __atomic_store_n(&active_out_w, out_w, __ATOMIC_RELEASE);
+        __atomic_store_n(&active_out_h, out_h, __ATOMIC_RELEASE);
+    }
+    aspect = port_options.widescreen ? (double)port_widescreen_aspect() : (4.0 / 3.0);
 
     if (port_settings.aspect == ASPECT_STRETCH) {
         *width = out_w;
@@ -456,9 +532,15 @@ static void window_size(int *width, int *height) {
         display = 0;
     }
     if (h <= 0) {
+        int gw = 0, gh = 0;
         if (SDL_GetCurrentDisplayMode(display, &mode) == 0 && mode.w > 0 && mode.h > 0) {
             *width = mode.w;
             *height = mode.h;
+            return;
+        }
+        if (golem_env_display_size(&gw, &gh)) {
+            *width = gw;
+            *height = gh;
             return;
         }
         h = 1080;
@@ -467,7 +549,7 @@ static void window_size(int *width, int *height) {
         h = 448;
     }
     *width = port_settings.window_width > 0 ? port_settings.window_width
-             : port_options.widescreen     ? (h * 16 + 8) / 9
+             : port_options.widescreen     ? (int)lround((double)h * (double)port_widescreen_aspect())
                                             : (h * 4 + 2) / 3;
     *height = h;
 }

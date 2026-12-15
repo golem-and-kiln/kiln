@@ -99,10 +99,13 @@ Uint32 last_mouse_activity_ticks = 0;
 int last_poll_mx = -99999;
 int last_poll_my = -99999;
 Uint32 last_poll_mbtn = 0;
+SDL_Cursor *blank_cursor = nullptr;
+SDL_Cursor *default_cursor = nullptr;
 GolemFonts g_main_fonts{};
 GolemFonts g_ext_fonts{};
 GolemOverlayState g_state{};
 bool g_state_ready = false;
+bool g_pending_theme_sync = false;
 uint64_t g_last_perf_counter = 0;
 
 // Secondary OS window hosting interactive UI when in regular bordered windowed mode
@@ -291,10 +294,10 @@ bool ensure_ext_window() {
 void position_and_show_ext_window(int mode) {
     if (ext_win == nullptr)
         return;
-    const char *title = mode == 2   ? "Evergrace — Bug Report (Game Paused)"
-                        : mode == 3 ? "Evergrace — Debug"
-                        : mode == 4 ? "Evergrace — Export Bug Reports"
-                                    : "Evergrace — Settings";
+    const char *title = mode == 2   ? "Eternal Ring — Bug Report (Game Paused)"
+                        : mode == 3 ? "Eternal Ring — Debug"
+                        : mode == 4 ? "Eternal Ring — Export Bug Reports"
+                                    : "Eternal Ring — Settings";
     SDL_SetWindowTitle(ext_win, title);
     int display = window != nullptr ? SDL_GetWindowDisplayIndex(window) : SDL_GetWindowDisplayIndex(ext_win);
     if (display < 0)
@@ -674,223 +677,229 @@ void sync_combo() {
 
 void display_page() {
     PortSettings &s = port_settings;
+    const bool pc = port_options.renderer != PORT_RENDERER_GS;
+    const bool wide = port_options.widescreen != 0;
 
-    ImGui::SeparatorText("Window");
-    render_resolution_combo();
-    display_mode_combo();
-    bool widescreen = port_options.widescreen != 0;
-    if (ImGui::Checkbox("Widescreen (16:9)##disp", &widescreen))
-        toggle_widescreen_live(widescreen);
-    tooltip("Widens the 3D view to 16:9 while keeping menus and HUD in their clean proportions. (--widescreen)");
-    {
+    if (GolemUI::BeginCard("CardPS2Screen", "Screen & View", "Display mode, resolution, widescreen, and field of view", GolemIcon::Display)) {
+        const char *modes[] = {"Windowed", "Borderless", "Fullscreen"};
+        int mode = s.display_mode;
+        if (mode < 0 || mode > 2) {
+            mode = s.fullscreen ? 2 : (s.window_height <= 0 ? 1 : 0);
+        }
+        if (GolemUI::SegmentedControl("disp_mode", "Display Mode", &mode, modes, 3, mode != 1,
+                                      "Windowed, Borderless Windowed (monitor resolution), or Fullscreen. F11 toggles Fullscreen.")) {
+            s.display_mode = mode;
+            s.fullscreen = (mode == 2);
+            if (mode == 1) {
+                s.window_width = 0;
+                s.window_height = 0;
+            } else if (mode == 0) {
+                s.window_width = s.render_width;
+                s.window_height = (s.render_height > 0) ? (s.render_height < 448 ? 448 : s.render_height) : 448;
+            }
+            port_video_apply_settings();
+            changed();
+        }
+
+        int current = match_res_preset(s.render_width, s.render_height, wide);
+        const char *res_labels[16] = {};
+        char custom_buf[64] = {};
+        int res_count = k_res_preset_count;
+        for (int i = 0; i < k_res_preset_count && i < 15; i++) {
+            res_labels[i] = wide ? k_res_presets[i].label_16x9 : k_res_presets[i].label_4x3;
+        }
+        int combo_idx = current;
+        if (combo_idx < 0) {
+            std::snprintf(custom_buf, sizeof(custom_buf), "%d x %d (Custom)", s.render_width, s.render_height);
+            res_labels[res_count] = custom_buf;
+            combo_idx = res_count;
+            res_count++;
+        }
+        if (GolemUI::ComboRow("render_res", "Render Resolution", &combo_idx, res_labels, res_count, current != 0,
+                              "Changes the internal render resolution live across Windowed, Borderless, and Fullscreen.")) {
+            if (combo_idx < k_res_preset_count) {
+                int rw = wide ? k_res_presets[combo_idx].w_16x9 : k_res_presets[combo_idx].w_4x3;
+                int rh = wide ? k_res_presets[combo_idx].h_16x9 : k_res_presets[combo_idx].h_4x3;
+                apply_render_resolution(rw, rh);
+            }
+        }
+
+        bool widescreen = wide;
+        if (GolemUI::ToggleSwitch("widescreen", "16:9 Widescreen", &widescreen, !widescreen,
+                                  "Widens the 3D view to 16:9 while keeping menus and HUD in clean proportions.")) {
+            toggle_widescreen_live(widescreen);
+        }
+
+        if (widescreen) {
+            const char *huds[] = {"16:9 Corners", "Centered 4:3"};
+            int hud = port_options.widescreen_hud_centred != 0 ? 1 : 0;
+            if (GolemUI::SegmentedControl("ws_hud", "Widescreen HUD", &hud, huds, 2, hud != 0,
+                                          "Controls whether HUD gauges anchor to the outer 16:9 corners or stay in the 4:3 safe zone.")) {
+                s.widescreen_hud_centred = port_options.widescreen_hud_centred = hud;
+                changed();
+            }
+        }
+
         float fov = port_fov();
-        if (ImGui::SliderFloat("Field of View (FOV)##disp", &fov, 70.0f, 120.0f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp)) {
+        if (GolemUI::SliderFloat("fov", "Field of View", &fov, 70.0f, 120.0f, 5.0f, "%.0f deg",
+                                 std::fabs(fov - 80.0f) > 0.5f,
+                                 "3D camera horizontal field of view (70 to 120 degrees; 80 is PS2 default).")) {
             port_set_fov(fov);
             changed();
         }
-        tooltip("3D camera horizontal field of view (70 to 120 degrees). 80 degrees is the PS2\n"
-                "native default (wider values may expose frustum culling at screen edges). Applies immediately. (--fov)");
-        ImGui::SameLine();
-        if (ImGui::Button("80 (Default / PS2)##disp_fov80")) {
-            port_set_fov(80.0f);
-            changed();
+    }
+    GolemUI::EndCard();
+
+    if (GolemUI::BeginCard("CardPS2Quality", "Quality & Performance", "Internal scale, MSAA, frame rate, sync, and corner FPS", GolemIcon::Palette)) {
+        if (pc) {
+            const char *scale_items[] = {"Auto", "1x", "2x", "3x", "4x"};
+            int scale_idx = std::clamp(port_options.native_scale, 0, 4);
+            if (GolemUI::SegmentedControl("int_scale", "Internal Scale", &scale_idx, scale_items, 5, scale_idx != 0,
+                                          "Auto matches your display height; 1x-4x multiplies the PS2's 640x448 resolution.")) {
+                port_live_set(PORT_LIVE_NATIVE_SCALE, scale_idx);
+            }
+
+            const char *msaa_names[] = {"Off", "2x", "4x", "8x"};
+            int msaa_at = s.native_msaa >= 8 ? 3 : s.native_msaa >= 4 ? 2 : s.native_msaa >= 2 ? 1 : 0;
+            if (GolemUI::SegmentedControl("msaa", "Anti-Aliasing (MSAA)", &msaa_at, msaa_names, 4, msaa_at != 0,
+                                          "Smooths polygon edges and cutout textures at a GPU cost.")) {
+                port_live_set(PORT_LIVE_MSAA, 1 << msaa_at);
+            }
         }
-        ImGui::SameLine();
-        if (ImGui::Button("100 (Wide)##disp_fov100")) {
-            port_set_fov(100.0f);
+
+        static const int rates[] = {30, 60, 120, 144, 165, 240, PORT_FRAME_RATE_MONITOR, PORT_FRAME_RATE_UNLOCKED};
+        static const char *const rate_names[] = {"30 (PS2)", "60 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", "Monitor Refresh", "Unlocked"};
+        const int rate_count = int(sizeof(rates) / sizeof(rates[0]));
+        int rate_idx = 1;
+        for (int i = 0; i < rate_count; i++) {
+            if (rates[i] == port_options.frame_rate) rate_idx = i;
+        }
+        if (GolemUI::ComboRow("frame_rate", "Frame Rate", &rate_idx, rate_names, rate_count,
+                              port_options.frame_rate != 60,
+                              "Interpolates camera, models, and HUD smoothly above 30 FPS while game logic stays exact.")) {
+            port_live_set(PORT_LIVE_FRAME_RATE, rates[rate_idx]);
+        }
+
+        if (port_options.frame_rate == PORT_FRAME_RATE_UNLOCKED) {
+            int cap = port_options.frame_rate_cap;
+            if (GolemUI::SliderInt("fps_cap", "Unlocked Cap", &cap, 0, 500, 30, cap > 0 ? "%d FPS" : "None", cap != 0,
+                                   "Caps unlocked frame rate (0 = uncapped).")) {
+                cap = (cap > 0 && cap < 60) ? 60 : cap;
+                port_settings.frame_rate_cap = port_options.frame_rate_cap = cap;
+                changed();
+            }
+        }
+
+        const char *sync_names[] = {"Off", "VSync", "Adaptive"};
+        int sync_idx = (int)sync_now();
+        if (GolemUI::SegmentedControl("sync", "Sync", &sync_idx, sync_names, 3, sync_idx != SYNC_VSYNC,
+                                      "Off: lowest latency (may tear). VSync: tear-free. Adaptive: VRR / FreeSync / G-Sync.")) {
+            sync_set(Sync(sync_idx));
+        }
+
+        if (pc && port_gs_rt_supported()) {
+            const char *rt_modes[] = {"Off", "Soft Shadows", "Shadows + AO"};
+            int rt_mode = std::clamp(port_options.rt_shadows, (int)PORT_RT_OFF, (int)PORT_RT_HIGH);
+            if (GolemUI::SegmentedControl("rt_shadows", "Ray-Traced Shadows", &rt_mode, rt_modes, 3, rt_mode != PORT_RT_HIGH,
+                                          "Hardware Vulkan ray-query firelight shadows and crevice ambient occlusion.")) {
+                port_live_set(PORT_LIVE_RT_SHADOWS, rt_mode);
+            }
+        }
+
+        bool fps = port_options.show_fps != 0;
+        if (GolemUI::ToggleSwitch("show_fps", "Corner FPS Counter", &fps, fps,
+                                  "Displays presented FPS and game FPS in the top-right corner during play.")) {
+            s.show_fps = port_options.show_fps = fps;
             changed();
         }
     }
-    const char *const aspects[] = {port_options.widescreen ? "Keep 16:9" : "Keep 4:3, as on a TV (PS2)",
-                                   "Stretch to fill the monitor / window"};
-    if (ImGui::Combo("Picture shape", &s.aspect, aspects, 2))
-        changed();
-    tooltip("Keep: the picture keeps its shape, with black bars at the sides or top.\nStretch fills the window "
-            "and distorts the picture.");
-    scaling_controls();
+    GolemUI::EndCard();
 
-    ImGui::SeparatorText("Frame rate");
-    frame_rate_combo();
-    sync_combo();
-}
+    if (GolemUI::BeginDrawer("PS2DispAdv", "Advanced Graphics & World", false,
+                             "Texture filtering, draw distance, sky mode, water reflections, and scaling")) {
+        if (pc) {
+            static const char *const tex_names[] = {"PS2 Mipmaps", "Standard", "High (16x Aniso)", "Maximum (Finest, 16x)"};
+            static const int tex_lods[] = {0, 1, 1, 2};
+            static const int tex_anisos[] = {1, 1, 16, 16};
+            int tex_at = 1;
+            for (int i = 0; i < 4; i++) {
+                if (tex_lods[i] == port_options.native_lod && tex_anisos[i] == port_options.native_aniso) {
+                    tex_at = i;
+                }
+            }
+            if (GolemUI::ComboRow("tex_qual", "Texture Quality", &tex_at, tex_names, 4, tex_at != 1,
+                                  "Controls mipmap sharpness and 16x anisotropic filtering.")) {
+                port_gs_set_native_lod(tex_lods[tex_at]);
+                port_gs_set_native_aniso(tex_anisos[tex_at]);
+                port_settings.native_lod = tex_lods[tex_at];
+                port_settings.native_aniso = port_options.native_aniso;
+                changed();
+            }
+        }
 
-// ---- Graphics ------------------------------------------------------------------------------------
-// The texture detail (mipmap level) and anisotropic filtering as one choice; "custom" for any other mix
-struct TextureQuality {
-    const char *name;
-    int lod;   // port_options.native_lod: 0 the PS2's, 1 matched to the resolution, 2 finest
-    int aniso; // port_options.native_aniso
-};
-const TextureQuality texture_qualities[] = {
-    {"PS2's", 0, 1}, {"Standard", 1, 1}, {"High (anisotropic 16x)", 1, 16}, {"Maximum (finest, 16x)", 2, 16}};
-const int TEXTURE_QUALITY_COUNT = int(sizeof(texture_qualities) / sizeof(texture_qualities[0]));
+        static const char *const distances[PORT_DRAW_DISTANCE_COUNT] = {"1x (PS2)", "1.5x", "2x", "4x", "Max (No Fog)"};
+        int distance = std::clamp(port_options.draw_distance, 0, PORT_DRAW_DISTANCE_COUNT - 1);
+        if (GolemUI::ComboRow("draw_dist", "Draw Distance", &distance, distances, PORT_DRAW_DISTANCE_COUNT,
+                              distance != PORT_DRAW_DISTANCE_2,
+                              "Pushes distance fog further out to reveal more of the world.")) {
+            port_live_set(PORT_LIVE_DRAW_DISTANCE, distance);
+        }
 
-void texture_quality_combo() {
-    int at = -1;
-    for (int i = 0; i < TEXTURE_QUALITY_COUNT; i++) {
-        if (texture_qualities[i].lod == port_options.native_lod && texture_qualities[i].aniso == port_options.native_aniso)
-            at = i;
-    }
-    if (ImGui::BeginCombo("Texture quality", at >= 0 ? texture_qualities[at].name : "Custom (settings file)")) {
-        for (int i = 0; i < TEXTURE_QUALITY_COUNT; i++) {
-            if (!ImGui::Selectable(texture_qualities[i].name, i == at))
-                continue;
-            port_gs_set_native_lod(texture_qualities[i].lod);
-            port_gs_set_native_aniso(texture_qualities[i].aniso);
-            port_settings.native_lod = texture_qualities[i].lod;
-            port_settings.native_aniso = port_options.native_aniso;
+        if (port_options.draw_distance != PORT_DRAW_DISTANCE_1) {
+            bool sky_fog = port_options.draw_distance_sky != 0;
+            if (GolemUI::ToggleSwitch("sky_fog", "Push Sky Fog Out Too", &sky_fog, sky_fog,
+                                      "Pushes distance fog on the sky dome outward as well.")) {
+                s.draw_distance_sky = port_options.draw_distance_sky = sky_fog;
+                changed();
+            }
+        }
+
+        const char *skies[] = {"PS2 (Feet)", "Modern (Eye)"};
+        int sky = port_options.native_sky == PORT_SKY_PS2 ? 0 : 1;
+        if (GolemUI::SegmentedControl("sky_mode", "Sky Dome", &sky, skies, 2, sky == 0,
+                                      "Modern draws the sky behind everything; PS2 draws it at original depth.")) {
+            port_live_set(PORT_LIVE_SKY, sky == 0 ? PORT_SKY_PS2 : PORT_SKY_MODERN);
+        }
+
+        bool clip = port_options.reflection_clip != 0;
+        if (GolemUI::ToggleSwitch("refl_clip", "Clip Water Reflections", &clip, !clip,
+                                  "Hides geometry below the water surface from planar reflections.")) {
+            s.reflection_clip = port_options.reflection_clip = clip;
             changed();
         }
-        ImGui::EndCombo();
+
+        const char *aspects[] = {"Keep Aspect", "Stretch"};
+        int asp = (s.aspect != 0) ? 1 : 0;
+        if (GolemUI::SegmentedControl("pic_shape", "Picture Shape", &asp, aspects, 2, asp != 0,
+                                      "Keep Aspect preserves 16:9 / 4:3 proportions; Stretch fills the window.")) {
+            s.aspect = asp;
+            changed();
+        }
+
+        const char *scalings[] = {"Sharp", "Smooth", "Best"};
+        int sc_idx = std::clamp(s.scaling, 0, 2);
+        if (GolemUI::SegmentedControl("win_scale", "Scaling Filter", &sc_idx, scalings, 3, sc_idx != PORT_SCALING_BEST,
+                                      "Sharp: nearest pixel. Smooth: bilinear. Best: cubic linear-light filter.")) {
+            s.scaling = sc_idx;
+            s.smooth = sc_idx != PORT_SCALING_SHARP;
+            changed();
+        }
+
+        if (pc) {
+            float sharpen = s.sharpen;
+            if (GolemUI::SliderFloat("sharpen", "Sharpen", &sharpen, 0.0f, 1.0f, 0.05f,
+                                     sharpen > 0.01f ? "%.2f" : "Off", sharpen > 0.01f,
+                                     "Contrast-adaptive sharpening after scaling.")) {
+                s.sharpen = sharpen < 0.02f ? 0.0f : sharpen;
+                changed();
+            }
+        }
+        GolemUI::EndDrawer();
     }
-    tooltip("How sharp textures stay with distance.\nPS2's: the PS2's mipmap levels, made for 640 x 448: far "
-            "surfaces blur at a higher resolution.\nStandard (the default): the level the PS2 would pick at "
-            "this resolution.\nHigh: also anisotropic filtering, so floors and walls seen at a grazing angle "
-            "stay sharp;\na little GPU time.\nMaximum: the whole texture at every distance, sharpest, but far "
-            "surfaces can shimmer.\nOnly mipmapped surfaces (about two thirds of the maps). (--native-lod, "
-            "--native-aniso)");
 }
 
 void graphics_page() {
-    PortSettings &s = port_settings;
-    const bool pc = port_options.renderer != PORT_RENDERER_GS;
-
-    ImGui::SeparatorText("Picture");
-    bool widescreen = port_options.widescreen != 0;
-    if (ImGui::Checkbox("Widescreen (16:9)", &widescreen))
-        toggle_widescreen_live(widescreen);
-    tooltip("Off: the PS2's 4:3 picture.\nOn: the game's view is widened to 16:9 (the same height, more at the "
-            "sides), and the\nmenus, the message boxes and the HUD keep their 4:3 shape. Applies at once. "
-            "(--widescreen)");
-    if (widescreen) {
-        static const char *const huds[] = {"In the corner of the 16:9 picture", "Centred, where it is at 4:3"};
-        int hud = port_options.widescreen_hud_centred != 0;
-        ImGui::Indent();
-        if (ImGui::Combo("HUD", &hud, huds, 2)) {
-            s.widescreen_hud_centred = port_options.widescreen_hud_centred = hud;
-            changed();
-        }
-        tooltip("Where the widescreen picture puts the HUD (the gauges of the top left).");
-        ImGui::Unindent();
-    }
-    {
-        float fov = port_fov();
-        if (ImGui::SliderFloat("Field of View (FOV)##gfx", &fov, 70.0f, 120.0f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp)) {
-            port_set_fov(fov);
-            changed();
-        }
-        tooltip("3D camera horizontal field of view (70 to 120 degrees). 80 degrees is the PS2\n"
-                "native default (wider values may expose frustum culling at screen edges). Applies immediately. (--fov)");
-        ImGui::SameLine();
-        if (ImGui::Button("80 (Default / PS2)##gfx_fov80")) {
-            port_set_fov(80.0f);
-            changed();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("100 (Wide)##gfx_fov100")) {
-            port_set_fov(100.0f);
-            changed();
-        }
-    }
-    if (pc) {
-        int scale = port_options.native_scale;
-        char scale_name[32];
-        if (scale >= 1) {
-            snprintf(scale_name, sizeof(scale_name), "%dx", scale);
-        } else {
-            snprintf(scale_name, sizeof(scale_name), "Auto (%dx)", port_gs_native_scale());
-        }
-        if (ImGui::SliderInt("Resolution", &scale, 0, 4, scale_name, ImGuiSliderFlags_AlwaysClamp))
-            port_live_set(PORT_LIVE_NATIVE_SCALE, scale);
-        tooltip("The game is drawn at this many times the PS2's 640 x 448 (2x: 1280 x 896, 4x: 2560 x 1792).\n"
-                "1x (the default) is the PS2's native picture. Auto (all the way left): the multiple of 448 lines\n"
-                "nearest the height the window shows the picture at (1080: 2x, 1440: 3x, 2160: 4x), at most\n"
-                "2x on an integrated GPU. Applies from the next picture. (--native-scale auto|1-4)");
-        static const char *const msaa_names[] = {"Off", "2x", "4x", "8x"};
-        int msaa_at = s.native_msaa >= 8 ? 3 : s.native_msaa >= 4 ? 2 : s.native_msaa >= 2 ? 1 : 0;
-        if (ImGui::Combo("Anti-aliasing (MSAA)", &msaa_at, msaa_names, 4))
-            port_live_set(PORT_LIVE_MSAA, 1 << msaa_at);
-        tooltip("Smooths the edges of what the game draws, see-through cut-outs (netting, foliage, fences)\n"
-                "included. Off is the PS2's picture. Costs GPU time, more with a higher resolution. Applies\n"
-                "from the next picture. (--native-msaa 1|2|4|8)");
-        if (s.native_msaa != port_options.native_msaa)
-            ImGui::TextDisabled("This GPU has at most %s", port_options.native_msaa > 1
-                                                                ? msaa_names[port_options.native_msaa >= 8 ? 3 : port_options.native_msaa >= 4 ? 2 : 1]
-                                                                : "none");
-        texture_quality_combo();
-    }
-
-    ImGui::SeparatorText("World");
-    static const char *const distances[PORT_DRAW_DISTANCE_COUNT] = {"1x (PS2)", "1.5x", "2x", "4x", "Max (no distance fog)"};
-    int distance = port_options.draw_distance;
-    if (ImGui::Combo("Draw distance", &distance, distances, PORT_DRAW_DISTANCE_COUNT))
-        port_live_set(PORT_LIVE_DRAW_DISTANCE, distance);
-    tooltip("1x: the PS2's fog.\nFurther: the fog starts and ends that many times as far away, so more of "
-            "the world\nshows through it. Max removes the distance fog, also the mist that is part of a\n"
-            "place's look (the Holy Forest). Where the game draws nothing, the background shows in\n"
-            "the fog's colour. Applies at once. (--draw-distance)");
-    if (port_options.draw_distance != s.draw_distance) {
-        ImGui::SameLine();
-        ImGui::TextColored(colour_note, "(for this run: command line)");
-    }
-    if (port_options.draw_distance != PORT_DRAW_DISTANCE_1) {
-        ImGui::Indent();
-        bool sky_fog = port_options.draw_distance_sky != 0;
-        if (ImGui::Checkbox("Push the sky's fog out too", &sky_fog)) {
-            s.draw_distance_sky = port_options.draw_distance_sky = sky_fog;
-            changed();
-        }
-        tooltip("Off: the sky keeps the PS2's fog (the sky is a dome around you, not further away).\nOn: its "
-                "fog goes out as well, which lightens it: the dark sky of the Village Ruins\nshows its clouds. "
-                "(--draw-distance-sky push)");
-        ImGui::Unindent();
-    }
-    static const char *const skies[] = {"PS2 (at the feet, its real distance)", "Modern (around the eye, behind everything)"};
-    int sky = port_options.native_sky == PORT_SKY_PS2 ? 0 : 1;
-    if (ImGui::Combo("Sky", &sky, skies, 2))
-        port_live_set(PORT_LIVE_SKY, sky == 0 ? PORT_SKY_PS2 : PORT_SKY_MODERN);
-    tooltip("Modern (the default): the sky's dome is centred on the eye and drawn behind everything, as a\n"
-            "modern game's sky: what lies beyond it shows (the tops of far hills on a few maps).\nPS2: the dome "
-            "at the feet with its real distance, as the PS2 draws it: it hides what lies\nbeyond it. Applies at "
-            "once. (--sky modern|ps2)");
-    if (port_options.native_sky != s.native_sky) {
-        ImGui::SameLine();
-        ImGui::TextColored(colour_note, "(for this run: command line)");
-    }
-    bool clip = port_options.reflection_clip != 0;
-    if (ImGui::Checkbox("Cut the water's reflection at the water", &clip)) {
-        s.reflection_clip = port_options.reflection_clip = clip;
-        changed();
-    }
-    tooltip("On (the default): what is under the water, a zombie's feet in a pond, is not in its\nreflection. "
-            "Off: as on the PS2, which mirrors the whole scene, the feet sticking up above\nthe water. With "
-            "native draw only. Applies at once. (--reflection-clip on|off)");
-    if (port_options.reflection_clip != s.reflection_clip) {
-        ImGui::SameLine();
-        ImGui::TextColored(colour_note, "(for this run: command line)");
-    }
-    if (pc) {
-        if (port_gs_rt_supported()) {
-            static const char *const rt_modes[] = {"Off", "On (Soft Shadows)", "High (Shadows + AO)"};
-            int rt_mode = port_options.rt_shadows;
-            if (rt_mode < PORT_RT_OFF || rt_mode > PORT_RT_HIGH) {
-                rt_mode = PORT_RT_HIGH;
-            }
-            if (ImGui::Combo("Ray-traced shadows", &rt_mode, rt_modes, 3)) {
-                port_live_set(PORT_LIVE_RT_SHADOWS, rt_mode);
-            }
-            tooltip("Hardware Vulkan ray-query firelight shadows and ambient occlusion:\n"
-                    "Off: PS2/vanilla point lights.\n"
-                    "On: pillars, doorways, and arches cast soft shadows from point lights.\n"
-                    "High: adds ray-traced crevice ambient occlusion (RTAO). Applies live. (--rt-shadows off|on|high)");
-            if (port_options.rt_shadows != s.rt_shadows) {
-                ImGui::SameLine();
-                ImGui::TextColored(colour_note, "(for this run: command line)");
-            }
-        } else {
-            ImGui::TextDisabled("Ray-traced shadows: unavailable (GPU/driver lacks VK_KHR_ray_query)");
-        }
-    }
+    display_page();
 }
 
 // The PS2's TV picture fixes, each on by default (Developer > Renderer): all off shows the picture as the PS2 sent it
@@ -962,6 +971,51 @@ void ps2_picture_section() {
 }
 
 // ---- Controls ------------------------------------------------------------------------------------
+void sample_live_pad_state(GolemPadLiveState &pad, std::string &ctrl_name) {
+    pad = GolemPadLiveState{};
+    pad.has_right_stick = true;
+    ctrl_name = "None detected";
+    const int n = SDL_NumJoysticks();
+    for (int i = 0; i < n; i++) {
+        if (!SDL_IsGameController(i)) continue;
+        SDL_GameController *gc = SDL_GameControllerFromPlayerIndex(i);
+        bool opened_temp = false;
+        if (gc == nullptr) {
+            gc = SDL_GameControllerOpen(i);
+            opened_temp = (gc != nullptr);
+        }
+        if (gc == nullptr) continue;
+        const char *name = SDL_GameControllerName(gc);
+        if (name && name[0]) ctrl_name = name;
+        auto btn = [&](SDL_GameControllerButton b) -> bool { return SDL_GameControllerGetButton(gc, b) != 0; };
+        uint32_t mask = 0;
+        if (btn(SDL_CONTROLLER_BUTTON_A)) mask |= (1u << 0);
+        if (btn(SDL_CONTROLLER_BUTTON_B)) mask |= (1u << 1);
+        if (btn(SDL_CONTROLLER_BUTTON_X)) mask |= (1u << 2);
+        if (btn(SDL_CONTROLLER_BUTTON_Y)) mask |= (1u << 3);
+        if (btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) mask |= (1u << 4);
+        if (btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) mask |= (1u << 5);
+        if (btn(SDL_CONTROLLER_BUTTON_BACK)) mask |= (1u << 6);
+        if (btn(SDL_CONTROLLER_BUTTON_START)) mask |= (1u << 7);
+        if (btn(SDL_CONTROLLER_BUTTON_LEFTSTICK)) mask |= (1u << 8);
+        if (btn(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) mask |= (1u << 9);
+        if (btn(SDL_CONTROLLER_BUTTON_DPAD_UP)) mask |= (1u << 10);
+        if (btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) mask |= (1u << 11);
+        if (btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) mask |= (1u << 12);
+        if (btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) mask |= (1u << 13);
+        pad.buttons_mask = mask;
+        auto norm_axis = [](Sint16 v) -> float { return std::clamp((float)v / 32767.0f, -1.0f, 1.0f); };
+        pad.lx = norm_axis(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX));
+        pad.ly = -norm_axis(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY));
+        pad.rx = norm_axis(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX));
+        pad.ry = -norm_axis(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY));
+        pad.lt = std::clamp((float)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) / 32767.0f, 0.0f, 1.0f);
+        pad.rt = std::clamp((float)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f, 0.0f, 1.0f);
+        if (opened_temp) SDL_GameControllerClose(gc);
+        break;
+    }
+}
+
 void binding_button(int layout, int action, int slot) {
     int listen_action, listen_slot;
     bool listening = port_controls_listening(&listen_action, &listen_slot) && listen_action == action &&
@@ -980,6 +1034,9 @@ void binding_button(int layout, int action, int slot) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_ButtonActive]);
     if (ImGui::Button(label, ImVec2(-FLT_MIN, 0)))
         port_controls_listen(action, slot);
+    if (slot > 0 && ImGui::IsItemFocused()) {
+        GolemOverlay_NotifyFocusedItemConsumesLeft();
+    }
     if (listening)
         ImGui::PopStyleColor();
     if (!listening && ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
@@ -994,13 +1051,14 @@ void mouse_in_menus() {
                                        ACTION_START, ACTION_SELECT};
     static const char *const menu_labels[] = {"Nothing", "Cross", "Circle", "Square", "Triangle", "Start", "Select"};
     static const char *const buttons[3] = {"Left button", "Right button", "Middle button"};
+    static const char *const btn_ids[3] = {"mm_left", "mm_right", "mm_mid"};
     for (int button = 0; button < 3; button++) {
         int current = 0;
         for (int i = 0; i < 7; i++)
             if (menu_actions[i] == port_controls_menu_mouse(button))
                 current = i;
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("Triangle").x * 2.0f);
-        if (ImGui::Combo(buttons[button], &current, menu_labels, 7)) {
+        if (GolemUI::ComboRow(btn_ids[button], buttons[button], &current, menu_labels, 7, current != 0,
+                              "Pad button pressed by this mouse button in game menus.")) {
             port_controls_set_menu_mouse(button, menu_actions[current]);
             changed();
         }
@@ -1019,8 +1077,46 @@ void controls_page() {
         changed();
     was_listening = listening;
 
-    ImGui::SeparatorText("Smart Control Filter");
-    {
+    // 1. Camera & Look (right at the top)
+    if (GolemUI::BeginCard("CardPS2Cam", "Camera & Look",
+                           "Axis inversion and analog/mouse look sensitivity", GolemIcon::Controls)) {
+        bool invert_x = port_controls_invert_x() != 0;
+        if (GolemUI::ToggleSwitch("ctrl_inv_x", "Invert Camera X (Left / Right)", &invert_x, invert_x,
+                                  "Reverses horizontal turning/looking on both mouse and right analog stick.")) {
+            port_controls_set_invert_x(invert_x ? 1 : 0);
+            port_twin_stick_set_invert(invert_x ? 1 : 0, port_controls_mouse_invert() ? 1 : 0);
+            changed();
+        }
+        bool invert_y = port_controls_mouse_invert() != 0;
+        if (GolemUI::ToggleSwitch("ctrl_inv_y", "Invert Camera Y (Up / Down)", &invert_y, invert_y,
+                                  "Reverses vertical camera pitch on both mouse and right analog stick.")) {
+            port_controls_set_mouse(port_controls_mouse_sensitivity(), invert_y ? 1 : 0);
+            port_twin_stick_set_invert(invert_x ? 1 : 0, invert_y ? 1 : 0);
+            changed();
+        }
+        float stick_sens = port_twin_stick_sensitivity();
+        if (GolemUI::SliderFloat("ctrl_stick_sens", "Right Stick Sensitivity", &stick_sens,
+                                 PORT_STICK_SENS_MIN, PORT_STICK_SENS_MAX, 0.10f, "%.2fx",
+                                 std::fabs(stick_sens - PORT_STICK_SENS_DEFAULT) > 0.02f,
+                                 "Scales right analog stick turn/look speed (D-Pad Left/Right adjusts).")) {
+            port_twin_stick_set_sensitivity(stick_sens);
+            changed();
+        }
+        float sensitivity = (float)port_controls_mouse_sensitivity();
+        if (GolemUI::SliderFloat("ctrl_mouse_sens", "Mouse Sensitivity", &sensitivity,
+                                 0.05f, 10.0f, 0.10f, "%.2fx",
+                                 std::fabs(sensitivity - 0.50f) > 0.02f,
+                                 "Mouse look speed (1.00x = 0.15 deg/pixel; [ / ] in play adjusts on the fly).")) {
+            port_controls_set_mouse(sensitivity, invert_y ? 1 : 0);
+            changed();
+        }
+        ImGui::TextDisabled("C / Middle Click / R3: Recenter  |  ~ / F10: Release mouse");
+    }
+    GolemUI::EndCard();
+
+    // 2. Control Style & Feel
+    if (GolemUI::BeginCard("CardPS2CtrlStyle", "Control Style & Feel",
+                           "Choose Modern, Classic PS2, or Custom manual bindings", GolemIcon::Controls)) {
         const int active_dev = port_controls_active_device();
         const int active_mode = port_controls_active_mode();
         const char *dev_label =
@@ -1030,91 +1126,96 @@ void controls_page() {
             (active_mode == PORT_CTRL_MODE_CLASSIC) ? "Classic (1:1 PS2 Controls)" :
             (active_mode == PORT_CTRL_MODE_MODERN)  ? "Modern (Right-Stick Camera)" :
                                                       "MKB (WASD + Mouse)";
-        ImGui::Text("Detected Input: %s  ->  Active Mode:", dev_label);
-        ImGui::SameLine();
-        ImGui::TextColored(colour_note, "%s", mode_desc);
+        ImGui::Text("Active Input: %s  ->  %s", dev_label, mode_desc);
 
-        bool classic = s.classic_controls != 0;
-        if (ImGui::Checkbox("Classic Controls (1:1 PS2 controller, no tweaks)", &classic)) {
-            s.classic_controls = classic ? 1 : 0;
-            if (classic) {
-                s.custom_controls = 0;
-                port_controls_set_custom_mode(0);
-            }
+        static const char *const mode_labels[] = {"Modern", "Classic", "Custom"};
+        int ctrl_idx = s.custom_controls ? 2 : (s.classic_controls ? 1 : 0);
+        if (GolemUI::SegmentedControl("ctrl_mode_seg", "Control Mode", &ctrl_idx, mode_labels, 3, ctrl_idx != 0,
+                                      "Modern: right-stick camera. Classic: 1:1 PS2 DualShock 2. Custom: manual bindings.")) {
+            s.classic_controls = (ctrl_idx == 1) ? 1 : 0;
+            s.custom_controls = (ctrl_idx == 2) ? 1 : 0;
             port_controls_set_classic_mode(s.classic_controls);
-            changed();
-        }
-        bool custom_ctrl = s.custom_controls != 0;
-        if (ImGui::Checkbox("Custom Control Profile (Manual Rebinding, bypasses Smart Filter)", &custom_ctrl)) {
-            s.custom_controls = custom_ctrl ? 1 : 0;
-            if (custom_ctrl) {
-                s.classic_controls = 0;
-                port_controls_set_classic_mode(0);
-            }
             port_controls_set_custom_mode(s.custom_controls);
             std::snprintf(s.layout, sizeof(s.layout), "%s", port_controls_layout_name(port_controls_layout()));
             changed();
         }
-        tooltip("Enables your fully customized keyboard/controller binding profile below (stored in userdata/settings.json).");
-        tooltip("When using a controller: OFF (default) uses Modern (right-stick free camera + enhancements).\n"
-                "ON forces 1:1 original PS2 DualShock 2 controls with zero gameplay or camera tweaks.\n"
-                "Mouse & Keyboard input automatically switches to MKB mode.");
-    }
 
-    ImGui::SeparatorText("MKB Layout Preset");
-    if (ImGui::RadioButton("PS2 pad (keyboard as the pad)", layout == CONTROLS_PS2)) {
-        port_controls_set_layout(CONTROLS_PS2);
-        std::snprintf(s.layout, sizeof(s.layout), "%s", port_controls_layout_name(CONTROLS_PS2));
-        changed();
-    }
-    tooltip("Arrows, W A S D and I J K L, Z X C V as the face buttons: the keyboard as a pad. (--controls ps2)");
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Modern PC (mouse look)", layout == CONTROLS_VERDITE)) {
-        port_controls_set_layout(CONTROLS_VERDITE);
-        std::snprintf(s.layout, sizeof(s.layout), "%s", port_controls_layout_name(CONTROLS_VERDITE));
-        changed();
-    }
-    tooltip("W A S D to move, mouse to turn and look (~ / Escape releases or captures it),\n"
-            "Left/Right mouse or Space to act. (--controls verdite)");
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Eternal Ring PC (WASD + Mouse)", layout == CONTROLS_ETERNAL_RING)) {
-        port_controls_set_layout(CONTROLS_ETERNAL_RING);
-        std::snprintf(s.layout, sizeof(s.layout), "%s", port_controls_layout_name(CONTROLS_ETERNAL_RING));
-        changed();
-    }
-    tooltip("WASD move/strafe, E interact/confirm, LMB cast ring, RMB melee strike, F/Tab cycle ring,\n"
-            "Q/R look up/down, C/MMB recenter, Escape pause/ring menu. (--controls eternal_ring)");
-    layout = port_controls_layout();
-
-    bool twin_stick = port_twin_stick_setting() != 0;
-    if (ImGui::Checkbox("Twin-stick controls", &twin_stick)) {
-        port_twin_stick_set(twin_stick);
-        if (!twin_stick) {
-            s.camera_mode = 0;
-            s.mouse_mode = port_options.mouse_mode = 0;
-            port_controls_set_mouse_mode(0);
-        } else if (s.camera_mode == 0) {
-            s.camera_mode = 1;
+        bool separate_run = port_options.separate_run != 0;
+        if (GolemUI::ToggleSwitch("ctrl_sep_run", "Separate Run Key", &separate_run, separate_run,
+                                  "Hold Run key (Left Shift / L3) to sprint; action button only interacts.")) {
+            s.separate_run = port_options.separate_run = separate_run ? 1 : 0;
+            changed();
         }
-        changed();
+        if (port_options.separate_run != s.separate_run) {
+            ImGui::SameLine();
+            ImGui::TextColored(colour_note, "(CLI override)");
+        }
+
+        if (active_dev != PORT_INPUT_DEVICE_CONTROLLER || s.custom_controls) {
+            static const char *const mkb_labels[] = {
+                "PS2 Pad (Keyboard)",
+                "Modern PC (Mouse Look)",
+                "Game PC Preset (WASD + Mouse)",
+            };
+            int mkb_idx = (layout == CONTROLS_ETERNAL_RING) ? 2 : (layout == CONTROLS_VERDITE ? 1 : 0);
+            if (GolemUI::ComboRow("ctrl_mkb_layout", "MKB Layout Preset", &mkb_idx, mkb_labels, 3, false,
+                                  "Keyboard & mouse control scheme when using Mouse & Keyboard or Custom mode.")) {
+                int target_layout = (mkb_idx == 2) ? CONTROLS_ETERNAL_RING : (mkb_idx == 1 ? CONTROLS_VERDITE : CONTROLS_PS2);
+                port_controls_set_layout(target_layout);
+                std::snprintf(s.layout, sizeof(s.layout), "%s", port_controls_layout_name(target_layout));
+                changed();
+            }
+            layout = port_controls_layout();
+        }
     }
-    tooltip("The left stick walks and steps sideways, the right stick turns and looks, each as far as it\n"
-            "is pushed, up to the game's own speeds. Off, the sticks are the PS2's: the left one is the\n"
-            "d-pad (walk and turn), the right one only looks up and down.");
-    bool separate_run = port_options.separate_run != 0;
-    if (ImGui::Checkbox("Separate run key", &separate_run)) {
-        s.separate_run = port_options.separate_run = separate_run;
-        changed();
-    }
-    tooltip("Run while Run's key (Left Shift, or a controller's left stick press) is held, instead of\n"
-            "while the action button is: the action button then only talks, picks up and opens.\n"
-            "Applies at once. (--separate-run)");
-    if (port_options.separate_run != s.separate_run) {
+    GolemUI::EndCard();
+
+    // 3. Rebind Keys & Buttons (collapsible drawer, non-scrolling table)
+    if (GolemUI::BeginDrawer("PS2RebindDrawer", "Rebind Keys & Buttons", false,
+                             "Click or press A on a slot, then press a key/button. Right-click or Delete clears.")) {
+        ImGui::TextDisabled("F1 or 5 seconds cancels listening. A controller's sticks are the pad's sticks.");
+        if (listening) {
+            ImGui::TextColored(colour_note, "Waiting for %s, slot %d...",
+                               port_controls_action_label(listen_action), listen_slot + 1);
+        }
+        if (ImGui::BeginTable("bindings", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+            ImGui::TableSetupColumn("Key 1", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Key 2", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Controller", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableHeadersRow();
+            for (int action = 0; action < ACTION_COUNT; action++) {
+                if (!port_controls_action_used(layout, action))
+                    continue;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                if (port_controls_is_default(layout, action))
+                    ImGui::TextUnformatted(port_controls_action_label(action));
+                else
+                    ImGui::TextColored(colour_note, "%s *", port_controls_action_label(action));
+                for (int slot = 0; slot < BINDING_SLOTS; slot++) {
+                    ImGui::TableNextColumn();
+                    binding_button(layout, action, slot);
+                }
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
+        if (ImGui::Button("Reset Bindings to Default")) {
+            port_controls_reset(layout);
+            port_twin_stick_set_invert(port_controls_invert_x(), port_controls_mouse_invert());
+            changed();
+        }
+        GolemUI::RegisterHelp("Puts this layout's keys, buttons and mouse settings back to defaults.");
         ImGui::SameLine();
-        ImGui::TextColored(colour_note, "(on for this run: command line)");
+        ImGui::TextDisabled("* modified");
     }
-    ImGui::SeparatorText("Mouse Look & Camera");
-    {
+    GolemUI::EndDrawer();
+
+    // 4. Advanced Input & Controller Tester (collapsible drawer)
+    if (GolemUI::BeginDrawer("PS2CtrlAdvDrawer", "Advanced Input & Controller Tester", false,
+                             "Camera mode, menu mouse mapping, and live gamepad input visualizer.")) {
         static const char *const cam_modes[] = {
             "Classic (L1/R1 only)",
             "Right Analog Stick",
@@ -1123,128 +1224,44 @@ void controls_page() {
         int cam_mode = s.camera_mode;
         if (cam_mode < 0 || cam_mode > 2)
             cam_mode = 2;
-        if (ImGui::Combo("Camera mode", &cam_mode, cam_modes, 3)) {
+        if (GolemUI::ComboRow("ctrl_cam_mode", "Camera Mode", &cam_mode, cam_modes, 3, cam_mode != 2,
+                              "Classic: L1/R1 turning. Right Analog Stick: controller free camera. Right Stick + Mouse: both.")) {
             s.camera_mode = cam_mode;
             port_twin_stick_set(cam_mode >= 1 ? 1 : 0);
             s.mouse_mode = port_options.mouse_mode = (cam_mode == 2 ? 1 : 0);
             port_controls_set_mouse_mode(s.mouse_mode);
             changed();
         }
-        tooltip("Classic: original L1/R1 turning.\n"
-                "Right Analog Stick: 2-axis free camera on controller right stick.\n"
-                "Right Stick + Mouse: free camera on both right stick and mouse (~ / F10 releases cursor).");
-    }
 
-    {
-        float sensitivity = (float)port_controls_mouse_sensitivity();
-        bool invert_x = port_controls_invert_x() != 0;
-        bool invert = port_controls_mouse_invert() != 0;
-        if (ImGui::SliderFloat("Mouse sensitivity", &sensitivity, 0.05f, 10.0f, "%.2fx",
-                               ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic)) {
-            port_controls_set_mouse(sensitivity, invert);
-            changed();
-        }
-        tooltip("How fast moving the mouse turns and looks (1.00x = 0.15 degrees per pixel; Ctrl+Click the slider to\n"
-                "type an exact number, or press [ / ] or - / = in play to adjust sensitivity on the fly).");
-        ImGui::SameLine();
-        if (ImGui::Button("-##sens_dec")) {
-            port_controls_step_mouse_sensitivity(-1);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("+##sens_inc")) {
-            port_controls_step_mouse_sensitivity(1);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("0.5x (Default)##sens_rst")) {
-            port_controls_step_mouse_sensitivity(0);
-        }
-        if (ImGui::Checkbox("Invert camera X (left / right)", &invert_x)) {
-            port_controls_set_invert_x(invert_x);
-            port_twin_stick_set_invert(invert_x, invert);
-            changed();
-        }
-        if (ImGui::Checkbox("Invert camera Y (up / down)", &invert)) {
-            port_controls_set_mouse(sensitivity, invert);
-            port_twin_stick_set_invert(invert_x, invert);
-            changed();
-        }
-        ImGui::SameLine();
-        ImGui::TextDisabled("(Hotkeys in play: [ / ] or - / =)");
-        ImGui::TextDisabled("Wheel: Zoom camera  |  C / Middle Click / R3: Recenter  |  ~ / F10: Release mouse");
-        float fov = port_fov();
-        if (ImGui::SliderFloat("Field of View (FOV)##ctrl", &fov, 70.0f, 120.0f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp)) {
-            port_set_fov(fov);
-            changed();
-        }
-        tooltip("3D camera horizontal field of view (70 to 120 degrees; 100 degrees is the default, 80 degrees on PS2). (--fov)");
-        ImGui::SameLine();
-        if (ImGui::Button("100 (Default)##ctrl_fov100")) {
-            port_set_fov(100.0f);
-            changed();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("80 (PS2)##ctrl_fov80")) {
-            port_set_fov(80.0f);
-            changed();
-        }
-        bool menus_open = ImGui::TreeNode("Mouse buttons in menus");
-        tooltip("Outside play (Title Screen, menus, pause, talking), Left/Right/Middle click press these, vertical\n"
-                "wheel scrolls Up/Down, and horizontal wheel or mouse side buttons move Left/Right.");
-        if (menus_open) {
-            mouse_in_menus();
-            bool side_keys = port_controls_menu_side_keys() != 0;
-            if (ImGui::Checkbox("A / D move left and right in menus", &side_keys)) {
-                port_controls_set_menu_side_keys(side_keys);
-                changed();
+        bool twin_stick = port_twin_stick_setting() != 0;
+        if (GolemUI::ToggleSwitch("ctrl_twin_stick", "Twin-Stick Controls", &twin_stick, !twin_stick,
+                                  "Left stick walks/strafes, right stick turns/looks freely.")) {
+            port_twin_stick_set(twin_stick ? 1 : 0);
+            if (!twin_stick) {
+                s.camera_mode = 0;
+                s.mouse_mode = port_options.mouse_mode = 0;
+                port_controls_set_mouse_mode(0);
+            } else if (s.camera_mode == 0) {
+                s.camera_mode = 1;
             }
-            ImGui::TreePop();
+            changed();
         }
-    }
 
-    ImGui::SeparatorText("Bindings");
-    ImGui::TextWrapped("Click a slot and press a key, mouse button or controller button. Delete or a right click "
-                       "clears it; F1 or five seconds cancel. A controller's sticks are the pad's sticks.");
-    if (listening) {
-        ImGui::TextColored(colour_note, "Waiting for %s, slot %d...", port_controls_action_label(listen_action),
-                           listen_slot + 1);
-    }
-    // the table scrolls in what is left of the page, and the page scrolls when that is too little
-    float table_height = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 1.4f;
-    if (table_height < ImGui::GetFrameHeightWithSpacing() * 8)
-        table_height = ImGui::GetFrameHeightWithSpacing() * 8;
-    if (ImGui::BeginTable("bindings", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
-                          ImVec2(0, table_height))) {
-        ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-        ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-        ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-        ImGui::TableSetupColumn("Controller", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-        ImGui::TableHeadersRow();
-        for (int action = 0; action < ACTION_COUNT; action++) {
-            if (!port_controls_action_used(layout, action))
-                continue;
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            if (port_controls_is_default(layout, action))
-                ImGui::TextUnformatted(port_controls_action_label(action));
-            else
-                ImGui::TextColored(colour_note, "%s *", port_controls_action_label(action));
-            for (int slot = 0; slot < BINDING_SLOTS; slot++) {
-                ImGui::TableNextColumn();
-                binding_button(layout, action, slot);
-            }
+        ImGui::Spacing();
+        ImGui::TextDisabled("Mouse buttons in game menus:");
+        mouse_in_menus();
+        bool side_keys = port_controls_menu_side_keys() != 0;
+        if (GolemUI::ToggleSwitch("ctrl_menu_ad", "A / D Move Left & Right in Menus", &side_keys, side_keys,
+                                  "Allows A/D keys to move left/right inside the game's original menus.")) {
+            port_controls_set_menu_side_keys(side_keys ? 1 : 0);
+            changed();
         }
-        ImGui::EndTable();
+
+        ImGui::Spacing();
+        GolemUI::DrawControllerVisualizer(g_state.controls.live_pad, 0.15f, GolemPlatform::PS2,
+                                          GolemOverlay_GetPalette(g_state.theme));
     }
-    if (ImGui::Button("Defaults")) {
-        port_controls_reset(layout);
-        port_twin_stick_set_invert(port_controls_invert_x(), port_controls_mouse_invert());
-        changed();
-    }
-    tooltip("Puts this layout's keys, buttons and mouse settings back as they were.");
-    ImGui::SameLine();
-    ImGui::TextDisabled("* changed from the default");
+    GolemUI::EndDrawer();
 }
 
 // ---- Saves ---------------------------------------------------------------------------------------
@@ -1350,7 +1367,7 @@ void sample_rates() {
 
 std::string bug_report() {
     char line[512];
-    std::string text = "evergrace-pc (Evergrace PC port)\n";
+    std::string text = "eternal-ring-pc (Eternal Ring PC port)\n";
 
     std::snprintf(line, sizeof(line), "vblank %llu, %.1f pictures/s, %.2f vblanks/s, %.1f game frames/s\n",
                   (unsigned long long)port_vblank_count(), port_video_pictures_per_second(), vblanks_per_second, frames_per_second);
@@ -1604,8 +1621,10 @@ void gameplay_page() {
         for (const auto &m : list) {
             bool en = port_settings_mod_disabled(m.folder.c_str()) == 0;
             char label[256];
-            std::snprintf(label, sizeof(label), "#%d  %s##mod_%s", order_idx++, m.name.c_str(), m.folder.c_str());
-            if (ImGui::Checkbox(label, &en)) {
+            std::snprintf(label, sizeof(label), "#%d  %s", order_idx++, m.name.c_str());
+            char tid[192];
+            std::snprintf(tid, sizeof(tid), "mod_%s", m.folder.c_str());
+            if (GolemUI::ToggleSwitch(tid, label, &en, !en, "Enable or disable this mod pack (requires port reload).")) {
                 port_settings_set_mod_disabled(m.folder.c_str(), en ? 0 : 1);
             }
         }
@@ -1630,6 +1649,7 @@ void gameplay_page() {
             std::snprintf(port_settings.disabled_mods, sizeof(port_settings.disabled_mods), "%s", s_boot_disabled_mods.c_str());
             changed();
         }
+        if (ImGui::IsItemFocused()) GolemOverlay_NotifyFocusedItemConsumesLeft();
     }
 
     ImGui::Spacing();
@@ -1707,14 +1727,14 @@ void developer_page() {
 void audio_section() {
     PortSettings &s = port_settings;
 
-    ImGui::SeparatorText("Audio");
-    if (ImGui::SliderInt("Volume", &s.volume, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+    if (GolemUI::SliderInt("aud_vol", "Master Volume", &s.volume, 0, 100, 5, "%d%%", s.volume != 100,
+                           "Master SPU2 output volume (D-Pad Left/Right adjusts).")) {
         port_settings_apply_audio();
         changed();
     }
     bool mute = s.mute != 0;
-    if (ImGui::Checkbox("Mute", &mute)) {
-        s.mute = mute;
+    if (GolemUI::ToggleSwitch("aud_mute", "Mute Audio", &mute, mute, "Silence all game audio output.")) {
+        s.mute = mute ? 1 : 0;
         port_settings_apply_audio();
         changed();
     }
@@ -1723,18 +1743,19 @@ void audio_section() {
 }
 
 void fast_forward_section() {
-    ImGui::SeparatorText("Fast-Forward (F8)");
     bool ff_on = port_fast_forward() != 0;
-    if (ImGui::Checkbox("Fast-forward active (F8)", &ff_on))
+    if (GolemUI::ToggleSwitch("ff_active", "Fast-Forward Active (F8)", &ff_on, ff_on,
+                              "Emulator-style speed-up of the entire PS2 machine clock (F8 to toggle in play).")) {
         port_set_fast_forward(ff_on ? 1 : 0);
-    tooltip("Emulator-style speed-up of the entire PS2 machine clock (F8 to toggle in play).");
+    }
 
     float spd = port_fast_forward_target_speed();
-    if (ImGui::SliderFloat("Speed", &spd, 1.5f, 8.0f, "%.1fx", ImGuiSliderFlags_AlwaysClamp)) {
+    if (GolemUI::SliderFloat("ff_speed", "Target Speed", &spd, 1.5f, 8.0f, 0.5f, "%.1fx",
+                             std::fabs(spd - 3.0f) > 0.1f,
+                             "Target speed multiplier when F8 fast-forward is active (default 3.0x).")) {
         spd = std::round(spd * 2.0f) * 0.5f;
         port_set_fast_forward_speed(spd);
     }
-    tooltip("Target speed multiplier when F8 fast-forward is active (default 3.0x).");
 
     const float presets[] = {2.0f, 3.0f, 4.0f, 6.0f};
     for (int i = 0; i < 4; i++) {
@@ -1744,53 +1765,67 @@ void fast_forward_section() {
         std::snprintf(label, sizeof(label), "%.0fx##ff_preset", presets[i]);
         if (ImGui::Button(label))
             port_set_fast_forward_speed(presets[i]);
+        if (i > 0 && ImGui::IsItemFocused())
+            GolemOverlay_NotifyFocusedItemConsumesLeft();
     }
 
     bool ff_audio = port_fast_forward_audio() != 0;
-    if (ImGui::Checkbox("Play audio during fast-forward", &ff_audio))
+    if (GolemUI::ToggleSwitch("ff_audio", "Play Audio During Fast-Forward", &ff_audio, !ff_audio,
+                              "On: plays sped-up audio in lockstep (default). Off: mutes audio while fast-forwarding.")) {
         port_set_fast_forward_audio(ff_audio ? 1 : 0);
-    tooltip("On: plays sped-up audio in lockstep (default). Off: mutes audio while fast-forwarding.");
+    }
 }
 
 void overlay_section() {
     PortSettings &s = port_settings;
 
-    ImGui::SeparatorText("Overlay");
     bool pause = s.pause_when_open != 0;
-    if (ImGui::Checkbox("Pause the game while the overlay is open", &pause)) {
-        s.pause_when_open = pause;
+    if (GolemUI::ToggleSwitch("sys_pause_open", "Pause Game While Menu Is Open", &pause, !pause,
+                              "Automatically pauses gameplay and audio while the F1 menu is open.")) {
+        s.pause_when_open = pause ? 1 : 0;
         changed();
     }
-    tooltip("Off: the game runs on behind the overlay.");
+
     bool fps = port_options.show_fps != 0;
-    char fps_key[64];
-    port_controls_binding_label(port_controls_binding(port_controls_layout(), ACTION_SHOW_FPS, 0), fps_key,
-                                sizeof(fps_key));
-    if (ImGui::Checkbox("Frame-rate counter", &fps)) {
-        s.show_fps = port_options.show_fps = fps;
+    if (GolemUI::ToggleSwitch("sys_show_fps", "Frame-Rate Counter (HUD)", &fps, fps,
+                              "Shows top-right FPS readout in play (--show-fps).")) {
+        s.show_fps = port_options.show_fps = fps ? 1 : 0;
         changed();
     }
-    tooltip("The pictures the window shows a second, in the picture's top right corner, with the\n"
-            "overlay closed too; below it the game's own frames a second when they differ. Its key\n"
-            "shows and hides it in play. (--show-fps)");
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", fps_key);
-    {
-        bool dbg_f8 = port_debug_f8() != 0;
-        if (ImGui::Checkbox("Enable Debug window (Shift+F8)", &dbg_f8))
-            port_set_debug_f8(dbg_f8);
-        tooltip("Allows Shift+F8 to toggle the dedicated Debug window in play (F8 toggles Fast-Forward).");
+
+    bool dbg_f8 = port_debug_f8() != 0;
+    if (GolemUI::ToggleSwitch("sys_dbg_f8", "Enable Debug Window (Shift+F8)", &dbg_f8, dbg_f8,
+                              "Allows Shift+F8 to toggle the compact in-play Debug readout.")) {
+        port_set_debug_f8(dbg_f8 ? 1 : 0);
     }
-    static float scale = -1.0f;
-    if (!ImGui::IsAnyItemActive() || scale < 0.0f)
-        scale = s.ui_scale;
-    ImGui::SliderFloat("Overlay size", &scale, 0.50f, 1.75f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
-    if (ImGui::IsItemDeactivatedAfterEdit()) {
+
+    const char *theme_names[(int)GolemThemePreset::Count] = {};
+    for (int p = 0; p < (int)GolemThemePreset::Count; p++) {
+        theme_names[p] = GolemOverlay_ThemePresetName((GolemThemePreset)p);
+    }
+    int preset_idx = (int)g_state.theme.preset;
+    if (GolemUI::ComboRow("sys_theme_preset", "Theme Preset", &preset_idx, theme_names, (int)GolemThemePreset::Count,
+                          preset_idx != 0 || g_state.theme.use_custom_accent,
+                          "Switch the F1 overlay color theme preset.")) {
+        g_state.theme.preset = (GolemThemePreset)preset_idx;
+        g_state.theme.use_custom_accent = false;
+        g_pending_theme_sync = true;
+    }
+
+    float scale = g_state.theme.ui_scale;
+    if (GolemUI::SliderFloat("sys_menu_scale", "Menu Scale", &scale, 0.75f, 1.50f, 0.05f, "%.2fx",
+                             std::fabs(scale - 1.0f) > 0.02f,
+                             "Adjusts overall F1 overlay text and widget sizing.")) {
         s.ui_scale = std::round(scale * 20.0f) / 20.0f;
         g_state.theme.ui_scale = s.ui_scale;
-        changed();
+        g_pending_theme_sync = true;
     }
-    tooltip("Applies when you let go of the slider.");
+
+    ImGui::Spacing();
+    if (ImGui::Button("Open Theme Studio (F3)")) {
+        g_state.theme_inspector_open = !g_state.theme_inspector_open;
+    }
+    GolemUI::RegisterHelp("Opens a live Theme Studio panel to fine-tune accent colors, rounding, and backdrop.");
 }
 
 void general_page() {
@@ -1865,18 +1900,7 @@ void init_golem_overlay_state() {
     };
 
     g_state.display.custom_page_draw = []() {
-        if (GolemUI::BeginCard("CardERDisp", "Window & Display Mode", "Window size, aspect, scaling, and frame pacing", GolemIcon::Display)) {
-            display_page();
-        }
-        GolemUI::EndCard();
-        if (GolemUI::BeginCard("CardERGfx", "Graphics & World Enhancements", "16:9 widescreen, FOV, resolution scale, MSAA, and world effects", GolemIcon::Palette)) {
-            graphics_page();
-        }
-        GolemUI::EndCard();
-        if (GolemUI::BeginCard("CardEROverlay", "Overlay & Corner HUD", "Pause behavior, FPS counter, and Shift+F8 Debug toggle", GolemIcon::Display)) {
-            overlay_section();
-        }
-        GolemUI::EndCard();
+        display_page();
     };
 
     g_state.audio.custom_page_draw = []() {
@@ -1891,10 +1915,7 @@ void init_golem_overlay_state() {
     };
 
     g_state.controls.custom_page_draw = []() {
-        if (GolemUI::BeginCard("CardERCtrl", "Controls & Input Bindings", "Smart Control Filter, Classic/Modern/MKB, Twin-Stick, and bindings", GolemIcon::Controls)) {
-            controls_page();
-        }
-        GolemUI::EndCard();
+        controls_page();
     };
 
     g_state.saves.custom_page_draw = []() {
@@ -1915,6 +1936,10 @@ void init_golem_overlay_state() {
     };
 
     g_state.system.custom_page_draw = []() {
+        if (GolemUI::BeginCard("CardERSysAppearance", "Overlay & Appearance", "Pause behavior, theme preset, HUD counters, and menu scale", GolemIcon::Palette)) {
+            overlay_section();
+        }
+        GolemUI::EndCard();
         if (GolemUI::BeginCard("CardERSys", "Configuration & User Data", "Portable settings.json and data folder", GolemIcon::Folder)) {
             ImGui::TextDisabled("Settings file:");
             if (ImFont *mono_f = GolemUI::GetMonoFont()) ImGui::PushFont(mono_f, 0.0f);
@@ -1926,7 +1951,7 @@ void init_golem_overlay_state() {
             }
         }
         GolemUI::EndCard();
-        if (GolemUI::BeginCard("CardERAbout", "About Evergrace PC Port", "Unified Golem F1 Overlay", GolemIcon::System)) {
+        if (GolemUI::BeginCard("CardERAbout", "About Eternal Ring PC Port", "Unified Golem F1 Overlay", GolemIcon::System)) {
             ImGui::TextUnformatted("island-of-no-return: Eternal Ring on the PC, built over er-decomp");
             ImGui::Separator();
             ImGui::BulletText("The game's code: er-decomp (Eternal Ring semantic C99 + PS2Recomp)");
@@ -1962,6 +1987,7 @@ void init_golem_overlay_state() {
 
 void sync_golem_overlay_state() {
     init_golem_overlay_state();
+    sample_live_pad_state(g_state.controls.live_pad, g_state.controls.active_controller_name);
     g_state.host.renderer_name = (port_options.renderer == PORT_RENDERER_GS)
         ? "paraLLEl-GS"
         : (renderer ? "PC Renderer (SDL)" : "PC Renderer (Vulkan)");
@@ -2023,9 +2049,25 @@ void draw_golem_overlay_shell(bool docked) {
             acts |= GOLEM_ACT_THEME_CHANGED;
         }
     }
+    if (g_pending_theme_sync) {
+        acts |= GOLEM_ACT_THEME_CHANGED;
+        g_pending_theme_sync = false;
+    }
     if (acts & GOLEM_ACT_THEME_CHANGED) {
         port_settings.ui_scale = std::round(std::clamp(g_state.theme.ui_scale, 0.50f, 1.75f) * 20.0f) / 20.0f;
         GolemOverlay_ApplyTheme(g_state.theme);
+        if (main_ctx != nullptr && ImGui::GetCurrentContext() != main_ctx) {
+            ImGuiContext *prev = ImGui::GetCurrentContext();
+            ImGui::SetCurrentContext(main_ctx);
+            GolemOverlay_ApplyTheme(g_state.theme);
+            ImGui::SetCurrentContext(prev);
+        }
+        if (ext_ctx != nullptr && ImGui::GetCurrentContext() != ext_ctx) {
+            ImGuiContext *prev = ImGui::GetCurrentContext();
+            ImGui::SetCurrentContext(ext_ctx);
+            GolemOverlay_ApplyTheme(g_state.theme);
+            ImGui::SetCurrentContext(prev);
+        }
         changed();
     }
     if (acts & GOLEM_ACT_RESET_PORT) {
@@ -2136,7 +2178,7 @@ void format_bug_system_info(char *buf, size_t size) {
                                                                   : "none";
     const char *pres = port_options.presenter == PORT_PRESENTER_VULKAN ? "vulkan" : "sdl";
     std::snprintf(buf, size,
-                  "Game: evergrace-pc\n"
+                  "Game: eternal-ring-pc\n"
                   "Platform: %s\n"
                   "CPU cores: %d\n"
                   "System RAM: %d MB\n"
@@ -2432,6 +2474,43 @@ bool is_input_event(Uint32 type) {
     }
 }
 
+void ensure_blank_cursor() {
+    if (default_cursor == nullptr) {
+        default_cursor = SDL_GetDefaultCursor();
+    }
+    if (blank_cursor != nullptr) {
+        return;
+    }
+    SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_RGBA32);
+    if (surf != nullptr) {
+        if (SDL_MUSTLOCK(surf)) {
+            SDL_LockSurface(surf);
+        }
+        *static_cast<Uint32 *>(surf->pixels) = SDL_MapRGBA(surf->format, 0, 0, 0, 0);
+        if (SDL_MUSTLOCK(surf)) {
+            SDL_UnlockSurface(surf);
+        }
+        blank_cursor = SDL_CreateColorCursor(surf, 0, 0);
+        SDL_FreeSurface(surf);
+    }
+    if (blank_cursor == nullptr) {
+        static const Uint8 zero_data[1] = {0};
+        static const Uint8 zero_mask[1] = {0};
+        blank_cursor = SDL_CreateCursor(zero_data, zero_mask, 8, 1, 0, 0);
+    }
+}
+
+void hide_mouse_cursor_now() {
+    has_mouse_activity = false;
+    last_mouse_activity_ticks = 0;
+    last_poll_mbtn = SDL_GetMouseState(&last_poll_mx, &last_poll_my);
+    ensure_blank_cursor();
+    if (blank_cursor != nullptr) {
+        SDL_SetCursor(blank_cursor);
+    }
+    SDL_ShowCursor(SDL_DISABLE);
+}
+
 bool mouse_idle_hidden() {
     return !has_mouse_activity || (Uint32)(SDL_GetTicks() - last_mouse_activity_ticks) >= 1000u;
 }
@@ -2446,6 +2525,7 @@ bool menu_cursor_visible() {
 void update_mouse_cursor_idle() {
     if (!ready)
         return;
+    ensure_blank_cursor();
     const bool captured = port_controls_mouse_captured() != 0;
     if (!captured) {
         int mx = 0, my = 0;
@@ -2454,7 +2534,7 @@ void update_mouse_cursor_idle() {
             last_poll_mx = mx;
             last_poll_my = my;
             last_poll_mbtn = btn;
-        } else if (mx != last_poll_mx || my != last_poll_my || btn != last_poll_mbtn) {
+        } else if (std::abs(mx - last_poll_mx) > 2 || std::abs(my - last_poll_my) > 2 || btn != last_poll_mbtn) {
             last_poll_mx = mx;
             last_poll_my = my;
             last_poll_mbtn = btn;
@@ -2484,9 +2564,18 @@ void update_mouse_cursor_idle() {
     apply_imgui_cursor_flag(main_ctx);
     apply_imgui_cursor_flag(ext_ctx);
 
-    int want_sdl = want_os_cursor ? SDL_ENABLE : SDL_DISABLE;
-    if (SDL_ShowCursor(SDL_QUERY) != want_sdl) {
-        SDL_ShowCursor(want_sdl);
+    if (want_os_cursor) {
+        if (default_cursor != nullptr) {
+            SDL_SetCursor(default_cursor);
+        }
+        if (SDL_ShowCursor(SDL_QUERY) != SDL_ENABLE) {
+            SDL_ShowCursor(SDL_ENABLE);
+        }
+    } else {
+        if (blank_cursor != nullptr) {
+            SDL_SetCursor(blank_cursor);
+        }
+        SDL_ShowCursor(SDL_DISABLE);
     }
 }
 
@@ -2578,6 +2667,8 @@ extern "C" void port_overlay_init(void *sdl_window, void *sdl_renderer) {
     }
     ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_Manual, nullptr, 0);
     ready = true;
+    ensure_blank_cursor();
+    hide_mouse_cursor_now();
     std::fprintf(stderr, "[overlay] F1 opens the settings\n");
 }
 
@@ -2591,10 +2682,19 @@ extern "C" int port_overlay_event(const void *sdl_event) {
 
     if (!ready)
         return 0;
-    if ((event->type == SDL_MOUSEMOTION && (event->motion.xrel != 0 || event->motion.yrel != 0)) ||
+    if ((event->type == SDL_MOUSEMOTION && (std::abs(event->motion.xrel) > 1 || std::abs(event->motion.yrel) > 1)) ||
         event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP ||
         event->type == SDL_MOUSEWHEEL) {
         port_overlay_note_mouse_activity();
+    } else if (event->type == SDL_CONTROLLERBUTTONDOWN || event->type == SDL_JOYBUTTONDOWN ||
+               (event->type == SDL_CONTROLLERAXISMOTION && std::abs(event->caxis.value) > 12000)) {
+        hide_mouse_cursor_now();
+    } else if (event->type == SDL_WINDOWEVENT &&
+               (event->window.event == SDL_WINDOWEVENT_ENTER ||
+                event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
+                event->window.event == SDL_WINDOWEVENT_SHOWN ||
+                event->window.event == SDL_WINDOWEVENT_RESIZED)) {
+        update_mouse_cursor_idle();
     }
     if (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_CLOSE) {
         if (ext_win != nullptr && event->window.windowID == ext_win_id) {

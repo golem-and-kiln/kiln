@@ -12,6 +12,7 @@
    the same, so VIF1 and VU1 run, and then dropped. What the game does never depends on it: the
    picture is all the GS gives back, apart from the textures sceGsExecStoreImage reads, which the
    game only sends to the GS again. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -477,7 +478,7 @@ static void squeeze_x(int path, uint8_t *data, uint32_t z) {
         anchor = 0x6C00;
     }
     anchor += shift;
-    x = anchor + (x - anchor) * 3 / 4;
+    x = anchor + (int)lround((double)(x - anchor) * (double)port_widescreen_x_scale());
     data[0] = (uint8_t)x;
     data[1] = (uint8_t)(x >> 8);
 }
@@ -976,7 +977,8 @@ int port_gs_native_scale_x(void) {
     int s = port_gs_native_scale();
 
     if (port_options.native_widescreen && port_options.widescreen) {
-        return (4 * s + 2) / 3;
+        int sx = (int)ceilf((float)s * (port_widescreen_aspect() / (4.0f / 3.0f)));
+        return sx > s ? sx : s;
     }
     return s;
 }
