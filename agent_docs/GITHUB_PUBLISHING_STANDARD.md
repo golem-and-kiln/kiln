@@ -105,6 +105,8 @@ Place `golem_catalog.json` at the repo root (`UTF-8`, no BOM):
 
 ## 3. Canonical `README.md` Template
 
+> Full step-by-step replicable recipe (cover, badges, `scale head` prompt, `generate_spice_scale.py`, quote block, and verification) lives in the Kiln blueprint: [`blueprints/github-readme.md`](../blueprints/github-readme.md).
+
 Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, subsystem breakdown table, and legal notice used across `enbps2`, `evergraceps2`, and `mrfhps2`:
 
 ```markdown
