@@ -68,6 +68,36 @@ if(GOLEM_OVERLAY_BUILD_IMGUI)
     target_link_libraries(golem_overlay PUBLIC golem_overlay_imgui)
 endif()
 
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/golem_app_icon.rc" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/golem.ico")
+    get_filename_component(_go_cc_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    if(EXISTS "${_go_cc_dir}/windres.exe")
+        set(_go_windres "${_go_cc_dir}/windres.exe")
+    elseif(EXISTS "${_go_toolchain_root}/shared/llvm-mingw/bin/windres.exe")
+        set(_go_windres "${_go_toolchain_root}/shared/llvm-mingw/bin/windres.exe")
+    else()
+        find_program(_go_windres windres)
+    endif()
+    if(_go_windres)
+        set(_go_icon_obj "${CMAKE_CURRENT_BINARY_DIR}/golem_app_icon.obj")
+        add_custom_command(
+            OUTPUT "${_go_icon_obj}"
+            COMMAND "${_go_windres}" -O coff
+                -I "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+                -i "${CMAKE_CURRENT_SOURCE_DIR}/assets/golem_app_icon.rc"
+                -o "${_go_icon_obj}"
+            DEPENDS
+                "${CMAKE_CURRENT_SOURCE_DIR}/assets/golem_app_icon.rc"
+                "${CMAKE_CURRENT_SOURCE_DIR}/assets/golem.ico"
+            COMMENT "Compiling Golem app icon resource (golem.ico)"
+            VERBATIM
+        )
+        add_custom_target(golem_overlay_icon_res DEPENDS "${_go_icon_obj}")
+        add_dependencies(golem_overlay golem_overlay_icon_res)
+        set_source_files_properties("${_go_icon_obj}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        target_sources(golem_overlay INTERFACE "${_go_icon_obj}")
+    endif()
+endif()
+
 if(GOLEM_OVERLAY_BUILD_PREVIEW)
     add_executable(GolemOverlayPreview preview/preview_main.cpp)
     set_target_properties(GolemOverlayPreview PROPERTIES

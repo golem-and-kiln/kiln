@@ -14,6 +14,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -485,6 +496,70 @@ bool GolemOverlay_SyncScaleForSize(GolemThemeConfig& theme, float ref_w, float r
     return false;
 }
 
+#ifdef _WIN32
+static BOOL CALLBACK enum_stamp_window_icon_cb(HWND hwnd, LPARAM lparam) {
+    struct IconCtx {
+        DWORD pid;
+        HICON big_icon;
+        HICON small_icon;
+        std::vector<HWND>* stamped;
+    };
+    auto* ctx = reinterpret_cast<IconCtx*>(lparam);
+    DWORD wpid = 0;
+    GetWindowThreadProcessId(hwnd, &wpid);
+    if (wpid != ctx->pid) return TRUE;
+    if (!IsWindowVisible(hwnd) && GetWindow(hwnd, GW_OWNER) != nullptr) return TRUE;
+    if (std::find(ctx->stamped->begin(), ctx->stamped->end(), hwnd) != ctx->stamped->end()) {
+        return TRUE;
+    }
+    if (ctx->big_icon) SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(ctx->big_icon));
+    if (ctx->small_icon) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(ctx->small_icon));
+    ctx->stamped->push_back(hwnd);
+    return TRUE;
+}
+
+static void apply_exe_icon_to_process_windows(bool force_scan = false) {
+    static bool s_loaded = false;
+    static HICON s_big = nullptr;
+    static HICON s_small = nullptr;
+    static std::vector<HWND> s_stamped;
+    static uint32_t s_last_scan_ms = 0;
+
+    if (!s_loaded) {
+        s_loaded = true;
+        HINSTANCE hinst = GetModuleHandleW(nullptr);
+        const int bx = GetSystemMetrics(SM_CXICON);
+        const int by = GetSystemMetrics(SM_CYICON);
+        const int sx = GetSystemMetrics(SM_CXSMICON);
+        const int sy = GetSystemMetrics(SM_CYSMICON);
+        s_big = static_cast<HICON>(LoadImageW(hinst, MAKEINTRESOURCEW(101), IMAGE_ICON, bx, by, LR_DEFAULTCOLOR));
+        s_small = static_cast<HICON>(LoadImageW(hinst, MAKEINTRESOURCEW(101), IMAGE_ICON, sx, sy, LR_DEFAULTCOLOR));
+    }
+    if (!s_big && !s_small) return;
+
+    const uint32_t now = SDL_GetTicks();
+    if (!force_scan && s_last_scan_ms != 0 && (now - s_last_scan_ms) < 500u) {
+        return;
+    }
+    s_last_scan_ms = now;
+
+    /* Drop destroyed window handles so recycled HWNDs get stamped fresh */
+    s_stamped.erase(
+        std::remove_if(s_stamped.begin(), s_stamped.end(), [](HWND h) { return !IsWindow(h); }),
+        s_stamped.end());
+
+    struct IconCtx {
+        DWORD pid;
+        HICON big_icon;
+        HICON small_icon;
+        std::vector<HWND>* stamped;
+    } ctx{GetCurrentProcessId(), s_big, s_small, &s_stamped};
+    EnumWindows(enum_stamp_window_icon_cb, reinterpret_cast<LPARAM>(&ctx));
+}
+#else
+static void apply_exe_icon_to_process_windows(bool = false) {}
+#endif
+
 void GolemOverlay_InitContext(GolemFonts* out_fonts, const GolemThemeConfig& theme, void* sdl_window) {
     GolemThemeConfig cfg = theme;
     if (sdl_window && cfg.dpi_scale <= 1.01f) {
@@ -497,6 +572,7 @@ void GolemOverlay_InitContext(GolemFonts* out_fonts, const GolemThemeConfig& the
         GolemUI::SetContextFonts(out_fonts);
     }
     GolemOverlay_ApplyTheme(cfg);
+    apply_exe_icon_to_process_windows(true);
 }
 
 void GolemOverlay_PushToast(GolemOverlayState& st, const char* text, uint32_t now_ms, int kind, uint32_t duration_ms) {
@@ -513,6 +589,7 @@ void GolemOverlay_PushToast(GolemOverlayState& st, const char* text, uint32_t no
 }
 
 unsigned GolemOverlay_RenderMain(GolemOverlayState& st, bool docked_fill_viewport, uint32_t now_ms) {
+    apply_exe_icon_to_process_windows(false);
     static uint32_t s_last_render_ms = 0;
     static uint32_t s_opened_ms = 0;
     static GolemOverlayTab s_prev_tab = GolemOverlayTab::Count;
@@ -520,6 +597,8 @@ unsigned GolemOverlay_RenderMain(GolemOverlayState& st, bool docked_fill_viewpor
     static bool s_focus_content_next = false;
     static bool s_reset_content_scroll = false;
     static bool s_last_pane_is_content = true;
+    static ImGuiDir s_pending_wrap_dir = ImGuiDir_None;
+    static int s_pending_wrap_wait = 0;
     bool need_content_focus = false;
     bool opened_fresh_frame = false;
     if (s_last_render_ms == 0 || (now_ms - s_last_render_ms) > 250u) {
@@ -529,10 +608,14 @@ unsigned GolemOverlay_RenderMain(GolemOverlayState& st, bool docked_fill_viewpor
         s_focus_sidebar_next = false;
         s_focus_content_next = true;
         s_reset_content_scroll = true;
+        s_pending_wrap_dir = ImGuiDir_None;
+        s_pending_wrap_wait = 0;
     }
     if (st.active_tab != s_prev_tab) {
         s_prev_tab = st.active_tab;
         s_reset_content_scroll = true;
+        s_pending_wrap_dir = ImGuiDir_None;
+        s_pending_wrap_wait = 0;
         if (!s_focus_sidebar_next) {
             need_content_focus = true;
         }
@@ -845,6 +928,11 @@ unsigned GolemOverlay_RenderMain(GolemOverlayState& st, bool docked_fill_viewpor
             ImGui::PopID();
         }
         ImGui::PopStyleVar();
+#ifdef GOLEM_HAS_IMGUI_INTERNAL
+        if (sidebar_window_focused && !sidebar_focus_req && !capturing && !typing) {
+            ImGui::NavMoveRequestTryWrapping(ImGui::GetCurrentWindow(), ImGuiNavMoveFlags_LoopY);
+        }
+#endif
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();
@@ -909,6 +997,66 @@ unsigned GolemOverlay_RenderMain(GolemOverlayState& st, bool docked_fill_viewpor
         }
         GolemUI::EndHelpTracking();
         ImGui::PopStyleVar();
+#ifdef GOLEM_HAS_IMGUI_INTERNAL
+        {
+            ImGuiContext& g = *GImGui;
+            ImGuiWindow* content_win = ImGui::GetCurrentWindow();
+            if (s_pending_wrap_dir != ImGuiDir_None) {
+                if (!content_window_focused || capturing || typing ||
+                    ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) ||
+                    ImGui::IsAnyItemActive()) {
+                    s_pending_wrap_dir = ImGuiDir_None;
+                    s_pending_wrap_wait = 0;
+                } else if (s_pending_wrap_wait > 0) {
+                    s_pending_wrap_wait--;
+                } else {
+                    const ImGuiDir wdir = s_pending_wrap_dir;
+                    s_pending_wrap_dir = ImGuiDir_None;
+                    const bool wrap_to_bottom = (wdir == ImGuiDir_Up);
+                    const float target_local_y = wrap_to_bottom
+                        ? (content_win->ContentSize.y + content_win->WindowPadding.y + 8.0f)
+                        : (-content_win->WindowPadding.y - 8.0f);
+                    ImGui::FocusWindow(content_win);
+                    content_win->NavRectRel[ImGuiNavLayer_Main] =
+                        ImRect(0.0f, target_local_y, std::max(1.0f, content_win->Size.x), target_local_y);
+                    ImGui::NavClearPreferredPosForAxis(ImGuiAxis_X);
+                    ImGui::NavClearPreferredPosForAxis(ImGuiAxis_Y);
+                    ImGui::NavMoveRequestForward(wdir, wdir,
+                                                 ImGuiNavMoveFlags_LoopY | ImGuiNavMoveFlags_Forwarded | ImGuiNavMoveFlags_AllowCurrentNavId,
+                                                 ImGuiScrollFlags_KeepVisibleEdgeY);
+                }
+            } else if (content_window_focused &&
+                       !content_focus_req && !capturing && !typing &&
+                       !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+                       !ImGui::IsAnyItemActive() &&
+                       g.NavWindow &&
+                       (g.NavMoveFlags & ImGuiNavMoveFlags_Forwarded) == 0 &&
+                       ImGui::NavMoveRequestButNoResultYet() &&
+                       (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down)) {
+                const ImGuiDir wdir = g.NavMoveDir;
+                const bool wrap_to_bottom = (wdir == ImGuiDir_Up);
+                const float target_scroll = wrap_to_bottom ? content_win->ScrollMax.y : 0.0f;
+                if (std::fabs(content_win->Scroll.y - target_scroll) <= 1.0f) {
+                    const float target_abs_y = wrap_to_bottom
+                        ? (content_win->Pos.y - content_win->Scroll.y + content_win->ContentSize.y + content_win->WindowPadding.y + 8.0f)
+                        : (content_win->Pos.y - content_win->Scroll.y - content_win->WindowPadding.y - 8.0f);
+                    const float nav_local_y = target_abs_y - (g.NavWindow->Pos.y - g.NavWindow->Scroll.y);
+                    ImRect bb_rel = g.NavWindow->NavRectRel[g.NavLayer];
+                    bb_rel.Min.y = bb_rel.Max.y = nav_local_y;
+                    g.NavWindow->NavRectRel[g.NavLayer] = bb_rel;
+                    ImGui::NavClearPreferredPosForAxis(ImGuiAxis_X);
+                    ImGui::NavClearPreferredPosForAxis(ImGuiAxis_Y);
+                    ImGui::NavMoveRequestForward(wdir, wdir,
+                                                 g.NavMoveFlags | ImGuiNavMoveFlags_LoopY | ImGuiNavMoveFlags_Forwarded,
+                                                 g.NavMoveScrollFlags);
+                } else {
+                    ImGui::SetScrollY(target_scroll);
+                    s_pending_wrap_dir = wdir;
+                    s_pending_wrap_wait = 1;
+                }
+            }
+        }
+#endif
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();
@@ -1162,6 +1310,7 @@ unsigned GolemOverlay_RenderBugReportModal(GolemOverlayState& st, bool docked_fi
 }
 
 void GolemOverlay_RenderHudOverlays(const GolemOverlayState& st, uint32_t now_ms, bool overlay_open) {
+    apply_exe_icon_to_process_windows(false);
     const GolemPalette pal = GolemOverlay_GetPalette(st.theme);
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();

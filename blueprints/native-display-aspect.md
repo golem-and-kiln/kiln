@@ -23,6 +23,7 @@ tags: display, resolution, aspect-ratio, 16:10, widescreen, ultrawide, hor-plus,
 - **Zero-Stretch Hor+ 3D Projection:** Compute live aspect `A = clamp(out_w / out_h, 4/3, 3.6)` (or `4/3` when widescreen is disabled) and scale horizontal projection by `S = (4/3) / A` so `16:10` (`S = 5/6 = 0.8333`) expands FOV cleanly without vertical cropping or horizontal squish.
 - **Unstretched 2D UI & HUD Anchoring:** Keep full-screen 2D menus centered inside an unstretched `4:3` virtual box (`box_w = out_h * 4/3`) while anchoring edge HUD elements cleanly to the true left/right screen edges using live `port_widescreen_aspect()` / `port_widescreen_x_scale()`.
 - **Unified Render Target Scaling (RT64 / PCR):** Configure N64 RT64 with `AspectRatio::Expand` on both `aspectRatio` and `extAspectRatio` (never hardcode `extAspectTarget = 16.0 / 9.0`), and scale PS2 `port_gs_native_scale_x()` / `port_video_fit()` against live aspect.
+- **User-Adjustable Field of View (FOV) Slider:** Every 3D port must enable the `Display -> Screen & View` **Field of View** slider (`d.has_fov = true`), persist `display.fov` in `settings.json`, and scale 3D projection live without affecting 2D HUD or ortho menus.
 
 ---
 
@@ -65,7 +66,17 @@ float port_widescreen_x_scale(void); /* 1.0 when off; else (4.0f / 3.0f) / port_
 
 ---
 
-## 3. Verification Matrix
+## 3. FOV Scaling Reference (N64 & PS2)
+
+- **N64 (`45..90°` vertical FOV, default `60°`, `show_hfov_calc = true`):**
+  - **Primary (`guPerspectiveF` hook):** Ratio-scale `fovy` (`$a2` / `ctx->r6`) by `user_fov / 60.0f` clamped to `[15°, 115°]` when `orig_fovy` is in `[15°, 110°]`. Used by `007 TWINE`, `Castlevania: Legacy of Darkness`, and `Jet Force Gemini`.
+  - **Fallback (`G_MTX_PROJECTION` GBI wrapper):** When a game inlines perspective math (e.g., `Armorines`, `Body Harvest`), wrap `hleGBI->map[G_MTX]` (`0xDA` F3DEX2, `0x01` F3DEX1), verify a 3D perspective matrix (`|m33| < 0.05 && m23 < -0.25 && m00 > 0.05 && m11 > 0.05`), temporarily scale `m00` & `m11` by `tan(30°) / tan(user_fov * 0.5°)` in `s15.16` `FixedMatrix` (`integer[i][j ^ 1]`, `frac[i][j ^ 1]`), call the original handler, and immediately restore the original 64 bytes.
+  - **Frustum Culling Expansion:** Where custom horizontal cull bounds exist (e.g., `cvl_widescreen_cull_bound_hi`), multiply by `max(tan(user_fov * 0.5°) / tan(30°), 1.0)` so wide FOV never pops geometry at the screen edges.
+- **PS2 (`70..120°` horizontal FOV, default `80°`):** Scale guest projection focal length in `ViewScreenTracker` via `port_fov_scrz()`.
+
+---
+
+## 4. Verification Matrix
 
 - **`1280×800` (`16:10`, Steam Deck):** Full borderless fill, zero black top/bottom bars, round spheres/HUD icons stay circular.
 - **`1920×1200` (`16:10`, Legion Go S):** Native sharp UI and 3D fill with zero `16:9` vertical squish or letterboxing.

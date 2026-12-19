@@ -1,6 +1,7 @@
 #include "golem_overlay/golem_overlay.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
 
@@ -855,6 +856,172 @@ void run_screenshot_suite(PreviewApp& app, const std::filesystem::path& out_dir)
     snap("07_gameplay_hud.png");
 }
 
+bool run_wrap_test(PreviewApp& app) {
+    app.show_harness_bar = false;
+    app.st.host.presentation_mode = GolemPresentationMode::InGameOverlay;
+    app.pop_visible = false;
+    app.menu_open = true;
+    app.bug_modal_open = false;
+    app.st.theme_inspector_open = false;
+
+    uint32_t fake_ms = 1000u;
+    auto pump_key = [&](ImGuiKey key, int settle_frames = 4) {
+        for (int f = 0; f < settle_frames; f++) {
+            ImGui::GetIO().AddKeyEvent(key, f == 0);
+            fake_ms += 16u;
+            render_one_frame(app, 1.0f + fake_ms * 0.001f, fake_ms);
+        }
+    };
+    auto settle = [&](int frames = 4) {
+        for (int f = 0; f < frames; f++) {
+            fake_ms += 16u;
+            render_one_frame(app, 1.0f + fake_ms * 0.001f, fake_ms);
+        }
+    };
+
+    /* 1. Quick Menu content pane: Up from top item (Continue) should wrap to bottom (Quit) */
+    app.st.active_tab = GolemOverlayTab::QuickMenu;
+    settle(6);
+    std::printf("[WRAP] QM init: win=%s nav_id=0x%08X focus_id=0x%08X scroll=%.1f/%.1f\n",
+                GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)",
+                (unsigned)GImGui->NavId, (unsigned)(GImGui->NavWindow ? GImGui->NavWindow->ID : 0),
+                GImGui->NavWindow ? GImGui->NavWindow->Scroll.y : -1.0f,
+                GImGui->NavWindow ? GImGui->NavWindow->ScrollMax.y : -1.0f);
+    ImGuiID qm_top_id = GImGui->NavId;
+    pump_key(ImGuiKey_UpArrow, 5);
+    ImGuiID qm_after_up = GImGui->NavId;
+    std::printf("[WRAP] QM after Up: win=%s nav_id=0x%08X scroll=%.1f\n",
+                GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)",
+                (unsigned)qm_after_up,
+                GImGui->NavWindow ? GImGui->NavWindow->Scroll.y : -1.0f);
+    pump_key(ImGuiKey_DownArrow, 5);
+    ImGuiID qm_after_down = GImGui->NavId;
+    std::printf("[WRAP] QM after Down: win=%s nav_id=0x%08X scroll=%.1f\n",
+                GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)",
+                (unsigned)qm_after_down,
+                GImGui->NavWindow ? GImGui->NavWindow->Scroll.y : -1.0f);
+    bool qm_ok = (qm_top_id != 0) && (qm_after_up != qm_top_id) && (qm_after_down == qm_top_id);
+
+    /* 2. Sidebar: Left from Quick Menu -> Sidebar, Up from Quick Menu -> Debug, Down -> Quick Menu */
+    pump_key(ImGuiKey_LeftArrow, 4);
+    GolemOverlayTab sb_start = app.st.active_tab;
+    pump_key(ImGuiKey_UpArrow, 5);
+    GolemOverlayTab sb_after_up = app.st.active_tab;
+    pump_key(ImGuiKey_DownArrow, 5);
+    GolemOverlayTab sb_after_down = app.st.active_tab;
+    std::printf("[WRAP] Sidebar: start=%d  after_up=%d (expect %d)  after_down=%d (expect %d)\n",
+                (int)sb_start, (int)sb_after_up, (int)GolemOverlayTab::Debug,
+                (int)sb_after_down, (int)GolemOverlayTab::QuickMenu);
+    bool sb_ok = (sb_start == GolemOverlayTab::QuickMenu) &&
+                 (sb_after_up == GolemOverlayTab::Debug) &&
+                 (sb_after_down == GolemOverlayTab::QuickMenu);
+
+    /* 3. Scrollable Display page: move down 1 tab in Sidebar to Display, enter content pane, wrap Up & Down */
+    pump_key(ImGuiKey_DownArrow, 4); /* Sidebar: QuickMenu -> Display */
+    settle(4);
+    pump_key(ImGuiKey_RightArrow, 5); /* Enter Display content pane */
+    settle(4);
+    ImGuiID disp_top_id = GImGui->NavId;
+    float disp_scroll_top = GImGui->NavWindow ? GImGui->NavWindow->Scroll.y : -1.0f;
+    float disp_scroll_max = GImGui->NavWindow ? GImGui->NavWindow->ScrollMax.y : -1.0f;
+    std::string disp_win = GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)";
+    pump_key(ImGuiKey_UpArrow, 8);
+    ImGuiID disp_after_up = GImGui->NavId;
+    float disp_scroll_after_up = GImGui->NavWindow ? GImGui->NavWindow->Scroll.y : -1.0f;
+    std::string disp_win_up = GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)";
+    pump_key(ImGuiKey_DownArrow, 8);
+    ImGuiID disp_after_down = GImGui->NavId;
+    float disp_scroll_after_down = GImGui->NavWindow ? GImGui->NavWindow->Scroll.y : -1.0f;
+    std::printf("[WRAP] Display(tab=%d %s): top=0x%08X(y=%.1f/max=%.1f)  after_up=0x%08X(%s,y=%.1f)  after_down=0x%08X(y=%.1f)\n",
+                (int)app.st.active_tab, disp_win.c_str(),
+                (unsigned)disp_top_id, disp_scroll_top, disp_scroll_max,
+                (unsigned)disp_after_up, disp_win_up.c_str(), disp_scroll_after_up,
+                (unsigned)disp_after_down, disp_scroll_after_down);
+    bool disp_ok = (app.st.active_tab == GolemOverlayTab::Display) &&
+                   (disp_top_id != 0) && (disp_after_up != disp_top_id) &&
+                   (disp_after_down == disp_top_id);
+
+    /* 4. Tall scrollable Controls page (ScrollMax.y > 0) wrap Up -> bottom card & Down -> top card */
+    SDL_SetWindowSize(app.main_win, 1280, 720);
+    settle(4);
+    pump_key(ImGuiKey_LeftArrow, 4);   /* Display -> Sidebar */
+    pump_key(ImGuiKey_DownArrow, 4);   /* Sidebar: Display -> Audio */
+    pump_key(ImGuiKey_DownArrow, 4);   /* Sidebar: Audio -> Controls */
+    pump_key(ImGuiKey_RightArrow, 5);  /* Enter Controls content pane */
+    settle(5);
+    auto get_content_win = []() -> ImGuiWindow* {
+        ImGuiWindow* w = GImGui->NavWindow;
+        while (w && w->ParentWindow && std::strstr(w->Name, "##GolemContent") != nullptr &&
+               std::strstr(w->ParentWindow->Name, "##GolemContent") != nullptr) {
+            w = w->ParentWindow;
+        }
+        return w;
+    };
+    ImGuiID ctrl_top_id = GImGui->NavId;
+    ImGuiWindow* cw0 = get_content_win();
+    float ctrl_y0 = cw0 ? cw0->Scroll.y : -1.0f;
+    float ctrl_max = cw0 ? cw0->ScrollMax.y : -1.0f;
+    pump_key(ImGuiKey_UpArrow, 10);
+    ImGuiID ctrl_up_id = GImGui->NavId;
+    ImGuiWindow* cw1 = get_content_win();
+    float ctrl_y_up = cw1 ? cw1->Scroll.y : -1.0f;
+    pump_key(ImGuiKey_DownArrow, 10);
+    ImGuiID ctrl_down_id = GImGui->NavId;
+    ImGuiWindow* cw2 = get_content_win();
+    float ctrl_y_down = cw2 ? cw2->Scroll.y : -1.0f;
+    std::printf("[WRAP] Controls(tab=%d, max=%.1f): top=0x%08X(y=%.1f,%s)  after_up=0x%08X(y=%.1f,%s)  after_down=0x%08X(y=%.1f,%s)\n",
+                (int)app.st.active_tab, ctrl_max,
+                (unsigned)ctrl_top_id, ctrl_y0, GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)",
+                (unsigned)ctrl_up_id, ctrl_y_up, cw1 && GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)",
+                (unsigned)ctrl_down_id, ctrl_y_down, cw2 && GImGui->NavWindow ? GImGui->NavWindow->Name : "(null)");
+    /* Note: Down from bottom item wraps back to top scroll edge (y=0) and top card */
+    bool ctrl_ok = (app.st.active_tab == GolemOverlayTab::Controls) &&
+                   (ctrl_top_id != 0) && (ctrl_up_id != ctrl_top_id) &&
+                   (ctrl_y_up > 0.0f || ctrl_max == 0.0f) &&
+                   (ctrl_y_down <= 1.0f);
+
+    /* 5. Gamepad D-Pad Up on Quick Menu (use B / GamepadFaceRight to return cleanly to QuickMenu) */
+    bool gp_ok = false;
+    {
+        pump_key(ImGuiKey_Escape, 4); /* Controls content -> Sidebar */
+        pump_key(ImGuiKey_Escape, 4); /* Sidebar -> QuickMenu content */
+        settle(4);
+        ImGuiID gp_top_id = GImGui->NavId;
+        for (int f = 0; f < 5; f++) {
+            fake_ms += 16u;
+            int w = 0, h = 0;
+            SDL_GetWindowSize(app.main_win, &w, &h);
+            ImGui::SetCurrentContext(app.main_ctx);
+            GolemOverlay_SyncScaleForSize(app.st.theme, (float)w, (float)h, false);
+            ImGui_ImplSDLRenderer2_NewFrame();
+            ImGui_ImplSDL2_NewFrame();
+            ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_GamepadDpadUp, f == 0);
+            ImGui::NewFrame();
+            GolemOverlay_RenderMain(app.st, false, fake_ms);
+            ImGui::Render();
+        }
+        ImGuiID gp_after_up = GImGui->NavId;
+        std::printf("[WRAP] QuickMenu DPadUp(tab=%d): top=0x%08X  after_up=0x%08X (expect 0x%08X)\n",
+                    (int)app.st.active_tab, (unsigned)gp_top_id, (unsigned)gp_after_up, (unsigned)qm_after_up);
+        gp_ok = (app.st.active_tab == GolemOverlayTab::QuickMenu) &&
+                (gp_after_up == qm_after_up) && (gp_after_up != gp_top_id);
+    }
+
+    /* 6. Verify Win32 icon stamped on main window */
+    bool icon_ok = true;
+#ifdef _WIN32
+    HINSTANCE hinst = GetModuleHandleW(nullptr);
+    HICON test_ico = static_cast<HICON>(LoadImageW(hinst, MAKEINTRESOURCEW(101), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
+    icon_ok = (test_ico != nullptr);
+    std::printf("[ICON] PE Resource 101 loaded: %s\n", icon_ok ? "OK" : "MISSING");
+#endif
+
+    std::printf("[WRAP] RESULT: qm=%d sb=%d disp=%d ctrl=%d gp=%d icon=%d\n",
+                qm_ok ? 1 : 0, sb_ok ? 1 : 0, disp_ok ? 1 : 0, ctrl_ok ? 1 : 0, gp_ok ? 1 : 0, icon_ok ? 1 : 0);
+    return qm_ok && sb_ok && disp_ok && ctrl_ok && gp_ok && icon_ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -869,11 +1036,14 @@ int main(int argc, char** argv) {
 #endif
 
     std::string screenshot_dir;
+    bool test_wrap = false;
     int init_w = 1920;
     int init_h = 1080;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--screenshot-dir") == 0 && i + 1 < argc) {
             screenshot_dir = argv[++i];
+        } else if (std::strcmp(argv[i], "--test-wrap") == 0) {
+            test_wrap = true;
         } else if (std::strcmp(argv[i], "--width") == 0 && i + 1 < argc) {
             init_w = std::max(640, std::atoi(argv[++i]));
         } else if (std::strcmp(argv[i], "--height") == 0 && i + 1 < argc) {
@@ -945,7 +1115,10 @@ int main(int argc, char** argv) {
         app.st.hud.frame_times[i] = app.st.debug.frame_times[i];
     }
 
-    if (!screenshot_dir.empty()) {
+    int exit_code = 0;
+    if (test_wrap) {
+        exit_code = run_wrap_test(app) ? 0 : 1;
+    } else if (!screenshot_dir.empty()) {
         run_screenshot_suite(app, screenshot_dir);
     } else {
         uint64_t freq = SDL_GetPerformanceFrequency();
@@ -1094,5 +1267,5 @@ int main(int argc, char** argv) {
     if (app.main_ren) SDL_DestroyRenderer(app.main_ren);
     if (app.main_win) SDL_DestroyWindow(app.main_win);
     SDL_Quit();
-    return 0;
+    return exit_code;
 }

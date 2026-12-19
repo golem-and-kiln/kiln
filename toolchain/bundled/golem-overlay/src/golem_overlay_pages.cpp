@@ -191,10 +191,18 @@ unsigned GolemOverlay_DrawDisplayPage(GolemOverlayState& st, const GolemPalette&
         }
 
         if (d.has_fov) {
-            if (GolemUI::SliderFloat("fov", "Field of View", &d.fov, d.fov_min, d.fov_max, 2.0f, "%.0f deg",
+            char fov_fmt[64];
+            if (d.show_hfov_calc) {
+                const float aspect = d.widescreen ? (16.0f / 9.0f) : (4.0f / 3.0f);
+                const float hfov = 2.0f * std::atan(std::tan(d.fov * 0.5f * (3.14159265f / 180.0f)) * aspect) * (180.0f / 3.14159265f);
+                std::snprintf(fov_fmt, sizeof(fov_fmt), "%%.0f deg (%.0f H)", hfov);
+            } else {
+                std::snprintf(fov_fmt, sizeof(fov_fmt), "%%.0f deg");
+            }
+            if (GolemUI::SliderFloat("fov", "Field of View", &d.fov, d.fov_min, d.fov_max, 2.0f, fov_fmt,
                                      std::fabs(d.fov - d.fov_default) > 0.5f,
                                      "Adjusts the 3D camera field of view live. Use Left/Right to step.")) {
-                flags |= GOLEM_ACT_SETTINGS_CHANGED;
+                flags |= GOLEM_ACT_SETTINGS_CHANGED | GOLEM_ACT_VIDEO_CHANGED;
             }
         }
     }
@@ -909,8 +917,11 @@ unsigned GolemOverlay_DrawModsPage(GolemOverlayState& st, const GolemPalette& pa
     if (m.pending_reload) {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.27f, 0.16f, 0.05f, 0.96f));
         ImGui::PushStyleColor(ImGuiCol_Border, pal.warning);
-        ImGui::BeginChild("ReloadBanner", ImVec2(-1.0f, 0.0f),
-                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGuiChildFlags rcflags = ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding;
+#if IMGUI_VERSION_NUM >= 19090
+        rcflags |= ImGuiChildFlags_NavFlattened;
+#endif
+        ImGui::BeginChild("ReloadBanner", ImVec2(-1.0f, 0.0f), rcflags);
         ImGui::PopStyleColor(2);
 
         ImVec2 ic = ImGui::GetCursorScreenPos();
