@@ -340,6 +340,12 @@ print(f"UPLOADED {asset_name} ({size} bytes) -> {tag} (prerelease={is_pre})")
         }
     }
 
+    # 6b. Update Golem-and-Kiln org profile README showcase when marking a game Finished
+    $ShowcaseScript = Join-Path $KilnRoot "tools\update_org_finished_showcase.ps1"
+    if ($MarkFinished -and -not $SkipCodePush -and (Test-Path -LiteralPath $ShowcaseScript)) {
+        & $ShowcaseScript -RepoName $t.RepoName -Title $t.DisplayTitle
+    }
+
     $results += [pscustomobject]@{
         Repo    = $t.RepoName
         Status  = $statusLabel

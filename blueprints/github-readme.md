@@ -174,3 +174,12 @@ The script automatically flood-fill keys out the `#FFFFFF` background with edge 
    & "R:\Golem and Kiln\Kiln\tools\publish_game_release.ps1" -Game "<RepoName>" -MarkFinished -Notes "<summary>"
    ```
    (Use `-MarkPlayable` for Beta pre-releases.)
+
+### 7. Add to the `Golem-and-Kiln` Org README Showcase (Finished Games Only)
+Once a game is marked **Finished**, add its custom `.github/cover.jpg` to the centered **Finished PC Ports** grid on `Golem-and-Kiln/.github/profile/README.md`:
+- **Rows of 4:** Centered `<div align="center">` grid using one `<p>` row per 4 covers (`width="180"`, separated by `&nbsp;&nbsp;`). Once 4 covers are filled, start a new `<p>` row.
+- **Newest first:** New **Finished** games are always prepended to the **front** of the list (slot 1, row 1), shifting older games right and down.
+- **Automatic sync:** `publish_game_release.ps1 -MarkFinished` runs `tools/update_org_finished_showcase.ps1` automatically, or invoke it directly:
+  ```powershell
+  & "R:\Golem and Kiln\Kiln\tools\update_org_finished_showcase.ps1" -RepoName "<RepoName>" -Title "<Display Title>"
+  ```
