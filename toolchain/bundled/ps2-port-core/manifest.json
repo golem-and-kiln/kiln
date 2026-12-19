@@ -263,7 +263,7 @@
     "include/port/savestate.h": "f39dc4d739635a3d465df5f71d9551c46e29699f4eba4625def41e481073ab30",
     "include/port/settings.h": "7cccdd3775d0e309122c64ff0a0251664ede71f3c9362990b88cf184b2f9dacc",
     "overlay/live_settings.c": "2bbc2c799e429745a2adac1528f1177648191c3a7034295370b185078826dfb7",
-    "overlay/overlay.cpp": "11bd6286028f3656d68217f04bf21fa322c889db77d3d87bf406bfeb2a333b99",
+    "overlay/overlay.cpp": "6c984df0bc0b251481081d3d1c3630fc0a86e15bf0594d5bf462913f165066b6",
     "overlay/settings.c": "adeceafc8960cb1d1fb69c0f4605c300f24a0b4cac0f51869e79bdb5ed657464",
     "platform/disc.c": "860993b3d00dad3b81c0c14014d94403733ee2f52d949cbaa6def1bbdcc5f1c2",
     "platform/gs.c": "23096a8e3b1a036c58581f7067a8ed174ace2f76154f71777d4cec0a09198bb6",

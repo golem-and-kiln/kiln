@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Golem.Sync;
@@ -51,7 +53,7 @@ public static class ReleaseBundlePacker
 
     private static readonly HashSet<string> SkippedNativePcFiles = new(StringComparer.OrdinalIgnoreCase)
     {
-        "editor.exe", "farcry_winsv.exe", "editor.lua", "farcry_d3d9.log", "error.log", "log.txt", "editor.log", "collectibles.cfg",
+        "editor.exe", "editor.lua", "error.log", "log.txt", "editor.log", "collectibles.cfg",
         ".gitignore", ".gitattributes"
     };
 
@@ -263,9 +265,18 @@ public static class ReleaseBundlePacker
             File.Delete(destZipPath);
         }
 
-        List<(string SourcePath, string EntryPath, long SizeBytes)> allEntries;
+        List<PackEntry> allEntries;
         long allBytes;
-        (allEntries, allBytes) = CollectPackEntries(targets, portDir, effectiveWinRoot, includeMods, coverImagePath, heroImagePath);
+        (allEntries, allBytes) = CollectPackEntries(
+            targets,
+            portDir,
+            effectiveWinRoot,
+            includeMods,
+            coverImagePath,
+            heroImagePath,
+            isNativePc,
+            gameTitle,
+            platLower);
 
         if (!string.IsNullOrWhiteSpace(targets.LinuxExePath) && !string.IsNullOrWhiteSpace(targets.LinuxBinDir))
         {
@@ -293,12 +304,12 @@ public static class ReleaseBundlePacker
 
         manifest.TotalFileCount = allEntries.Count;
 
-        List<(string SourcePath, string EntryPath, long SizeBytes)> entriesToPack = allEntries;
+        List<PackEntry> entriesToPack = allEntries;
         long totalPackBytes = allBytes;
 
         if (baseFileIndex is { Files.Count: > 0 } && !string.IsNullOrWhiteSpace(baseFileIndex.Version))
         {
-            (List<(string SourcePath, string EntryPath, long SizeBytes)> changedEntries, long changedBytes, List<string> deletedFiles) =
+            (List<PackEntry> changedEntries, long changedBytes, List<string> deletedFiles) =
                 ComputeDeltaEntries(allEntries, targetIndex, baseFileIndex);
             entriesToPack = changedEntries;
             totalPackBytes = changedBytes;
@@ -329,10 +340,10 @@ public static class ReleaseBundlePacker
         });
 
         byte[] copyBuf = new byte[256 * 1024];
-        foreach ((string sourcePath, string entryPath, long _) in entriesToPack)
+        foreach (PackEntry packEntry in entriesToPack)
         {
             ct.ThrowIfCancellationRequested();
-            await WriteEntryFromFileAsync(zip, sourcePath, entryPath, copyBuf, deltaBytes =>
+            await WriteEntryAsync(zip, packEntry, copyBuf, deltaBytes =>
             {
                 packedBytes += deltaBytes;
                 if (packProgress is null) return;
@@ -345,7 +356,7 @@ public static class ReleaseBundlePacker
                     packProgress.Report(new TransferProgress
                     {
                         Operation = "Packing",
-                        FileName = entryPath,
+                        FileName = packEntry.EntryPath,
                         BytesTransferred = Math.Min(packedBytes, totalPackBytes),
                         TotalBytes = totalPackBytes
                     });
@@ -377,17 +388,59 @@ public static class ReleaseBundlePacker
         return (destZipPath, manifest);
     }
 
+    public static string BuildDropRomHereReadme(string gameTitle, string platform, string exeFileName)
+    {
+        string cleanTitle = string.IsNullOrWhiteSpace(gameTitle) ? "this game" : gameTitle.Trim();
+        string cleanExe = string.IsNullOrWhiteSpace(exeFileName) ? "the port executable" : exeFileName.Trim();
+        string platNorm = (platform ?? "").Trim().ToLowerInvariant();
+        (string platformDisplay, string exts) = platNorm switch
+        {
+            "n64" => ("Nintendo 64", ".z64, .v64, or .n64"),
+            "ps2" => ("PlayStation 2", ".chd or .iso, or extracted disc folder"),
+            "ps1" => ("PlayStation", ".bin/.cue or .chd"),
+            _ => (string.IsNullOrWhiteSpace(platform) ? "CONSOLE" : platform.Trim().ToUpperInvariant(), "retail ROM/ISO")
+        };
+
+        return $"""
+====================================================================
+  DROP ROM HERE (Standalone PC Port Users Only)
+====================================================================
+
+This folder is ONLY for users who are running this PC port standalone
+without Golem.
+
+If you are using Golem:
+  You do NOT need to put anything in this folder. Golem's global ROMs
+  folder (Settings -> General -> Open ROMs Folder) is just as good as
+  this folder and automatically handles ROM matching, updates, and saves.
+
+If you are NOT using Golem (Standalone Usage):
+  Drop your own lawfully dumped retail {cleanTitle} ({platformDisplay}) file
+  ({exts}) directly into this "drop rom here" folder, then launch
+  {cleanExe}.
+
+The port will automatically find your retail image inside this folder
+(regardless of filename) and read it strictly read-only without
+modifying your original file.
+====================================================================
+""".Replace("\r\n", "\n") + "\n";
+    }
+
     public static (long TotalBytes, int FileCount) EstimateBundleBytes(
         PortTargetDiscovery targets,
         string? portDir = null,
         bool includeMods = true,
         string? coverImagePath = null,
-        string? heroImagePath = null)
+        string? heroImagePath = null,
+        string? gameTitle = null,
+        string? platform = null)
     {
         if (targets is null || !targets.HasAnyBinary) return (0, 0);
         string? effectiveWinRoot = ResolveEffectiveWinRoot(targets);
-        (List<(string SourcePath, string EntryPath, long SizeBytes)> entries, long totalBytes) =
-            CollectPackEntries(targets, portDir, effectiveWinRoot, includeMods, coverImagePath, heroImagePath);
+        bool isNativePc = string.Equals(platform, "pc", StringComparison.OrdinalIgnoreCase)
+            || !string.IsNullOrWhiteSpace(effectiveWinRoot);
+        (List<PackEntry> entries, long totalBytes) =
+            CollectPackEntries(targets, portDir, effectiveWinRoot, includeMods, coverImagePath, heroImagePath, isNativePc, gameTitle, platform);
         return (totalBytes, entries.Count);
     }
 
@@ -398,12 +451,16 @@ public static class ReleaseBundlePacker
         string? coverImagePath = null,
         string? heroImagePath = null,
         ReleaseFileIndex? baseFileIndex = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? gameTitle = null,
+        string? platform = null)
     {
         if (targets is null || !targets.HasAnyBinary) return (0, 0, 0, 0, false);
         string? effectiveWinRoot = ResolveEffectiveWinRoot(targets);
-        (List<(string SourcePath, string EntryPath, long SizeBytes)> entries, long totalBytes) =
-            CollectPackEntries(targets, portDir, effectiveWinRoot, includeMods, coverImagePath, heroImagePath);
+        bool isNativePc = string.Equals(platform, "pc", StringComparison.OrdinalIgnoreCase)
+            || !string.IsNullOrWhiteSpace(effectiveWinRoot);
+        (List<PackEntry> entries, long totalBytes) =
+            CollectPackEntries(targets, portDir, effectiveWinRoot, includeMods, coverImagePath, heroImagePath, isNativePc, gameTitle, platform);
 
         if (baseFileIndex is null || baseFileIndex.Files.Count == 0 || string.IsNullOrWhiteSpace(baseFileIndex.Version))
         {
@@ -417,7 +474,7 @@ public static class ReleaseBundlePacker
             baseFileIndex.PortVersion,
             ct).ConfigureAwait(false);
 
-        (List<(string SourcePath, string EntryPath, long SizeBytes)> changedEntries, long changedBytes, List<string> deletedFiles) =
+        (List<PackEntry> changedEntries, long changedBytes, List<string> deletedFiles) =
             ComputeDeltaEntries(entries, targetIndex, baseFileIndex);
 
         return (changedBytes, changedEntries.Count, entries.Count, deletedFiles.Count, true);
@@ -494,8 +551,10 @@ public static class ReleaseBundlePacker
         }
     }
 
+    private readonly record struct PackEntry(string? SourcePath, string EntryPath, long SizeBytes, byte[]? SyntheticBytes = null);
+
     private static async Task<ReleaseFileIndex> BuildFileIndexAsync(
-        List<(string SourcePath, string EntryPath, long SizeBytes)> entries,
+        List<PackEntry> entries,
         string gameId,
         string version,
         string? portVersion,
@@ -507,11 +566,17 @@ public static class ReleaseBundlePacker
 
         for (int i = 0; i < entries.Count; i++)
         {
-            (string sourcePath, string _, long sizeBytes) = entries[i];
-            string fullPath = Path.GetFullPath(sourcePath);
+            PackEntry entry = entries[i];
+            if (entry.SyntheticBytes is { } syntheticBytes)
+            {
+                resolvedHashes[i] = Convert.ToHexString(SHA256.HashData(syntheticBytes)).ToLowerInvariant();
+                continue;
+            }
+
+            string fullPath = Path.GetFullPath(entry.SourcePath!);
             long writeTicks = File.GetLastWriteTimeUtc(fullPath).Ticks;
             if (cache.TryGetValue(fullPath, out CachedFileHash? cached)
-                && cached.SizeBytes == sizeBytes
+                && cached.SizeBytes == entry.SizeBytes
                 && cached.LastWriteTicks == writeTicks
                 && !string.IsNullOrWhiteSpace(cached.Sha256))
             {
@@ -519,7 +584,7 @@ public static class ReleaseBundlePacker
             }
             else
             {
-                toHash.Add((i, fullPath, sizeBytes, writeTicks));
+                toHash.Add((i, fullPath, entry.SizeBytes, writeTicks));
             }
         }
 
@@ -566,9 +631,9 @@ public static class ReleaseBundlePacker
         };
     }
 
-    private static (List<(string SourcePath, string EntryPath, long SizeBytes)> ChangedEntries, long ChangedBytes, List<string> DeletedFiles)
+    private static (List<PackEntry> ChangedEntries, long ChangedBytes, List<string> DeletedFiles)
         ComputeDeltaEntries(
-            List<(string SourcePath, string EntryPath, long SizeBytes)> allEntries,
+            List<PackEntry> allEntries,
             ReleaseFileIndex targetIndex,
             ReleaseFileIndex baseFileIndex)
     {
@@ -588,22 +653,22 @@ public static class ReleaseBundlePacker
             targetHashMap[entry.Path] = entry.Sha256;
         }
 
-        var changed = new List<(string SourcePath, string EntryPath, long SizeBytes)>();
+        var changed = new List<PackEntry>();
         long changedBytes = 0;
 
-        foreach ((string sourcePath, string entryPath, long sizeBytes) in allEntries)
+        foreach (PackEntry packEntry in allEntries)
         {
-            string norm = SyncPathHelper.NormalizeForwardSlashes(entryPath);
+            string norm = SyncPathHelper.NormalizeForwardSlashes(packEntry.EntryPath);
             if (baseMap.TryGetValue(norm, out ReleaseFileEntry? prev)
-                && prev.SizeBytes == sizeBytes
+                && prev.SizeBytes == packEntry.SizeBytes
                 && targetHashMap.TryGetValue(norm, out string? targetSha)
                 && string.Equals(prev.Sha256, targetSha, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            changed.Add((sourcePath, entryPath, sizeBytes));
-            changedBytes += sizeBytes;
+            changed.Add(packEntry);
+            changedBytes += packEntry.SizeBytes;
         }
 
         var deleted = new List<string>();
@@ -619,22 +684,31 @@ public static class ReleaseBundlePacker
         return (changed, changedBytes, deleted);
     }
 
-    private static (List<(string SourcePath, string EntryPath, long SizeBytes)> Entries, long TotalBytes) CollectPackEntries(
+    private static (List<PackEntry> Entries, long TotalBytes) CollectPackEntries(
         PortTargetDiscovery targets,
         string? portDir,
         string? effectiveWinRoot,
         bool includeMods,
         string? coverImagePath,
-        string? heroImagePath)
+        string? heroImagePath,
+        bool isNativePc = false,
+        string? gameTitle = null,
+        string? platform = null)
     {
-        var entries = new List<(string SourcePath, string EntryPath, long SizeBytes)>();
+        var entries = new List<PackEntry>();
         long totalBytes = 0;
 
         void AddEntry(string filePath, string entryPath)
         {
             var fi = new FileInfo(filePath);
-            entries.Add((filePath, entryPath, fi.Length));
+            entries.Add(new PackEntry(filePath, entryPath, fi.Length));
             totalBytes += fi.Length;
+        }
+
+        void AddSyntheticEntry(string entryPath, byte[] bytes)
+        {
+            entries.Add(new PackEntry(null, entryPath, bytes.Length, bytes));
+            totalBytes += bytes.Length;
         }
 
         if (!string.IsNullOrWhiteSpace(targets.LinuxExePath) && !string.IsNullOrWhiteSpace(targets.LinuxBinDir) && Directory.Exists(targets.LinuxBinDir))
@@ -663,6 +737,28 @@ public static class ReleaseBundlePacker
                     if (ShouldSkipRuntimeFile(rel, fileName, ext, isNativeRoot)) continue;
                     AddEntry(file, $"win-x64/{rel}");
                 }
+            }
+        }
+
+        if (!isNativePc)
+        {
+            string effectiveTitle = string.IsNullOrWhiteSpace(gameTitle)
+                ? (!string.IsNullOrWhiteSpace(portDir) ? Path.GetFileName(portDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : "this game")
+                : gameTitle;
+            string effectivePlatform = platform ?? "";
+
+            if (!string.IsNullOrWhiteSpace(targets.WindowsExePath)
+                && !entries.Any(e => string.Equals(e.EntryPath, "win-x64/drop rom here/README.txt", StringComparison.OrdinalIgnoreCase)))
+            {
+                string readme = BuildDropRomHereReadme(effectiveTitle, effectivePlatform, Path.GetFileName(targets.WindowsExePath));
+                AddSyntheticEntry("win-x64/drop rom here/README.txt", Encoding.UTF8.GetBytes(readme));
+            }
+
+            if (!string.IsNullOrWhiteSpace(targets.LinuxExePath)
+                && !entries.Any(e => string.Equals(e.EntryPath, "linux-x64/drop rom here/README.txt", StringComparison.OrdinalIgnoreCase)))
+            {
+                string readme = BuildDropRomHereReadme(effectiveTitle, effectivePlatform, Path.GetFileName(targets.LinuxExePath));
+                AddSyntheticEntry("linux-x64/drop rom here/README.txt", Encoding.UTF8.GetBytes(readme));
             }
         }
 
@@ -727,27 +823,37 @@ public static class ReleaseBundlePacker
         return false;
     }
 
-    private static async Task WriteEntryFromFileAsync(
+    private static async Task WriteEntryAsync(
         ZipArchive zip,
-        string filePath,
-        string entryPath,
+        PackEntry packEntry,
         byte[] buffer,
         Action<int>? onChunkWritten,
         CancellationToken ct)
     {
+        if (packEntry.SyntheticBytes is { } syntheticBytes)
+        {
+            ZipArchiveEntry syntheticEntry = zip.CreateEntry(packEntry.EntryPath, CompressionLevel.Fastest);
+            syntheticEntry.LastWriteTime = DateTimeOffset.UtcNow;
+            await using Stream es = syntheticEntry.Open();
+            await es.WriteAsync(syntheticBytes, ct).ConfigureAwait(false);
+            onChunkWritten?.Invoke(syntheticBytes.Length);
+            return;
+        }
+
+        string filePath = packEntry.SourcePath!;
         var fi = new FileInfo(filePath);
         string ext = Path.GetExtension(filePath);
         CompressionLevel level = AlreadyCompressedExts.Contains(ext)
             ? CompressionLevel.NoCompression
             : CompressionLevel.Fastest;
-        ZipArchiveEntry entry = zip.CreateEntry(entryPath, level);
+        ZipArchiveEntry entry = zip.CreateEntry(packEntry.EntryPath, level);
         entry.LastWriteTime = new DateTimeOffset(fi.LastWriteTimeUtc, TimeSpan.Zero);
-        await using Stream es = entry.Open();
+        await using Stream esFile = entry.Open();
         await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, buffer.Length, useAsync: true);
         int read;
         while ((read = await fs.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
         {
-            await es.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            await esFile.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             onChunkWritten?.Invoke(read);
         }
     }

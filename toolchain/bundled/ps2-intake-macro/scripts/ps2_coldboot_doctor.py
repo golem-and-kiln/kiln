@@ -262,7 +262,7 @@ def run_doctor(game_dir: Path, seconds: int, skip_build: bool, skip_sdk_hunt: bo
 
     env = os.environ.copy()
     winlibs_bin = Path(
-        r"R:\AI Coding\_Antigravity\Data\AppData\Local\Microsoft\WinGet\Packages"
+        r"R:\.application\Antigravity\Data\AppData\Local\Microsoft\WinGet\Packages"
         r"\BrechtSanders.WinLibs.POSIX.UCRT.LLVM_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin"
     )
     if winlibs_bin.is_dir() and str(winlibs_bin).lower() not in env.get("PATH", "").lower():

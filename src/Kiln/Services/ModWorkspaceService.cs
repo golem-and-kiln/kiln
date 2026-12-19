@@ -2094,8 +2094,243 @@ public static class ModWorkspaceService
         return (count, new FileInfo(fullOut).Length, fullOut);
     }
 
+    private const string AutoPatchStampFileName = ".golem_auto_patch.json";
+
+    private sealed class AutoPatchStamp
+    {
+        public string PatcherPath { get; set; } = "";
+        public string Fingerprint { get; set; } = "";
+        public string AppliedUtc { get; set; } = "";
+    }
+
+    private static string? FindWorkshopCliPatcherExe(string? workshopPath)
+    {
+        if (string.IsNullOrWhiteSpace(workshopPath) || !Directory.Exists(workshopPath))
+        {
+            return null;
+        }
+
+        string[] searchDirs =
+        [
+            Path.Combine(workshopPath, "Patcher", "dist"),
+            Path.Combine(workshopPath, "dist"),
+            workshopPath
+        ];
+
+        foreach (string dir in searchDirs)
+        {
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                string? hit = Directory.EnumerateFiles(dir, "*Patcher.exe", SearchOption.TopDirectoryOnly)
+                    .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(hit) && File.Exists(hit))
+                {
+                    return hit;
+                }
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    private static string? FindWorkshopSourceArg(ModProjectEntry project)
+    {
+        if (!string.IsNullOrWhiteSpace(project.WorkshopPath))
+        {
+            string sourcesDir = Path.Combine(project.WorkshopPath, "sources");
+            if (Directory.Exists(sourcesDir))
+            {
+                try
+                {
+                    string? iso = Directory.EnumerateFiles(sourcesDir, "*.iso", SearchOption.TopDirectoryOnly)
+                        .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+                        .FirstOrDefault();
+                    if (!string.IsNullOrWhiteSpace(iso)) return $"--iso \"{iso}\"";
+
+                    string? archive = Directory.EnumerateFiles(sourcesDir, "*.*", SearchOption.TopDirectoryOnly)
+                        .Where(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                                 || f.EndsWith(".7z", StringComparison.OrdinalIgnoreCase)
+                                 || f.EndsWith(".rar", StringComparison.OrdinalIgnoreCase))
+                        .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+                        .FirstOrDefault();
+                    if (!string.IsNullOrWhiteSpace(archive)) return $"--iso \"{archive}\"";
+                }
+                catch { }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(project.VanillaPath)
+            && Directory.Exists(project.VanillaPath)
+            && Directory.EnumerateFileSystemEntries(project.VanillaPath).Any())
+        {
+            return $"--existing \"{project.VanillaPath}\"";
+        }
+
+        return null;
+    }
+
+    private static string ComputePatcherFingerprint(string patcherExe)
+    {
+        var sb = new StringBuilder();
+        string baseDir = Path.GetDirectoryName(patcherExe) ?? "";
+        void AddFile(string path)
+        {
+            try
+            {
+                var fi = new FileInfo(path);
+                if (!fi.Exists) return;
+                string rel = !string.IsNullOrWhiteSpace(baseDir)
+                    ? Path.GetRelativePath(baseDir, path).Replace('\\', '/')
+                    : fi.Name;
+                sb.Append(rel).Append(':').Append(fi.Length).Append(':').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            catch { }
+        }
+
+        AddFile(patcherExe);
+        foreach (string subName in new[] { "payload", "dgvoodoo" })
+        {
+            string sub = Path.Combine(baseDir, subName);
+            if (!Directory.Exists(sub)) continue;
+            try
+            {
+                foreach (string f in Directory.EnumerateFiles(sub, "*", SearchOption.AllDirectories)
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    AddFile(f);
+                }
+            }
+            catch { }
+        }
+
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Automatically and silently runs a workshop CLI delta patcher (e.g. <c>Patcher\dist\*Patcher.exe --cli</c>)
+    /// into <paramref name="project"/>'s <c>ModdedPath</c> whenever the modded build is missing or older than the patcher payload.
+    /// </summary>
+    public static bool TryAutoApplyWorkshopPatcher(ModProjectEntry project, Action<string>? log = null)
+    {
+        if (project is null
+            || !string.Equals(project.Platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(project.ModdedPath))
+        {
+            return false;
+        }
+
+        string? patcherExe = FindWorkshopCliPatcherExe(project.WorkshopPath);
+        if (string.IsNullOrWhiteSpace(patcherExe))
+        {
+            return false;
+        }
+
+        string moddedDir = Path.GetFullPath(project.ModdedPath);
+        string stampPath = Path.Combine(moddedDir, AutoPatchStampFileName);
+        string fingerprint = ComputePatcherFingerprint(patcherExe);
+
+        bool targetExeExists = false;
+        if (!string.IsNullOrWhiteSpace(project.ExeRelativePath)
+            && !PcGameDeployService.IsUtilityExeName(Path.GetFileName(project.ExeRelativePath))
+            && Directory.Exists(moddedDir))
+        {
+            try
+            {
+                targetExeExists = File.Exists(ResolveSafeUnderRoot(moddedDir, project.ExeRelativePath));
+            }
+            catch { }
+        }
+
+        if (targetExeExists && File.Exists(stampPath))
+        {
+            try
+            {
+                AutoPatchStamp? existing = JsonSerializer.Deserialize<AutoPatchStamp>(File.ReadAllText(stampPath));
+                if (existing is not null && string.Equals(existing.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+            catch { }
+        }
+
+        string? sourceArg = FindWorkshopSourceArg(project);
+        if (string.IsNullOrWhiteSpace(sourceArg))
+        {
+            log?.Invoke($"[auto-patch] No source ISO/archive or Vanilla folder found for '{project.Title}'.");
+            return false;
+        }
+
+        Directory.CreateDirectory(moddedDir);
+        string args = $"--cli {sourceArg} --build \"{moddedDir}\"";
+        log?.Invoke($"[auto-patch] Applying {Path.GetFileName(patcherExe)} silently -> {moddedDir}");
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = patcherExe,
+            Arguments = args,
+            WorkingDirectory = Path.GetDirectoryName(patcherExe) ?? moddedDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        using Process? proc = Process.Start(psi);
+        if (proc is null)
+        {
+            log?.Invoke($"[auto-patch] Failed to start {patcherExe}.");
+            return false;
+        }
+
+        Task<string> outTask = proc.StandardOutput.ReadToEndAsync();
+        Task<string> errTask = proc.StandardError.ReadToEndAsync();
+        bool exited = proc.WaitForExit(180_000);
+        if (!exited)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            log?.Invoke($"[auto-patch] Timed out running {Path.GetFileName(patcherExe)}.");
+            return false;
+        }
+
+        string stderr = errTask.GetAwaiter().GetResult().Trim();
+        string stdout = outTask.GetAwaiter().GetResult().Trim();
+        if (proc.ExitCode != 0)
+        {
+            log?.Invoke($"[auto-patch] Patcher failed (exit {proc.ExitCode}): {(string.IsNullOrWhiteSpace(stderr) ? stdout : stderr)}");
+            return false;
+        }
+
+        var stamp = new AutoPatchStamp
+        {
+            PatcherPath = patcherExe,
+            Fingerprint = fingerprint,
+            AppliedUtc = DateTime.UtcNow.ToString("O")
+        };
+        try
+        {
+            File.WriteAllText(stampPath, JsonSerializer.Serialize(stamp, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+
+        log?.Invoke($"[auto-patch] Successfully updated '{project.Title}' in {moddedDir}.");
+        return true;
+    }
+
     public static Process? LaunchGame(ModProjectEntry project, bool modded)
     {
+        if (modded && string.Equals(project.Platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                TryAutoApplyWorkshopPatcher(project);
+            }
+            catch { }
+        }
+
         string baseDir = modded ? project.ModdedPath : project.VanillaPath;
         if (string.IsNullOrWhiteSpace(baseDir) || !Directory.Exists(baseDir))
         {
@@ -2103,9 +2338,16 @@ public static class ModWorkspaceService
         }
 
         string? exeRel = project.ExeRelativePath;
-        if (string.IsNullOrWhiteSpace(exeRel) || !File.Exists(ResolveSafeUnderRoot(baseDir, exeRel)))
+        bool needFallback = string.IsNullOrWhiteSpace(exeRel)
+            || !File.Exists(ResolveSafeUnderRoot(baseDir, exeRel))
+            || PcGameDeployService.IsUtilityExeName(Path.GetFileName(exeRel));
+        if (needFallback)
         {
-            exeRel = TryFindRecommendedExeRelative(baseDir, project.Title);
+            string? recommended = TryFindRecommendedExeRelative(baseDir, project.Title);
+            if (!string.IsNullOrWhiteSpace(recommended))
+            {
+                exeRel = recommended;
+            }
         }
         if (string.IsNullOrWhiteSpace(exeRel))
         {

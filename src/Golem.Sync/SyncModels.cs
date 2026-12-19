@@ -137,6 +137,8 @@ public sealed class CatalogMetadataManifest
     public string? WikipediaSlug { get; set; }
     public int? SteamGridDbGameId { get; set; }
     public string? CoverUrl { get; set; }
+    public bool? IsFinished { get; set; }
+    public bool? IsPlayable { get; set; }
 }
 
 public sealed class CatalogGameItem
@@ -171,6 +173,8 @@ public sealed class CatalogGameItem
     public string? ReleaseAssetName { get; set; }
     public long ReleaseAssetSizeBytes { get; set; }
     public string? ReleaseTag { get; set; }
+    public bool IsFinished { get; set; }
+    public bool IsPlayable { get; set; }
 }
 
 public sealed class ControlBindingEntry
@@ -249,6 +253,25 @@ public sealed class InstalledGameState
     public GameMetadataPayload? Metadata { get; set; }
     public string? CoverImagePath { get; set; }
     public string? HeroImagePath { get; set; }
+}
+
+public sealed class InstalledVersionRecord
+{
+    public string Version { get; set; } = "";
+    public string PortVersion { get; set; } = "";
+    public string? VersionNotes { get; set; }
+    public string CreatedAtUtc { get; set; } = "";
+    public string SourceDevice { get; set; } = "";
+    public bool IsActive { get; set; }
+    public bool IsDelta { get; set; }
+    public string? BaseVersion { get; set; }
+}
+
+public sealed class DeleteGameResult
+{
+    public bool Success { get; set; }
+    public bool SavesKept { get; set; }
+    public string? Error { get; set; }
 }
 
 public sealed class RomCheckRequest

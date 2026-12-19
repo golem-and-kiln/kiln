@@ -1,6 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DecompObserver.Views.LibraryHomeWorkspaceView">
+  <UserControl.Styles>
+    <Style Selector="ComboBoxItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="8,5" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*">
 
     <!-- Row 0: Missing Dependencies Warning Banner -->
@@ -58,31 +64,30 @@
       </Border>
     </Button>
 
-    <!-- Row 1: Compact Search & Sort Toggle Toolbar -->
-    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,12">
-      <TextBox x:Name="SearchBox"
-               Grid.Column="0"
-               HorizontalAlignment="Stretch"
-               MinWidth="160"
-               MinHeight="30"
-               Height="30"
-               FontSize="12"
-               Padding="10,4"
-               Margin="0,0,12,0"
-               VerticalAlignment="Center"
-               VerticalContentAlignment="Center"
-               Watermark="Search games…"
-               Background="#13151D"
-               Foreground="#F8FAFC"
-               BorderBrush="#252834"
-               CornerRadius="7"
-               TextChanged="OnSearchTextChanged" />
-
-      <StackPanel Grid.Column="1"
+    <!-- Row 1: Centered Search, Sort & Filter Toolbar (detached into MainWindow topbar on mount) -->
+    <Panel x:Name="HomeToolbarPlaceholder" Grid.Row="1">
+      <StackPanel x:Name="HomeToolbarPanel"
                   Orientation="Horizontal"
                   Spacing="6"
-                  HorizontalAlignment="Right"
-                  VerticalAlignment="Center">
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Margin="0">
+        <TextBox x:Name="SearchBox"
+                 Width="240"
+                 MinWidth="160"
+                 MinHeight="30"
+                 Height="30"
+                 FontSize="12"
+                 Padding="10,4"
+                 VerticalAlignment="Center"
+                 VerticalContentAlignment="Center"
+                 Watermark="Search games…"
+                 Background="#13151D"
+                 Foreground="#F8FAFC"
+                 BorderBrush="#252834"
+                 CornerRadius="7"
+                 TextChanged="OnSearchTextChanged" />
+
         <Button x:Name="SortTitleBtn"
                 Classes="filterBtn"
                 Tag="title"
@@ -105,105 +110,58 @@
           </StackPanel>
         </Button>
 
-        <Button x:Name="SortConsoleBtn"
+        <Button x:Name="SortProgressBtn"
                 Classes="filterBtn"
-                Tag="console"
+                Tag="progress"
                 MinHeight="30"
                 Height="30"
                 Padding="10,4"
-                ToolTip.Tip="Sort by Console"
+                ToolTip.Tip="Sort by Progress (most progressed first / least progressed first)"
                 Click="OnSortButtonClicked">
           <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-            <TextBlock x:Name="SortConsoleText"
-                       Text="Console"
+            <TextBlock x:Name="SortProgressText"
+                       Text="Progress"
                        FontSize="11.5"
                        FontWeight="SemiBold"
                        VerticalAlignment="Center" />
-            <TextBlock x:Name="SortConsoleArrow"
-                       Text="↕"
-                       FontSize="11"
-                       FontWeight="SemiBold"
-                       VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
-
-        <Button x:Name="SortDecompBtn"
-                Classes="filterBtn"
-                Tag="decomp"
-                MinHeight="30"
-                Height="30"
-                Padding="10,4"
-                ToolTip.Tip="Sort by Decomp Progress"
-                Click="OnSortButtonClicked">
-          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-            <TextBlock x:Name="SortDecompText"
-                       Text="Decomp"
-                       FontSize="11.5"
-                       FontWeight="SemiBold"
-                       VerticalAlignment="Center" />
-            <TextBlock x:Name="SortDecompArrow"
-                       Text="↕"
-                       FontSize="11"
-                       FontWeight="SemiBold"
-                       VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
-
-        <Button x:Name="SortPortBtn"
-                Classes="filterBtn"
-                Tag="port"
-                MinHeight="30"
-                Height="30"
-                Padding="10,4"
-                ToolTip.Tip="Sort by PC Port Progress"
-                Click="OnSortButtonClicked">
-          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-            <TextBlock x:Name="SortPortText"
-                       Text="PC Port"
-                       FontSize="11.5"
-                       FontWeight="SemiBold"
-                       VerticalAlignment="Center" />
-            <TextBlock x:Name="SortPortArrow"
-                       Text="↕"
-                       FontSize="11"
-                       FontWeight="SemiBold"
-                       VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
-
-        <Button x:Name="SortStatusBtn"
-                Classes="filterBtn"
-                Tag="status"
-                MinHeight="30"
-                Height="30"
-                Padding="10,4"
-                ToolTip.Tip="Sort by Working (☆) or Finished (★) — unstarred games stay at bottom"
-                Click="OnSortButtonClicked">
-          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-            <TextBlock x:Name="SortStatusText"
-                       Text="Working"
-                       FontSize="11.5"
-                       FontWeight="SemiBold"
-                       VerticalAlignment="Center" />
-            <TextBlock x:Name="SortStatusArrow"
+            <TextBlock x:Name="SortProgressArrow"
                        Text="↓"
                        FontSize="11"
                        FontWeight="Bold"
                        VerticalAlignment="Center" />
           </StackPanel>
         </Button>
-      </StackPanel>
 
-      <TextBlock x:Name="LibraryCountText"
-                 Grid.Column="2"
-                 Text="0 games"
-                 FontSize="11.5"
-                 FontWeight="SemiBold"
-                 Foreground="#64748B"
-                 HorizontalAlignment="Right"
-                 VerticalAlignment="Center"
-                 Margin="14,0,2,0" />
-    </Grid>
+        <ComboBox x:Name="ConsoleFilterCombo"
+                  Margin="4,0,0,0"
+                  MinWidth="122"
+                  Height="30"
+                  MinHeight="30"
+                  FontSize="11.5"
+                  Background="#13151D"
+                  Foreground="#F8FAFC"
+                  BorderBrush="#252834"
+                  CornerRadius="7"
+                  VerticalAlignment="Center"
+                  VerticalContentAlignment="Center"
+                  ToolTip.Tip="Filter by Console"
+                  SelectionChanged="OnConsoleFilterChanged" />
+
+        <Button x:Name="ResetFiltersBtn"
+                Classes="filterBtn"
+                MinHeight="30"
+                Height="30"
+                Padding="10,4"
+                ToolTip.Tip="Reset search, console filter, and sort order"
+                Click="OnResetFiltersClicked">
+          <TextBlock x:Name="ResetFiltersText"
+                     Text="Reset"
+                     FontSize="11.5"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center" />
+        </Button>
+      </StackPanel>
+    </Panel>
 
     <!-- Row 2: Empty State OR 2:3 Cover Grid -->
     <Panel Grid.Row="2">

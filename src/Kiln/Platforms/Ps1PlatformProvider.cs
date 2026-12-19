@@ -255,12 +255,23 @@ public sealed class Ps1PlatformProvider : ConsoleBoilerplateProvider
         string verifyMode = isRefMatching ? "Ref Matching (Archived)" : "Semantic C99 + PsyCross";
         string statusAccent = (verifiedPct >= 100.0 && (!hasPort || portPct >= 100.0)) ? "#10B981" : (verifiedPct > 0 || portPct > 0 ? "#38BDF8" : "#64748B");
 
+        long resolvedFallbackBytes = units.Sum(u => u.SizeBytes) > 0 ? units.Sum(u => u.SizeBytes) : cBytes;
         return new GameCanvasSnapshot
         {
             PlatformId = Id,
             Title = title,
             Subtitle = $"{exeId} · {overlayBins} Overlays · MIPS R3000A",
-            TotalCodeBytes = units.Sum(u => u.SizeBytes) > 0 ? units.Sum(u => u.SizeBytes) : cBytes,
+            TotalCodeBytes = resolvedFallbackBytes,
+            Appraisal = new DecompAppraisalMetrics
+            {
+                IsExamined = totalSyms > 0 || totalSplitFuncs > 0 || cCount > 0 || sCount > 0,
+                GameCodeBytes = resolvedFallbackBytes,
+                GameFunctions = totalSplitFuncs > 0 ? totalSplitFuncs : Math.Max(0, totalSyms - psyqCount),
+                SdkFunctions = psyqCount,
+                NamedFunctions = namedSyms,
+                LiftedFunctions = matchedAsmFuncs,
+                AuthoredFiles = cCount
+            },
             StatusBadge = hasPort ? $"{verifiedPct:0.0}% SEMANTIC · {portPct:0.0}% PC PORT" : $"{verifiedPct:0.0}% SEMANTIC",
             StatusAccentHex = statusAccent,
             DataSourceNote = "PS1 decomp + native_port/ live scan",
@@ -483,12 +494,40 @@ public sealed class Ps1PlatformProvider : ConsoleBoilerplateProvider
                 }
             }
 
+            long shadowVerifiedFuncs = GetLong(m, "oracle_shadow_functions");
+            long traceOnlyFuncs = GetLong(m, "oracle_trace_only_functions");
+            (long sdkCodeBytes, long sdkCatFuncs) = ExtractCategoryMeasures(root, "sce", "psyq", "sdk");
+            (int polishPassed, int polishTotal) = ReadPolishGates(root);
+
             return new GameCanvasSnapshot
             {
                 PlatformId = Id,
                 Title = title,
                 Subtitle = $"{exeId} · MIPS R3000A · Semantic C99",
                 TotalCodeBytes = totalCode,
+                Appraisal = new DecompAppraisalMetrics
+                {
+                    IsExamined = true,
+                    GameCodeBytes = totalCode,
+                    SdkCodeBytes = sdkCodeBytes,
+                    LiftedCodeBytes = matchedCode,
+                    GameFunctions = studioTotalFuncs,
+                    SdkFunctions = sdkCatFuncs > 0 ? sdkCatFuncs : Math.Max(0, totalFuncs - studioTotalFuncs),
+                    NamedFunctions = namedFuncs,
+                    LiftedFunctions = matchedFuncs,
+                    ShadowVerifiedFunctions = shadowVerifiedFuncs,
+                    TraceOnlyFunctions = traceOnlyFuncs,
+                    StructsRecovered = recStructs,
+                    StructsTotal = totStructs,
+                    FieldsNamed = namedFields,
+                    FieldsTotal = totFields,
+                    GlobalsNamed = namedGlobals,
+                    GlobalsTotal = totGlobals,
+                    AuthoredFiles = authoredFiles,
+                    LintFindings = lintFindings,
+                    PolishGatesPassed = polishPassed,
+                    PolishGatesTotal = polishTotal
+                },
                 StatusBadge = hasPort ? $"{verifiedPct:0.0}% SEMANTIC · {portPct:0.0}% PC PORT" : $"{verifiedPct:0.0}% SEMANTIC",
                 StatusAccentHex = verifiedPct >= 100.0 ? "#10B981" : "#38BDF8",
                 DataSourceNote = Path.GetRelativePath(gameDir, summaryPath),

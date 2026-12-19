@@ -102,10 +102,16 @@ public partial class PortWorkspaceView : UserControl
     private readonly List<GameSpecificEditor> _gameSpecificEditors = [];
     private readonly DispatcherTimer _autoSaveTimer;
     private readonly DispatcherTimer _pcLaunchSaveTimer;
-    private readonly DispatcherTimer _savedBadgeClearTimer;
     private readonly DispatcherTimer _captureTimeoutTimer;
     private readonly DispatcherTimer _xinputPollTimer;
     private bool _suppressTabSelectionEvent;
+    private string _portBadgeText = "PC PORT";
+    private bool _canLaunchPort;
+    private bool _headerProgressVisible;
+    private string _headerProgressLabel = "PC PORT CODEBASE WIRING";
+    private string _headerProgressValue = "";
+    private string _headerProgressColorHex = "#38BDF8";
+    private double _headerProgressPercent;
 
     public event Action? SettingsSaved;
     public event Action<GameCanvasSnapshot>? OpenModdedRequested;
@@ -116,13 +122,24 @@ public partial class PortWorkspaceView : UserControl
     public event Action? ActiveTabChanged;
     public event Action? ModsPrepareRequested;
     public event Action? ModsConnectRequested;
+    public event Action<string>? ActionFeedbackRequested;
+    public event Action? HeaderProgressChanged;
 
     public ModDetailWorkspaceView ModDetailWorkspaceHostControl => ModDetailWorkspaceHost;
-    public string PortBadgeText => PortPctBadgeText?.Text ?? "";
+    public string PortBadgeText => _portBadgeText;
     public bool IsPcInGameControlsVisible => PcInGameControlsPanel?.IsVisible ?? false;
-    public bool CanLaunchPort => LaunchPortBtn?.IsEnabled ?? false;
-    public bool IsVerifyPortButtonVisible => VerifyPortBtn?.IsVisible == true;
-    public bool IsSendSavesButtonVisible => SendSavesToHandheldBtn?.IsVisible == true;
+    public bool CanLaunchPort => _canLaunchPort;
+    public bool CanVerifyPort
+        => _snapshot is not null
+            && !string.Equals(_snapshot.PlatformId, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrEmpty(_report.PortDir)
+            && Directory.Exists(_report.PortDir);
+    public bool IsVerifyPortButtonVisible => CanVerifyPort;
+    public bool IsSendSavesButtonVisible => McSendSavesBtn is not null && AreConsolePortTabsVisible;
+    public (bool Visible, string Label, string Value, string ColorHex, double Percent) GetHeaderProgressSummary()
+        => (_headerProgressVisible, _headerProgressLabel, _headerProgressValue, _headerProgressColorHex, _headerProgressPercent);
+    public void TriggerVerifyPort() => OnVerifyPortClicked(null, new RoutedEventArgs());
+    public void TriggerPushToHandheld() => OnPushToHandheldClicked(null, new RoutedEventArgs());
     public bool IsMainTabsVisible => MainTabs?.IsVisible ?? false;
     public bool AreConsolePortTabsVisible => GeneralTabItem?.IsVisible == true && MainTabs?.IsVisible == true;
     public bool IsPcDeployPanelVisible => PcDeployPanel?.IsVisible ?? false;
@@ -153,13 +170,6 @@ public partial class PortWorkspaceView : UserControl
         {
             _pcLaunchSaveTimer.Stop();
             SavePcLaunchConfig(notify: false);
-        };
-
-        _savedBadgeClearTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
-        _savedBadgeClearTimer.Tick += (_, _) =>
-        {
-            _savedBadgeClearTimer.Stop();
-            AutoSaveStatusText.Text = "";
         };
 
         _captureTimeoutTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -222,8 +232,6 @@ public partial class PortWorkspaceView : UserControl
         if (GameSettingsTabItem is not null) GameSettingsTabItem.IsVisible = visible;
         if (WiringTabItem is not null) WiringTabItem.IsVisible = visible;
         if (LogTabItem is not null) LogTabItem.IsVisible = visible;
-        if (VerifyPortBtn is not null) VerifyPortBtn.IsVisible = visible;
-        if (SendSavesToHandheldBtn is not null) SendSavesToHandheldBtn.IsVisible = visible;
     }
 
     public void Bind(GameCanvasSnapshot? snapshot, bool preserveSubTab = false)
@@ -231,9 +239,6 @@ public partial class PortWorkspaceView : UserControl
         CancelActiveCapture();
         _autoSaveTimer.Stop();
         _pcLaunchSaveTimer.Stop();
-        _savedBadgeClearTimer.Stop();
-        AutoSaveStatusText.Text = "";
-        if (PortHeaderBorder is not null) PortHeaderBorder.IsVisible = true;
         if (VerifyPortBanner is not null) VerifyPortBanner.IsVisible = false;
 
         _snapshot = snapshot;
@@ -245,19 +250,15 @@ public partial class PortWorkspaceView : UserControl
                 PortName = "None",
                 TotalCount = PortBoilerplateAuditor.Ps2StandardCapabilityCount
             };
-            HeaderTitleText.Text = "No game selected";
-            PortPctBadgeText.Text = "PC PORT";
-            if (ModdedPillBtn is not null) ModdedPillBtn.IsVisible = false;
-            WiringSummaryValue.Text = "Select a game from the top selector";
+            _portBadgeText = "PC PORT";
+            _canLaunchPort = false;
+            _headerProgressVisible = false;
+            _headerProgressLabel = "PC PORT CODEBASE WIRING";
+            _headerProgressValue = "Select a game from the top selector";
+            _headerProgressColorHex = "#38BDF8";
+            _headerProgressPercent = 0.0;
             WiringRowsPanel.Children.Clear();
-            LaunchPortBtn.IsEnabled = false;
-            if (VerifyPortBtn is not null)
-            {
-                VerifyPortBtn.IsEnabled = false;
-                VerifyPortBtn.Opacity = 0.45;
-            }
             HybridPrepBanner.IsVisible = false;
-            if (PortVersionBadgeBorder is not null) PortVersionBadgeBorder.IsVisible = false;
             PopulatePortLog();
             if (PcDeployPanel is not null) PcDeployPanel.IsVisible = false;
             if (VerifyPortBanner is not null) VerifyPortBanner.IsVisible = false;
@@ -273,6 +274,7 @@ public partial class PortWorkspaceView : UserControl
             }
             if (ModDetailWorkspaceHost is not null) ModDetailWorkspaceHost.IsVisible = false;
             if (ModsEmptyStateBorder is not null) ModsEmptyStateBorder.IsVisible = false;
+            HeaderProgressChanged?.Invoke();
             return;
         }
 
@@ -287,11 +289,6 @@ public partial class PortWorkspaceView : UserControl
 
         bool isPc = string.Equals(snapshot.PlatformId, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase);
         SetConsoleTabsVisible(!isPc);
-        if (VerifyPortBtn is not null)
-        {
-            VerifyPortBtn.IsEnabled = !isPc && !string.IsNullOrEmpty(_report.PortDir) && Directory.Exists(_report.PortDir);
-            VerifyPortBtn.Opacity = VerifyPortBtn.IsEnabled ? 1.0 : 0.45;
-        }
         if (ModsTabItem is not null) ModsTabItem.IsVisible = true;
         if (MainTabs is not null)
         {
@@ -366,11 +363,10 @@ public partial class PortWorkspaceView : UserControl
         CancelActiveCapture();
         _autoSaveTimer.Stop();
         _pcLaunchSaveTimer.Stop();
-        _savedBadgeClearTimer.Stop();
-        AutoSaveStatusText.Text = "";
         _snapshot = null;
+        _canLaunchPort = false;
+        _headerProgressVisible = false;
 
-        if (PortHeaderBorder is not null) PortHeaderBorder.IsVisible = false;
         if (PcDeployPanel is not null) PcDeployPanel.IsVisible = false;
         if (HybridPrepBanner is not null) HybridPrepBanner.IsVisible = false;
         if (BannersPanel is not null) BannersPanel.IsVisible = false;
@@ -392,6 +388,7 @@ public partial class PortWorkspaceView : UserControl
         }
 
         BindMods(registry, activeMod, hasVanillaPage: false, canPrepareMod: false);
+        HeaderProgressChanged?.Invoke();
     }
 
     private void PopulateStaticComboOptions()
@@ -1028,97 +1025,37 @@ public partial class PortWorkspaceView : UserControl
         string? exePath = ResolveLaunchableExePath(_snapshot, _report);
         bool hasExe = exePath is not null;
 
-        if (HeaderBadgeText is not null && HeaderBadgeBorder is not null)
-        {
-            HeaderBadgeText.Text = isPc ? "NATIVE PC" : "PC PORT";
-            HeaderBadgeBorder.Background = ParseBrush(isPc ? "#16A34A" : "#1D4ED8");
-        }
-
-        HeaderTitleText.Text = GameLibraryService.CleanDisplayTitle(_snapshot!.Title);
-
         if (isPc)
         {
             _isPortReadyToLaunch = true;
-            PortPctBadgeBorder.Background = ParseBrush("#0B291E");
-            PortPctBadgeBorder.BorderBrush = ParseBrush("#10B981");
-            PortPctBadgeText.Foreground = ParseBrush("#6EE7B7");
-            PortPctBadgeText.Text = "VANILLA";
-
-            LaunchPortBtn.Content = "Launch Vanilla";
-            LaunchPortBtn.Background = ParseBrush("#065F46");
-            LaunchPortBtn.BorderBrush = ParseBrush("#10B981");
-            LaunchPortBtn.Foreground = ParseBrush("#6EE7B7");
-            LaunchPortBtn.IsEnabled = hasExe;
-            LaunchPortBtn.Opacity = hasExe ? 1.0 : 0.45;
-            if (ModdedPillBtn is not null)
-            {
-                ModdedPillBtn.IsVisible = true;
-                ToolTip.SetTip(ModdedPillBtn, "Open Modded workspace for this game");
-            }
-
-            WiringSummaryLabel.Text = "VANILLA PC LAUNCHER";
-            WiringSummaryValue.Text = hasExe
+            _portBadgeText = "VANILLA";
+            _canLaunchPort = hasExe;
+            _headerProgressVisible = true;
+            _headerProgressLabel = "VANILLA PC LAUNCHER";
+            _headerProgressValue = hasExe
                 ? $"{Path.GetFileName(exePath)} · Ready to launch"
                 : "Executable not found";
-            WiringSummaryValue.Foreground = hasExe ? ParseBrush("#4ADE80") : ParseBrush("#F59E0B");
-            WiringBarHost.Children.Clear();
-            WiringBarHost.Children.Add(BuildProgressBar(hasExe ? 100.0 : 0.0, ParseBrush(hasExe ? "#22C55E" : "#F59E0B"), 7));
+            _headerProgressColorHex = hasExe ? "#4ADE80" : "#F59E0B";
+            _headerProgressPercent = hasExe ? 100.0 : 0.0;
 
             HybridPrepBanner.IsVisible = false;
+            HeaderProgressChanged?.Invoke();
             return;
         }
         else
         {
             double pct = _report.PortPercent;
             _isPortReadyToLaunch = pct >= 99.95 && hasExe;
-            PortPctBadgeBorder.Background = ParseBrush("#0B291E");
-            PortPctBadgeBorder.BorderBrush = ParseBrush("#10B981");
-            PortPctBadgeText.Foreground = ParseBrush("#6EE7B7");
-            PortPctBadgeText.Text = _isPortReadyToLaunch ? "READY" : $"{pct:0}%";
+            _portBadgeText = _isPortReadyToLaunch ? "READY" : $"{pct:0}%";
+            _canLaunchPort = true;
 
-            if (_isPortReadyToLaunch)
-            {
-                LaunchPortBtn.Content = "Launch Port";
-                LaunchPortBtn.Background = ParseBrush("#065F46");
-                LaunchPortBtn.BorderBrush = ParseBrush("#10B981");
-                LaunchPortBtn.Foreground = ParseBrush("#6EE7B7");
-            }
-            else
-            {
-                LaunchPortBtn.Content = "Generate Prompt";
-                LaunchPortBtn.Background = ParseBrush("#1D4ED8");
-                LaunchPortBtn.BorderBrush = ParseBrush("#3B82F6");
-                LaunchPortBtn.Foreground = ParseBrush("#FFFFFF");
-            }
-            LaunchPortBtn.IsEnabled = true;
-            LaunchPortBtn.Opacity = 1.0;
-
-            if (ModdedPillBtn is not null && ModsLayerBadgeBorder is not null && ModsLayerBadgeText is not null)
-            {
-                ModdedPillBtn.IsVisible = true;
-                ModsLayerBadgeText.Text = "MODS";
-                ModsLayerBadgeBorder.Background = ParseBrush("#241738");
-                ModsLayerBadgeBorder.BorderBrush = ParseBrush("#A855F7");
-                ModsLayerBadgeText.Foreground = ParseBrush("#D8B4FE");
-
-                var tipLines = new List<string>
-                {
-                    "Click to open the Mods workspace and manage tracked mods for this PC port."
-                };
-                if (_report.GameplayModNames.Count > 0)
-                {
-                    tipLines.Add($"Siloed Mods ({_report.GameplayModCount}, A→Z):");
-                    tipLines.AddRange(_report.GameplayModNames.Select(m => $"• {m}"));
-                }
-                ToolTip.SetTip(ModdedPillBtn, string.Join("\n", tipLines));
-            }
-
-            IBrush pctBrush = pct >= 90 ? ParseBrush("#10B981") : pct >= 50 ? ParseBrush("#38BDF8") : ParseBrush("#F59E0B");
-            WiringSummaryLabel.Text = "PC PORT CODEBASE WIRING";
-            WiringSummaryValue.Text = $"{pct:0.0}% ({_report.WiredCount} of {_report.TotalCount} hooks wired)";
-            WiringSummaryValue.Foreground = pctBrush;
-            WiringBarHost.Children.Clear();
-            WiringBarHost.Children.Add(BuildProgressBar(pct, pctBrush, 7));
+            string colorHex = pct >= 90 ? "#10B981" : pct >= 50 ? "#38BDF8" : "#F59E0B";
+            _headerProgressVisible = true;
+            _headerProgressLabel = "PC PORT CODEBASE WIRING";
+            _headerProgressValue = $"{pct:0.0}% ({_report.WiredCount} of {_report.TotalCount} hooks wired)";
+            _headerProgressColorHex = colorHex;
+            _headerProgressPercent = pct;
+            HeaderProgressChanged?.Invoke();
         }
 
         bool noNativePort = _report.PortName == "None" && !isPc;
@@ -1605,11 +1542,6 @@ public partial class PortWorkspaceView : UserControl
             McSendSavesBtn.IsEnabled = hasSaveFiles;
             McSendSavesBtn.Opacity = hasSaveFiles ? 1.0 : 0.45;
         }
-        if (SendSavesToHandheldBtn is not null)
-        {
-            SendSavesToHandheldBtn.IsEnabled = hasSaveFiles;
-            SendSavesToHandheldBtn.Opacity = hasSaveFiles ? 1.0 : 0.55;
-        }
 
         long totalBytes = 0;
         var rows = new List<string>();
@@ -1802,12 +1734,7 @@ public partial class PortWorkspaceView : UserControl
         }
         PortLogService.ResetLog(logPath);
         PopulatePortLog();
-        if (AutoSaveStatusText is not null)
-        {
-            AutoSaveStatusText.Text = "Log cleared";
-            _savedBadgeClearTimer.Stop();
-            _savedBadgeClearTimer.Start();
-        }
+        ShowActionFeedback("Log cleared");
     }
 
     private void OnSliderLabelUpdate(object? sender, RangeBaseValueChangedEventArgs e)
@@ -1977,11 +1904,9 @@ public partial class PortWorkspaceView : UserControl
             File.WriteAllText(path, nextJson);
             LoadPortVersionUi();
 
-            AutoSaveStatusText.Text = explicitSave && _snapshot is not null
+            ShowActionFeedback(explicitSave && _snapshot is not null
                 ? $"Saved to {_snapshot.Title} ✓"
-                : "Saved";
-            _savedBadgeClearTimer.Stop();
-            _savedBadgeClearTimer.Start();
+                : "Saved");
             SettingsSaved?.Invoke();
         }
         catch
@@ -2092,27 +2017,22 @@ public partial class PortWorkspaceView : UserControl
             PcControlsLaunchBtn.IsEnabled = hasExe;
             PcControlsLaunchBtn.Opacity = hasExe ? 1.0 : 0.45;
         }
-        if (LaunchPortBtn is not null)
-        {
-            LaunchPortBtn.IsEnabled = hasExe;
-            LaunchPortBtn.Opacity = hasExe ? 1.0 : 0.45;
-        }
+        _canLaunchPort = hasExe;
         if (PcLaunchVanillaBtn is not null)
         {
             PcLaunchVanillaBtn.IsEnabled = hasExe;
             PcLaunchVanillaBtn.Opacity = hasExe ? 1.0 : 0.45;
         }
-        if (WiringSummaryValue is not null)
+        if (string.Equals(_snapshot?.PlatformId, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase))
         {
-            WiringSummaryValue.Text = hasExe
+            _headerProgressVisible = true;
+            _headerProgressLabel = "VANILLA PC LAUNCHER";
+            _headerProgressValue = hasExe
                 ? $"In-Game Controls · {Path.GetFileName(exePath)} ready"
                 : "In-Game Controls · Executable not found";
-            WiringSummaryValue.Foreground = ParseBrush(hasExe ? "#4ADE80" : "#F59E0B");
-        }
-        if (WiringBarHost is not null)
-        {
-            WiringBarHost.Children.Clear();
-            WiringBarHost.Children.Add(BuildProgressBar(hasExe ? 100.0 : 0.0, ParseBrush(hasExe ? "#22C55E" : "#F59E0B"), 7));
+            _headerProgressColorHex = hasExe ? "#4ADE80" : "#F59E0B";
+            _headerProgressPercent = hasExe ? 100.0 : 0.0;
+            HeaderProgressChanged?.Invoke();
         }
     }
 
@@ -2157,9 +2077,7 @@ public partial class PortWorkspaceView : UserControl
         }
 
         UpdatePcLaunchStatusTexts();
-        AutoSaveStatusText.Text = "Saved";
-        _savedBadgeClearTimer.Stop();
-        _savedBadgeClearTimer.Start();
+        ShowActionFeedback("Saved");
 
         if (notify)
         {
@@ -2260,20 +2178,7 @@ public partial class PortWorkspaceView : UserControl
     }
 
     public void ShowActionFeedback(string message)
-    {
-        if (AutoSaveStatusText is null) return;
-        AutoSaveStatusText.Text = message;
-        _savedBadgeClearTimer.Stop();
-        _savedBadgeClearTimer.Start();
-    }
-
-    private void OnModdedPillClicked(object? sender, RoutedEventArgs e)
-    {
-        if (_snapshot is not null)
-        {
-            OpenModdedRequested?.Invoke(_snapshot);
-        }
-    }
+        => ActionFeedbackRequested?.Invoke(message);
 
     private void OnDismissVerifyPortBannerClicked(object? sender, RoutedEventArgs e)
     {
@@ -2302,11 +2207,6 @@ public partial class PortWorkspaceView : UserControl
             return;
         }
 
-        if (VerifyPortBtn is not null)
-        {
-            VerifyPortBtn.IsEnabled = false;
-            VerifyPortBtn.Content = "Verifying...";
-        }
         ShowActionFeedback("Verifying port...");
 
         try
@@ -2387,19 +2287,6 @@ public partial class PortWorkspaceView : UserControl
         {
             ShowActionFeedback($"Verify failed: {ex.Message}");
         }
-        finally
-        {
-            if (VerifyPortBtn is not null)
-            {
-                VerifyPortBtn.Content = "Verify Port";
-                bool canRun = _snapshot is not null
-                    && !string.Equals(_snapshot.PlatformId, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrEmpty(_report.PortDir)
-                    && Directory.Exists(_report.PortDir);
-                VerifyPortBtn.IsEnabled = canRun;
-                VerifyPortBtn.Opacity = canRun ? 1.0 : 0.45;
-            }
-        }
     }
 
     private void OnPushToHandheldClicked(object? sender, RoutedEventArgs e)
@@ -2436,7 +2323,6 @@ public partial class PortWorkspaceView : UserControl
     private async Task DispatchSendSavesToTargetAsync(GameCanvasSnapshot snap, string? peerId)
     {
         if (SendSavesToHandheldRequested is null) return;
-        if (SendSavesToHandheldBtn is not null) SendSavesToHandheldBtn.IsEnabled = false;
         if (McSendSavesBtn is not null) McSendSavesBtn.IsEnabled = false;
         if (McSaveTransferStatusText is not null)
         {
@@ -2478,7 +2364,6 @@ public partial class PortWorkspaceView : UserControl
             bool hasSaveFiles = !string.IsNullOrEmpty(mcDir)
                 && Directory.Exists(mcDir)
                 && Directory.EnumerateFiles(mcDir, "*", SearchOption.AllDirectories).Any();
-            if (SendSavesToHandheldBtn is not null) SendSavesToHandheldBtn.IsEnabled = hasSaveFiles;
             if (McSendSavesBtn is not null) McSendSavesBtn.IsEnabled = hasSaveFiles;
         }
     }
@@ -2658,10 +2543,6 @@ public partial class PortWorkspaceView : UserControl
             : _report.PortDir;
         bool hasPort = !string.IsNullOrWhiteSpace(portDir) && Directory.Exists(portDir);
 
-        if (PortVersionBadgeBorder is not null)
-        {
-            PortVersionBadgeBorder.IsVisible = hasPort;
-        }
         if (!hasPort)
         {
             if (GeneralVersionBadgeText is not null) GeneralVersionBadgeText.Text = PortVersionService.FormatDisplay(PortVersionService.DefaultVersion);
@@ -2671,10 +2552,6 @@ public partial class PortWorkspaceView : UserControl
 
         PortVersionInfo info = PortVersionService.EnsureAutoVersioned(portDir);
         string disp = PortVersionService.FormatDisplay(info.Version);
-        if (PortVersionBadgeText is not null)
-        {
-            PortVersionBadgeText.Text = disp;
-        }
         if (GeneralVersionBadgeText is not null)
         {
             GeneralVersionBadgeText.Text = disp;

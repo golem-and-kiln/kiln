@@ -21,6 +21,7 @@
 static int setting = 1;
 static int invert_x = 0;
 static int invert_y = 0;
+static float stick_sensitivity = PORT_STICK_SENS_DEFAULT;
 static unsigned char drove; /* DROVE_: what the right stick drove last call */
 
 int port_twin_stick_setting(void) {
@@ -42,6 +43,32 @@ int port_twin_stick_invert_y(void) {
 void port_twin_stick_set_invert(int inv_x, int inv_y) {
     invert_x = inv_x != 0;
     invert_y = inv_y != 0;
+}
+
+float port_twin_stick_sensitivity(void) {
+    return stick_sensitivity;
+}
+
+void port_twin_stick_set_sensitivity(float sensitivity) {
+    if (!isfinite(sensitivity)) {
+        return;
+    }
+    if (sensitivity < PORT_STICK_SENS_MIN) {
+        sensitivity = PORT_STICK_SENS_MIN;
+    } else if (sensitivity > PORT_STICK_SENS_MAX) {
+        sensitivity = PORT_STICK_SENS_MAX;
+    }
+    stick_sensitivity = sensitivity;
+}
+
+void port_twin_stick_step_sensitivity(int dir) {
+    float s = port_twin_stick_sensitivity();
+    if (dir == 0) {
+        s = PORT_STICK_SENS_DEFAULT;
+    } else {
+        s = floorf(s * 4.0f + 0.5f) / 4.0f + (dir > 0 ? 0.25f : -0.25f);
+    }
+    port_twin_stick_set_sensitivity(s);
 }
 
 /* KF4_TWIN_STICK_SCRIPTED=1: on with a pad script too, to test it (tests/twin_stick.pad) */
@@ -163,8 +190,8 @@ PlayerSpeeds twin_stick_speeds(PlayerSpeeds after, PadSticks sticks, SpeedLimits
     }
     float rx = invert_x ? -right.x : right.x;
     float ry = invert_y ? -right.y : right.y;
-    out.turn = view_speed(rx, limits.top_turn, after.turn, move.turn_left | move.turn_right, buttons, DROVE_TURN);
-    out.look = view_speed(-ry, limits.top_look, after.look, move.look_up | move.look_down, buttons, DROVE_LOOK);
+    out.turn = view_speed(rx, limits.top_turn * stick_sensitivity, after.turn, move.turn_left | move.turn_right, buttons, DROVE_TURN);
+    out.look = view_speed(-ry, limits.top_look * stick_sensitivity, after.look, move.look_up | move.look_down, buttons, DROVE_LOOK);
     return out;
 }
 

@@ -12,18 +12,19 @@
    - Modding & community port isolation → **`Vanilla/` (`READ-ONLY`) + `Modded/` + `workshop/`**
 4. **Never ship retail media.** Bundles in `pc port/<RomName>/releases/` or mod exports must never include `.z64`, `.v64`, `.n64`, `.iso`, `.chd`, `.bin`, `.cue`, or `.img`.
 5. **Follow zero-cheat semantic C99 standards & `agent_notes`:** Enforce the workspace rules in `AGENTS.md` (two-phase Struct Skeleton → Bottom-Up lifting, descriptive subsystem folders, oracle-grounded symbols, evidence-backed constants, living mod-backport, and `semantic_verify.py --strict` / `--require-polish` gates documented in `agent_docs/SEMANTIC_WORKFLOW.md`).
+6. **Use lowercase `snake_case` for folders going forward:** All new folders created across the project and all published repository folders MUST use lowercase `snake_case` with no spaces or Title Case (e.g., `kiln_decomp/`, `golem_pc_port/`).
 
 ---
 
 ## Directory Map
 
 ```text
-Golem/
+Kiln/
 ├── FOR_AGENTS.md                  <-- Lean Table of Contents (you are here)
 ├── agent_docs/                    <-- Load on demand per task (see table below)
 │   └── extras/                    <-- Deep-dive platform playbooks & GDDS codexes
 ├── golem_workspace.json           <-- Connected ROMs, community ports, mods & links
-├── golem_context.json             <-- Live JSON state (auto-synced by Golem)
+├── golem_context.json             <-- Live JSON state (auto-synced by Kiln)
 ├── golem_toolchain_links.json     <-- Linked external 3rd-party tools
 ├── roms/                          <-- Read-only retail N64/PS1/PS2 media
 ├── semantic/<RomName>/            <-- Decompilation & Truth Oracle staging zone
@@ -48,5 +49,6 @@ Open **only** the guide that matches what you are doing right now:
 | Modding PC games, Official Mod SDK community ports (`mod_contract.json`), Bare-Bones Recomp forks, `tunables.json`, or proxy DLLs | [agent_docs/MODDING_WORKFLOW.md](agent_docs/MODDING_WORKFLOW.md) |
 | Looking up or logging cross-project hardware quirks, microcodes (`F3DJFG`/`RT64`), or `N64Recomp` / PS2 renderer traps (**GDDS**) | [agent_docs/GDDS.md](agent_docs/GDDS.md) |
 | Finding which compiler, recompiler, splitter, renderer, or bundled script to invoke across scopes (`shared`/`pc`/`n64`/`ps1`/`ps2`/`misc`) | [agent_docs/TOOLCHAIN_REFERENCE.md](agent_docs/TOOLCHAIN_REFERENCE.md) |
-| Querying/updating Golem via CLI (`--status-json`, `--ensure-toolchain`, `--mod-*`, `--render-png`) or reading `golem_context.json` | [agent_docs/CLI_AND_SYNC.md](agent_docs/CLI_AND_SYNC.md) |
+| Packaging, licensing, writing `README.md`/`golem_catalog.json`, or pushing unified `kiln_decomp/` + `golem_pc_port/` repos to GitHub | [agent_docs/GITHUB_PUBLISHING_STANDARD.md](agent_docs/GITHUB_PUBLISHING_STANDARD.md) |
+| Querying/updating Kiln via CLI (`--status-json`, `--ensure-toolchain`, `--mod-*`, `--render-png`) or reading `golem_context.json` | [agent_docs/CLI_AND_SYNC.md](agent_docs/CLI_AND_SYNC.md) |
 | Optional deep-dive codexes (`n64/` GDDS books, PS2 playbook §6 renderer/IOP safeguards, PS1 & PC engine codexes) | [agent_docs/extras/](agent_docs/extras/) |

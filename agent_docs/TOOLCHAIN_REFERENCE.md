@@ -16,7 +16,7 @@ Always read `golem_context.json` → `toolchain[]` for the exact resolved `path`
 | `ninja` | **Ninja** | Required | Fast parallel build runner invoked by CMake (`cmake -G Ninja`). |
 | `uv` | **uv** | Required | Fast portable Python 3.12 runtime and package manager (`uv.exe`). Runs Python RE scripts without relying on global system Python. |
 | `python-re` | **Python RE Packages** | Required | `capstone`, `keystone-engine`, `pefile`, `pyelftools`, `pycparser`, `psutil`, `toml`, `colorama`, `pyyaml` used by intake, ELF/PE inspection, and bridge scripts. |
-| `golem-semantic-scripts` | **Golem Semantic Suite** *(Bundled)* | Required | Built-in scripts (`semantic_verify.py`, `semantic_bridge_gen.py`, `fnpack.py`, `namepack.py`) for generating ABI bridges, differential verification, and function/symbol packs. |
+| `golem-semantic-scripts` | **Kiln Semantic Suite** *(Bundled)* | Required | Built-in scripts (`semantic_verify.py`, `semantic_bridge_gen.py`, `fnpack.py`, `namepack.py`) for generating ABI bridges, differential verification, and function/symbol packs. |
 | `sdl2` | **SDL2 Dev Libraries** | Optional | Cross-platform windowing, input, and audio headers/libs for native PC ports across N64, PS1, PS2, and PC. |
 | `git` | **MinGit** | Optional | Portable Git CLI (`git.exe`) when system Git isn't available for cloning submodules or clean-room `exports/`. |
 | `m2c` | **m2c (`m2c.py`)** | Optional (auto on consoles) | Translates MIPS (`R3000A`, `VR4300`, `EE R5900`) assembly functions into initial C drafts on N64/PS1/PS2. |

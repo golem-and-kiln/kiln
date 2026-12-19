@@ -89,6 +89,10 @@ public sealed class ConnectedRomEntry
     public long SizeBytes { get; set; }
     public long EstimatedCodeBytes { get; set; }
     public string? EstimatedCodeSource { get; set; }
+    public int EstimatedCodeVersion { get; set; }
+    public long EstimatedSdkBytes { get; set; }
+    public int EstimatedFunctionCount { get; set; }
+    public List<string> DetectedMiddleware { get; set; } = [];
     public string SemanticDir { get; set; } = "";
     public string PcPortDir { get; set; } = "";
     public string? AddedAtUtc { get; set; }

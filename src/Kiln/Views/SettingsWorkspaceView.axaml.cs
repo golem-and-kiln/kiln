@@ -1410,7 +1410,7 @@ public partial class SettingsWorkspaceView : UserControl
         }
 
         GameCanvasSnapshot previewSnap = GetPreviewSnapshot();
-        string effectiveHubRoot = !string.IsNullOrWhiteSpace(_hubRoot) ? _hubRoot : golemRoot;
+        string effectiveHubRoot = !string.IsNullOrWhiteSpace(golemRoot) ? golemRoot : _hubRoot;
         ModProjectEntry previewMod = _workspaceRegistry.LoadConfig().ModProjects.FirstOrDefault()
             ?? new ModProjectEntry
             {
@@ -1433,38 +1433,38 @@ public partial class SettingsWorkspaceView : UserControl
             new(
                 "Generate Decomp Prompt",
                 "Autonomous Stages 0–5 zero-cheat decomp mission with verify gates.",
-                "FullRunPromptService.BuildDecompPrompt() · src/Services/FullRunPromptService.cs",
-                Path.Combine("src", "Services", "FullRunPromptService.cs"),
+                "FullRunPromptService.BuildDecompPrompt() · src/Kiln/Services/FullRunPromptService.cs",
+                Path.Combine("src", "Kiln", "Services", "FullRunPromptService.cs"),
                 () => FullRunPromptService.BuildDecompPrompt(previewSnap, effectiveHubRoot, _toolchain, null, _workspaceRegistry.GetDownloadToolsAsNeeded())),
             new(
                 "Generate PC Port Prompt",
                 "Autonomous PC port build with 30-second live smoke-test loop.",
-                "FullRunPromptService.BuildPcPortPrompt() · src/Services/FullRunPromptService.cs",
-                Path.Combine("src", "Services", "FullRunPromptService.cs"),
+                "FullRunPromptService.BuildPcPortPrompt() · src/Kiln/Services/FullRunPromptService.cs",
+                Path.Combine("src", "Kiln", "Services", "FullRunPromptService.cs"),
                 () => FullRunPromptService.BuildPcPortPrompt(previewSnap, effectiveHubRoot, _toolchain, null, _workspaceRegistry.GetDownloadToolsAsNeeded())),
             new(
                 "Generate Mod Prompt",
                 "Context-aware modding prompt (Official Mod SDK, Recomp Fork, or Proxy DLL).",
-                "FullRunPromptService.BuildModPrompt() · src/Services/FullRunPromptService.cs",
-                Path.Combine("src", "Services", "FullRunPromptService.cs"),
+                "FullRunPromptService.BuildModPrompt() · src/Kiln/Services/FullRunPromptService.cs",
+                Path.Combine("src", "Kiln", "Services", "FullRunPromptService.cs"),
                 () => FullRunPromptService.BuildModPrompt(previewMod, new ModDiffSummary(), effectiveHubRoot, _toolchain)),
             new(
                 "Appraise Port SDK Prompt",
                 "Inspects a community port's loader/docs to lock in workshop/mod_contract.json.",
-                "FullRunPromptService.BuildAppraisePortSdkPrompt() · src/Services/FullRunPromptService.cs",
-                Path.Combine("src", "Services", "FullRunPromptService.cs"),
+                "FullRunPromptService.BuildAppraisePortSdkPrompt() · src/Kiln/Services/FullRunPromptService.cs",
+                Path.Combine("src", "Kiln", "Services", "FullRunPromptService.cs"),
                 () => FullRunPromptService.BuildAppraisePortSdkPrompt(previewMod, effectiveHubRoot)),
             new(
                 "Copy AI Handoff",
                 "General workspace handshake with paths and standing rules.",
-                "WorkspaceRegistryService.BuildAiHandoffPrompt() · src/Services/WorkspaceRegistryService.cs",
-                Path.Combine("src", "Services", "WorkspaceRegistryService.cs"),
+                "WorkspaceRegistryService.BuildAiHandoffPrompt() · src/Kiln/Services/WorkspaceRegistryService.cs",
+                Path.Combine("src", "Kiln", "Services", "WorkspaceRegistryService.cs"),
                 () => _workspaceRegistry.BuildAiHandoffPrompt(effectiveHubRoot)),
             new(
                 "Copy LLM Prompt (Bug Reports)",
                 "Bundles selected F12 bug reports and unpacked files for triage.",
-                "PortBugReportService.BuildPromptForSelectedReports() · src/Services/PortBugReportService.cs",
-                Path.Combine("src", "Services", "PortBugReportService.cs"),
+                "PortBugReportService.BuildPromptForSelectedReports() · src/Kiln/Services/PortBugReportService.cs",
+                Path.Combine("src", "Kiln", "Services", "PortBugReportService.cs"),
                 () => BuildBugReportPreviewPrompt(previewSnap, effectiveHubRoot))
         };
         AgentPromptsHeaderText.Text = $"PROMPT GENERATORS & LOGIC · {promptItems.Count}";

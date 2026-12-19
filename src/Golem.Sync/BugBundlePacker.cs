@@ -24,6 +24,9 @@ public sealed class ActiveLaunchSessionRecord
     public string ReleaseDir { get; set; } = "";
     public string ExeDir { get; set; } = "";
     public string StartedUtc { get; set; } = "";
+    public string? HostShutdownReason { get; set; }
+    public string? HostShutdownUtc { get; set; }
+    public double? SessionDurationSeconds { get; set; }
 }
 
 public static class BugBundlePacker
@@ -512,6 +515,144 @@ public static class BugBundlePacker
             catch
             {
             }
+        }
+    }
+
+    public static void MarkActiveLaunchSessionHostShutdown(HandheldStorageManager storage, string reason, DateTime shutdownUtc)
+    {
+        string path = Path.Combine(storage.BugBundlesDir, ActiveSessionFileName);
+        lock (_pendingLock)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                ActiveLaunchSessionRecord? rec = JsonSerializer.Deserialize<ActiveLaunchSessionRecord>(File.ReadAllText(path), GolemSyncDefaults.JsonOptions);
+                if (rec is null) return;
+
+                DateTime utcNow = shutdownUtc.Kind == DateTimeKind.Utc ? shutdownUtc : shutdownUtc.ToUniversalTime();
+                rec.HostShutdownReason = reason;
+                rec.HostShutdownUtc = utcNow.ToString("O");
+                if (DateTime.TryParse(rec.StartedUtc, out DateTime parsed))
+                {
+                    rec.SessionDurationSeconds = Math.Max(0, (utcNow - parsed.ToUniversalTime()).TotalSeconds);
+                }
+
+                string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(rec, GolemSyncDefaults.JsonOptions), Encoding.UTF8);
+                File.Move(tmp, path, overwrite: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    public static bool HasHardCrashArtifact(IEnumerable<string>? logPaths)
+    {
+        if (logPaths is null) return false;
+        foreach (string p in logPaths)
+        {
+            if (string.IsNullOrWhiteSpace(p)) continue;
+            string name = Path.GetFileName(p);
+            if (string.IsNullOrEmpty(name)) continue;
+            if (name.Contains("crash", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("backtrace", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("hs_err", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("exception", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".mdmp", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static bool HasFatalLogSignature(string? logTail)
+    {
+        if (string.IsNullOrWhiteSpace(logTail)) return false;
+
+        string[] fatalMarkers =
+        [
+            "[FATAL]",
+            "SIGSEGV",
+            "SIGABRT",
+            "SIGBUS",
+            "SIGILL",
+            "SIGFPE",
+            "Segmentation fault",
+            "Access violation",
+            "0xC0000005",
+            "c0000005",
+            "Unhandled exception",
+            "unhandled page fault",
+            "Assertion failed",
+            "Fatal error",
+            "stack overflow",
+            "0xC00000FD",
+            "wine: Unhandled"
+        ];
+
+        string[] ignoredNoisePrefixes =
+        [
+            "err:hid:",
+            "err:ole:",
+            "err:openxr:",
+            "err:winediag:",
+            "fixme:",
+            "ATTENTION: default value of option"
+        ];
+
+        foreach (string rawLine in logTail.Replace("\r\n", "\n").Split('\n'))
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0) continue;
+
+            bool isNoise = false;
+            foreach (string noise in ignoredNoisePrefixes)
+            {
+                if (line.Contains(noise, StringComparison.OrdinalIgnoreCase))
+                {
+                    isNoise = true;
+                    break;
+                }
+            }
+            if (isNoise) continue;
+
+            foreach (string marker in fatalMarkers)
+            {
+                if (line.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static bool ShouldAutoReportUncleanSession(
+        ActiveLaunchSessionRecord rec,
+        bool hasHardCrashArtifact,
+        bool hasFatalLogSignature)
+    {
+        if (string.Equals(rec.HostShutdownReason, "app_update_restart", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        return hasHardCrashArtifact || hasFatalLogSignature;
+    }
+
+    public static string ReadLogTailForSession(HandheldStorageManager storage, string gameId, int maxBytes = 64 * 1024)
+    {
+        try
+        {
+            string logPath = storage.GetGameLogPath(gameId);
+            if (!File.Exists(logPath)) return "";
+            return ReadTail(logPath, maxBytes);
+        }
+        catch
+        {
+            return "";
         }
     }
 

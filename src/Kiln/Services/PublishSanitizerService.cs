@@ -973,21 +973,20 @@ public static partial class PublishSanitizerService
                 {
                     int files = ac.TryGetProperty("files", out var v1) ? v1.GetInt32() : 0;
                     int lines = ac.TryGetProperty("lines", out var v2) ? v2.GetInt32() : 0;
-                    int lint = ac.TryGetProperty("lint_findings", out var v3) ? v3.GetInt32() : 0;
-                    sb.AppendLine($"- **Source Units:** `{files}` C99 files (`{lines:N0}` lines, `{lint}` readability lint findings)");
+                    sb.AppendLine($"- {files:N0} files totaling {lines:N0} lines of code");
                 }
                 if (root.TryGetProperty("measures", out JsonElement meas))
                 {
                     int matchedFns = meas.TryGetProperty("matched_functions", out var m1) ? m1.GetInt32() : 0;
                     int namedFns = meas.TryGetProperty("named_functions", out var m2) ? m2.GetInt32() : 0;
-                    sb.AppendLine($"- **Functions & Symbols:** `{matchedFns:N0}` lifted functions / `{namedFns:N0}` named symbols");
+                    sb.AppendLine($"- {matchedFns:N0} functions with {namedFns:N0} symbols named");
                 }
                 if (root.TryGetProperty("readability", out JsonElement read))
                 {
                     int structs = read.TryGetProperty("recovered_structs", out var r1) ? r1.GetInt32() : 0;
                     int fields = read.TryGetProperty("named_fields", out var r2) ? r2.GetInt32() : 0;
                     int globals = read.TryGetProperty("named_globals", out var r3) ? r3.GetInt32() : 0;
-                    sb.AppendLine($"- **Recovered Types:** `{structs:N0}` structs, `{fields:N0}` named fields, `{globals:N0}` named globals");
+                    sb.AppendLine($"- {structs:N0} structs, {fields:N0} fields, {globals:N0} globals");
                 }
                 sb.AppendLine();
             }
@@ -1062,7 +1061,7 @@ public static partial class PublishSanitizerService
             .Replace("\"", "&quot;", StringComparison.Ordinal)
             .Replace("'", "&apos;", StringComparison.Ordinal);
 
-    private static string BuildBadgeSvg(string label, string value, string hexColor)
+    internal static string BuildBadgeSvg(string label, string value, string hexColor)
     {
         int lw = MeasureBadgeSegmentWidth(label);
         int vw = MeasureBadgeSegmentWidth(value);
@@ -1201,11 +1200,14 @@ public static partial class PublishSanitizerService
 
         if (hasSummary)
         {
-            sb.AppendLine("## Current Progress");
+            sb.AppendLine("## Kiln Decomp Progress");
             sb.AppendLine();
-            sb.AppendLine($"- **C99 Source Units:** `{files}` clean files (`{lines:N0}` lines, `{lint}` lint findings)");
-            sb.AppendLine($"- **Functions & Symbols:** `{matchedFns:N0}` semantic C99 functions / `{namedFns:N0}` named symbols");
-            sb.AppendLine($"- **Recovered Types:** `{structs:N0}` structs / `{fields:N0}` named fields / `{globals:N0}` named globals");
+            sb.AppendLine($"- {files:N0} files totaling {lines:N0} lines of code");
+            sb.AppendLine($"- {matchedFns:N0} functions with {namedFns:N0} symbols named");
+            if (structs > 0 || fields > 0 || globals > 0)
+            {
+                sb.AppendLine($"- {structs:N0} structs, {fields:N0} fields, {globals:N0} globals");
+            }
             sb.AppendLine();
         }
 

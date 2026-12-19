@@ -21,7 +21,7 @@ pc port/<RomName>/
 │   ├── memcard/                   <-- Folder memory card / virtual Controller Pak saves
 │   ├── port.log                   <-- Persistent runtime/crash/bug log (captured & viewable in Golem PC Port → Log)
 │   └── reports/                   <-- In-game F12 Bug Report bundles & unpacked/ triage trees
-├── out/                           <-- Built Windows executable (e.g. GamePort.exe + SDL2.dll)
+├── out/                           <-- Built Windows executable (e.g. GamePort.exe + SDL2.dll + drop rom here/README.txt)
 └── releases/                      <-- ROM-free distributable .zip packages
 ```
 
@@ -83,3 +83,7 @@ pc port/<RomName>/
 13. **Shared Versioned PS2 Core (`ps2-port-core`) & Automated Port Health Verification (`verify_port.ps1`):**
     - For PS2 ports, initialize and keep `port/` HAL/renderer/audio/mpeg2/dmac infrastructure synced from `toolchain/bundled/ps2-port-core/` via `powershell -NoProfile -ExecutionPolicy Bypass -File "R:\Golem\tools\sync_ps2_port_core.ps1" -Target "<pc_port_dir>" -Check|-Apply` (which preserves game-specific templates, `game/`, `userdata/`, and `mods/`, and refreshes UTC timestamps so Ninja never hits stale `.obj` issues).
     - After building any console PC port, run `powershell -NoProfile -ExecutionPolicy Bypass -File "R:\Golem\tools\verify_port.ps1" -PortDir "<pc_port_dir>"` (or click **Verify Port** in Golem UI) to validate x64 PE cleanliness, C99/C++20 `*_layouts.h` `_Static_assert` checks, CTest/`*_test.exe` unit tests, and clean `userdata/port.log` telemetry.
+14. **Standalone `drop rom here/` Folder, `README.txt` & Auto-Discovery Standard (All Console Systems: N64, PS1, PS2):**
+    - **Dual Launch Paths (Golem vs. Standalone):** Golem continues passing `--rom <path>` (N64/PS1) or `--disc <path>` (PS2) from its global ROMs folder (**Settings → General → Open ROMs Folder**) so Golem users never need to copy retail images into port folders. For **standalone** users running the port directly outside Golem, every console port ships a `drop rom here/` subfolder beside the executable containing `drop rom here/README.txt` (generated via `ReleaseBundlePacker.BuildDropRomHereReadme` for `win-x64/drop rom here/README.txt` and `linux-x64/drop rom here/README.txt` in RC bundles whenever not already present, and committed alongside published console repos in `golem_pc_port/drop rom here/README.txt`).
+    - **Standalone Auto-Discovery Priority:** On boot without `--rom`/`--disc` (or when `userdata/settings.json` has no valid saved path), ports scan `<exe_dir>/drop rom here/` (and its immediate subdirectories for PS2 extracted disc folders) automatically—matching valid retail images (`.z64`/`.v64`/`.n64` for N64, `.chd`/`.iso`/extracted disc folder for PS2, `.bin`/`.cue`/`.chd` for PS1) regardless of filename—and open them strictly read-only without modifying the original file.
+    - **ROM-Free Packaging Guarantee:** `ReleaseBundlePacker.ShouldSkipRuntimeFile` continues skipping all retail media files (`.z64`, `.v64`, `.n64`, `.iso`, `.chd`, `.bin`, `.cue`, `.img`) placed inside `drop rom here/` while preserving `drop rom here/README.txt` in release bundles and `file_index.json`.

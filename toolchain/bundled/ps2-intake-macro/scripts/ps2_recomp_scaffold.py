@@ -7,7 +7,7 @@ reference, and copies selected C++ function files (by address or function name)
 into `games/<Game Name>/decomp/src/` ready for semantic cleanup and modding.
 
 Usage:
-  python ps2_recomp_scaffold.py "R:/AI Coding/Decompilation/PlayStation 2/games/King's Field 4" --promote 00100008 0014A200
+  python ps2_recomp_scaffold.py "R:/Golem and Kiln/Kiln/semantic/King's Field IV" --promote 00100008 0014A200
 """
 
 from __future__ import annotations

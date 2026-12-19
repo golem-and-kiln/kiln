@@ -39,3 +39,6 @@ bool GolemOverlay_RenderThemeInspector(GolemOverlayState& st, bool* open);
 
 /* Push an auto-expiring toast notification onto st.hud.toasts. */
 void GolemOverlay_PushToast(GolemOverlayState& st, const char* text, uint32_t now_ms, int kind = 0, uint32_t duration_ms = 2400);
+
+/* Notify the overlay frame that the currently focused widget consumes Left D-Pad input (e.g. a secondary horizontal button or slider). */
+void GolemOverlay_NotifyFocusedItemConsumesLeft();

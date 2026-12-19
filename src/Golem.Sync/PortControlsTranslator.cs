@@ -438,10 +438,12 @@ public static class PortControlsTranslator
                 Entry("crouch", "Crouch", null, "C", "B"),
                 Entry("use", "Use / Interact", null, "F", "X"),
                 Entry("reload", "Reload", null, "R", "RB"),
-                Entry("next_weapon", "Next Weapon", null, "Scroll Up", "Y"),
-                Entry("prev_weapon", "Previous Weapon", null, "Scroll Down", "LB"),
+                Entry("next_weapon", "Next Weapon", null, "Scroll Up", "D-Pad Up"),
+                Entry("prev_weapon", "Previous Weapon", null, "Scroll Down", "D-Pad Down"),
                 Entry("next_gadget", "Next Equipment / Gadget", null, "X", "D-Pad Right"),
                 Entry("prev_gadget", "Previous Equipment / Gadget", null, "Z", "D-Pad Left"),
+                Entry("swap_weapon_gadget", "Swap Weapon / Equipment", null, "Q", "Y"),
+                Entry("punch", "Punch / Quick Melee", null, "V", "RS Click"),
                 Entry("objectives", "Objectives", null, "Tab", "Back / View"),
                 Entry("pause", "Pause / Menu", null, "Escape", "Start")
             ];

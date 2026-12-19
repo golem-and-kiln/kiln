@@ -784,6 +784,19 @@ public sealed class GolemBuildSyncService : IDisposable
         string? portDir = ResolveEffectivePortDir(proj, entry);
         bool isNativePc = entry?.IsNativePc == true
             || string.Equals(platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase);
+        if (isNativePc && entry?.Mods is { Count: > 0 })
+        {
+            foreach (ModProjectEntry mod in entry.Mods
+                .OrderByDescending(m => string.Equals(m.Status, "active", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(m => string.Equals(m.Origin, ModOriginIds.Pc, StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    ModWorkspaceService.TryAutoApplyWorkshopPatcher(mod, msg => ActivityLog?.Invoke(msg));
+                }
+                catch { }
+            }
+        }
         string? romPath = ResolveEffectiveRomPath(proj, entry, portDir, isNativePc);
         PortTargetDiscovery targets = DiscoverEffectivePortTargets(proj, entry, portDir, platform);
 
@@ -1186,15 +1199,29 @@ public sealed class GolemBuildSyncService : IDisposable
                     || string.Equals(m.Origin, ModOriginIds.ConsolePort, StringComparison.OrdinalIgnoreCase)
                     || entry.Snapshot is null)
                 .OrderByDescending(m => string.Equals(m.Status, "active", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(m => string.Equals(m.Origin, ModOriginIds.Pc, StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(m => string.Equals(m.Origin, ModOriginIds.ConsolePort, StringComparison.OrdinalIgnoreCase))
+                .ThenBy(m => string.Equals(m.Origin, ModOriginIds.Patcher, StringComparison.OrdinalIgnoreCase))
                 .ThenBy(m => m.Title, StringComparer.OrdinalIgnoreCase);
 
+            string? fallbackUtilityExe = null;
+            string? fallbackUtilityRoot = null;
             foreach (ModProjectEntry mod in orderedMods)
             {
                 if (TryResolveExeInsideRoot(mod.ModdedPath, mod.ExeRelativePath, mod.Title, out string exeFull, out string fullRoot))
                 {
+                    if (PcGameDeployService.IsUtilityExeName(Path.GetFileName(exeFull)))
+                    {
+                        fallbackUtilityExe ??= exeFull;
+                        fallbackUtilityRoot ??= fullRoot;
+                        continue;
+                    }
                     return (exeFull, fullRoot);
                 }
+            }
+            if (!string.IsNullOrWhiteSpace(fallbackUtilityExe) && !string.IsNullOrWhiteSpace(fallbackUtilityRoot))
+            {
+                return (fallbackUtilityExe, fallbackUtilityRoot);
             }
         }
 

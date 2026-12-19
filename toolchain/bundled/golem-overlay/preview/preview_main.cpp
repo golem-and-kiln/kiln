@@ -835,6 +835,9 @@ void run_screenshot_suite(PreviewApp& app, const std::filesystem::path& out_dir)
     app.st.mods.pending_reload = true;
     snap("04_mods_reload.png");
 
+    app.st.active_tab = GolemOverlayTab::System;
+    snap("08_system_appearance.png");
+
     app.menu_open = false;
     open_preview_bug_modal(app);
     snap("05_bug_report.png");

@@ -90,12 +90,17 @@ public partial class MainWindow : Window
     private FileSystemWatcher? _stateWatcher;
     private DispatcherTimer? _pollTimer;
     private DispatcherTimer? _autoRunPromptResetTimer;
+    private Control? _homeTopbarToolbar;
+    private Control? _blueprintsTopbarToolbar;
+    private Control? _bugReportsTopbarToolbar;
+    private Control? _gddsTopbarToolbar;
 
     public MainWindow() : this(null, null, null) { }
 
     public MainWindow(string? initialPlatform, string? initialGame, string? explicitHubRoot)
     {
         InitializeComponent();
+        MountWorkspaceTopbarToolbars();
         TryLoadWindowIcon();
         _gameMoreOptionsFlyout.Opening += OnMoreOptionsFlyoutOpening;
         GameMoreOptionsBtn.Flyout = _gameMoreOptionsFlyout;
@@ -542,6 +547,7 @@ public partial class MainWindow : Window
                         host.CanvasView.ShowActionFeedback("Decomp folder not found");
                     }
                 };
+                host.CanvasView.ActionFeedbackRequested += msg => GameDetailWorkspaceHost.ShowHeaderActionFeedback(msg);
                 host.CanvasView.GeneratePromptRequested += async snap =>
                 {
                     string? notes = null;
@@ -699,8 +705,42 @@ public partial class MainWindow : Window
         {
             if (PublishedWorkspaceService.SetPublishedFinished(entry.PublishedRepo, isFinished))
             {
+                PublishedWorkspaceService.RefreshPublishedStatusBadges(entry);
+                if (!App.SelfTestArg)
+                {
+                    _ = PublishedWorkspaceService.SyncGitHubRepoChannelTopicsAsync(
+                        entry.PublishedRepo,
+                        entry.PublishedRepo?.BadgePlayable == true || isFinished,
+                        isFinished);
+                }
                 LibraryHomeWorkspaceHost.ForceRefreshCards();
             }
+        };
+        LibraryHomeWorkspaceHost.CustomCardLabelChanged += (entry, label) =>
+        {
+            GameMetadataRecord rec = _metadataService.GetOrCreate(entry.GameKey);
+            rec.CustomCardLabel = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+            _metadataService.SaveRecord(rec);
+            entry.Metadata = rec;
+            if (PublishedWorkspaceService.IsUnifiedDecompPortRepo(entry.PublishedRepo))
+            {
+                bool isPlayable = Views.LibraryHomeWorkspaceView.IsCustomInProgressLabel(rec.CustomCardLabel)
+                    || entry.IsPlayableOnGitHub;
+                PublishedWorkspaceService.SetPublishedBadgeFlags(
+                    entry.PublishedRepo,
+                    playable: isPlayable,
+                    finished: null,
+                    decompPercent: entry.DecompPercent,
+                    pcPortPercent: entry.PcPortPercent);
+                if (!App.SelfTestArg)
+                {
+                    _ = PublishedWorkspaceService.SyncGitHubRepoChannelTopicsAsync(
+                        entry.PublishedRepo,
+                        isPlayable,
+                        entry.PublishedRepo?.BadgeFinished == true || entry.IsPlayableOnGitHub);
+                }
+            }
+            LibraryHomeWorkspaceHost.ForceRefreshCards();
         };
 
         GameDetailWorkspaceHost.ActiveTabChanged += tab =>
@@ -1125,7 +1165,11 @@ public partial class MainWindow : Window
         BindActiveWorkspace(isBackgroundPoll, skipUnifiedCatalog, deferHiddenViews);
     }
 
-    private void BindActiveWorkspace(bool isBackgroundPoll = false, bool skipUnifiedCatalog = false, bool deferHiddenViews = false)
+    private void BindActiveWorkspace(
+        bool isBackgroundPoll = false,
+        bool skipUnifiedCatalog = false,
+        bool deferHiddenViews = false,
+        bool resetBugReportSelection = false)
     {
         if (!skipUnifiedCatalog && (!isBackgroundPoll || _activeViewId == ViewHome || _activeViewId == ViewGameDetail))
         {
@@ -1163,7 +1207,15 @@ public partial class MainWindow : Window
         }
         if ((!isBackgroundPoll && !deferHiddenViews) || _activeViewId == ViewBugReports)
         {
-            BugReportsWorkspaceHost.Bind(_resolvedProjects, _cachedBugReports, skipIfUnchanged: isBackgroundPoll);
+            if (resetBugReportSelection && _isInitialized && _resolvedProjects.Count > 0)
+            {
+                _cachedBugReports = PortBugReportService.ScanAllProjects(_resolvedProjects);
+            }
+            BugReportsWorkspaceHost.Bind(
+                _resolvedProjects,
+                _cachedBugReports,
+                skipIfUnchanged: isBackgroundPoll && !resetBugReportSelection,
+                selectNewest: resetBugReportSelection);
         }
         else if (_cachedBugReports is not null)
         {
@@ -1271,7 +1323,7 @@ public partial class MainWindow : Window
             GddsWorkspaceHost.Bind(_workspaceRegistry.GolemRoot, skipIfUnchanged: true);
         }
 
-        BindActiveWorkspace(isBackgroundPoll: true);
+        BindActiveWorkspace(isBackgroundPoll: true, resetBugReportSelection: norm == ViewBugReports);
         UpdateSidebarVisuals();
         UpdateBackButtonState();
         if (persist)
@@ -1332,6 +1384,11 @@ public partial class MainWindow : Window
         HomeTopActionsPanel.IsVisible = _activeViewId == ViewHome;
         ReferenceTopActionsPanel.IsVisible = _activeViewId == ViewReferenceLibrary;
         BlueprintsTopActionsPanel.IsVisible = _activeViewId == ViewBlueprints;
+        BugReportsTopActionsPanel.IsVisible = _activeViewId == ViewBugReports;
+        if (_homeTopbarToolbar is not null) _homeTopbarToolbar.IsVisible = _activeViewId == ViewHome;
+        if (_blueprintsTopbarToolbar is not null) _blueprintsTopbarToolbar.IsVisible = _activeViewId == ViewBlueprints;
+        if (_bugReportsTopbarToolbar is not null) _bugReportsTopbarToolbar.IsVisible = _activeViewId == ViewBugReports;
+        if (_gddsTopbarToolbar is not null) _gddsTopbarToolbar.IsVisible = _activeViewId == ViewGdds;
 
         bool homeActive = _activeViewId is ViewHome or ViewGameDetail;
         bool referenceActive = _activeViewId is ViewReferenceLibrary or ViewReferenceDetail;
@@ -1388,8 +1445,27 @@ public partial class MainWindow : Window
     private void OnTopRefLinkFolderClicked(object? sender, RoutedEventArgs e)
         => _ = AddReferenceFolderInteractiveAsync();
 
+    private void MountWorkspaceTopbarToolbars()
+    {
+        Control? Mount(Control? bar)
+        {
+            if (bar is null) return null;
+            bar.IsVisible = false;
+            TopbarCenterHost.Children.Add(bar);
+            return bar;
+        }
+
+        _homeTopbarToolbar = Mount(LibraryHomeWorkspaceHost.TakeTopbarToolbar());
+        _blueprintsTopbarToolbar = Mount(BlueprintsWorkspaceHost.TakeTopbarToolbar());
+        _bugReportsTopbarToolbar = Mount(BugReportsWorkspaceHost.TakeTopbarToolbar());
+        _gddsTopbarToolbar = Mount(GddsWorkspaceHost.TakeTopbarToolbar());
+    }
+
     private void OnTopBlueprintsNewClicked(object? sender, RoutedEventArgs e)
         => BlueprintsWorkspaceHost.OpenNewBlueprintModal();
+
+    private void OnTopBugReportsFolderClicked(object? sender, RoutedEventArgs e)
+        => BugReportsWorkspaceHost.OpenReportsFolder();
 
     public void OpenGameDetail(
         UnifiedGameEntry entry,
@@ -1726,6 +1802,23 @@ public partial class MainWindow : Window
                     catch { }
                 };
                 _gameMoreOptionsFlyout.Items.Add(appraiseItem);
+            }
+            if (activeTab == Views.GameDetailWorkspaceView.TabPcPort && !game.IsNativePc)
+            {
+                var verifyPortItem = new MenuItem
+                {
+                    Header = "Verify Port",
+                    IsEnabled = PortWorkspaceHost.CanVerifyPort
+                };
+                verifyPortItem.Click += (_, _) => PortWorkspaceHost.TriggerVerifyPort();
+                _gameMoreOptionsFlyout.Items.Add(verifyPortItem);
+
+                var pushHandheldItem = new MenuItem
+                {
+                    Header = "Push to Handheld"
+                };
+                pushHandheldItem.Click += (_, _) => PortWorkspaceHost.TriggerPushToHandheld();
+                _gameMoreOptionsFlyout.Items.Add(pushHandheldItem);
             }
             _gameMoreOptionsFlyout.Items.Add(new Separator());
         }
@@ -2519,6 +2612,7 @@ public partial class MainWindow : Window
 
         SteamGridDbService.RunSelfTest();
         DecompProgressEstimator.RunSelfTest();
+        DecompPaceTrackerService.RunSelfTest();
         TransferPhaseBudget.RunSelfTest();
         SmartGameIntakeService.RunSelfTest();
 
@@ -2559,9 +2653,29 @@ public partial class MainWindow : Window
             LibraryHomeWorkspaceHost.SetSearchQuery("");
             UpdateLayout();
 
-            if (LibraryHomeWorkspaceHost.ActiveSortMode != "status" || !LibraryHomeWorkspaceHost.IsSortAscending)
+            if (LibraryHomeWorkspaceHost.ActiveSortMode != "progress" || LibraryHomeWorkspaceHost.IsSortAscending)
             {
-                throw new InvalidOperationException($"LibraryHomeWorkspaceHost should default to Working ↓ ('status', ascending=true), got mode='{LibraryHomeWorkspaceHost.ActiveSortMode}', asc={LibraryHomeWorkspaceHost.IsSortAscending}.");
+                throw new InvalidOperationException($"LibraryHomeWorkspaceHost should default to Progress ↓ ('progress', ascending=false), got mode='{LibraryHomeWorkspaceHost.ActiveSortMode}', asc={LibraryHomeWorkspaceHost.IsSortAscending}.");
+            }
+
+            StackPanel? toolbarPanel = TopbarCenterHost.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault(p => string.Equals(p.Name, "HomeToolbarPanel", StringComparison.Ordinal));
+            ComboBox? consoleCombo = TopbarCenterHost.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => string.Equals(c.Name, "ConsoleFilterCombo", StringComparison.Ordinal));
+            Button? resetBtn = TopbarCenterHost.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => string.Equals(b.Name, "ResetFiltersBtn", StringComparison.Ordinal));
+            if (toolbarPanel is null
+                || !toolbarPanel.IsVisible
+                || toolbarPanel.HorizontalAlignment != Avalonia.Layout.HorizontalAlignment.Center
+                || consoleCombo is null
+                || resetBtn is null
+                || LibraryHomeWorkspaceHost.GetVisualDescendants().OfType<StackPanel>().Any(p => string.Equals(p.Name, "HomeToolbarPanel", StringComparison.Ordinal))
+                || LibraryHomeWorkspaceHost.GetVisualDescendants().OfType<TextBlock>().Any(tb => string.Equals(tb.Name, "LibraryCountText", StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException("HomeToolbarPanel should be mounted & centered in TopbarCenterHost with ConsoleFilterCombo, ResetFiltersBtn, and no LibraryCountText.");
+            }
+            if (_blueprintsTopbarToolbar is null || !TopbarCenterHost.Children.Contains(_blueprintsTopbarToolbar)
+                || _bugReportsTopbarToolbar is null || !TopbarCenterHost.Children.Contains(_bugReportsTopbarToolbar)
+                || _gddsTopbarToolbar is null || !TopbarCenterHost.Children.Contains(_gddsTopbarToolbar))
+            {
+                throw new InvalidOperationException("Blueprints, Bug Reports, and GDDS toolbars must be mounted in TopbarCenterHost.");
             }
 
             LibraryHomeWorkspaceHost.ToggleSortMode("title");
@@ -2578,49 +2692,47 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("LibraryHomeWorkspaceHost title sort toggle did not reverse direction.");
             }
 
-            LibraryHomeWorkspaceHost.ToggleSortMode("console");
-            if (LibraryHomeWorkspaceHost.ActiveSortMode != "console" || !LibraryHomeWorkspaceHost.IsSortAscending)
-                throw new InvalidOperationException("LibraryHomeWorkspaceHost console sort should default ascending.");
-            LibraryHomeWorkspaceHost.ToggleSortMode("console");
-            if (LibraryHomeWorkspaceHost.IsSortAscending)
-                throw new InvalidOperationException("LibraryHomeWorkspaceHost console sort second click should reverse.");
-
-            LibraryHomeWorkspaceHost.ToggleSortMode("decomp");
+            LibraryHomeWorkspaceHost.ToggleSortMode("progress");
             UpdateLayout();
-            if (LibraryHomeWorkspaceHost.ActiveSortMode != "decomp" || LibraryHomeWorkspaceHost.IsSortAscending)
-                throw new InvalidOperationException("LibraryHomeWorkspaceHost decomp sort should default descending.");
+            if (LibraryHomeWorkspaceHost.ActiveSortMode != "progress" || LibraryHomeWorkspaceHost.IsSortAscending)
+                throw new InvalidOperationException("LibraryHomeWorkspaceHost progress sort should default descending.");
 
-            // Verify Decomp sort tier ordering: Golem Complete (3) -> custom text (2) -> in-progress bar (1) -> empty bar (0)
-            var decompOrderedEntries = LibraryHomeWorkspaceHost.GetRenderedTitles()
+            // Verify Progress descending order: Finished ★ (5) -> In-Progress (4) -> Mod Ready (3) -> Decomp 100% (2) -> Partial (1) -> 0% (0)
+            var progressOrderedEntries = LibraryHomeWorkspaceHost.GetRenderedTitles()
                 .Select(t => _unifiedGames.First(g => string.Equals(g.DisplayTitle, t, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
-            int maxTierSeen = int.MaxValue;
-            double prevBarPct = double.MaxValue;
-            foreach (UnifiedGameEntry entry in decompOrderedEntries)
+            int lastInProgressIdx = progressOrderedEntries.FindLastIndex(g => !g.IsPlayableOnGitHub && Views.LibraryHomeWorkspaceView.IsCustomInProgressLabel(g.CustomCardLabel));
+            int firstModReadyIdx = progressOrderedEntries.FindIndex(g => !g.IsPlayableOnGitHub && !g.HasCustomCardLabel && Views.LibraryHomeWorkspaceView.IsModReadyCard(g));
+            if (lastInProgressIdx >= 0 && firstModReadyIdx >= 0 && lastInProgressIdx > firstModReadyIdx)
             {
-                int tier = Views.LibraryHomeWorkspaceView.GetDecompSortTier(entry);
+                throw new InvalidOperationException(
+                    $"Expected all In-Progress cards before Mod Ready cards under default Progress ↓ (lastInProgress={lastInProgressIdx}, firstModReady={firstModReadyIdx}).");
+            }
+            int maxTierSeen = int.MaxValue;
+            double prevProgressScore = double.MaxValue;
+            foreach (UnifiedGameEntry entry in progressOrderedEntries)
+            {
+                int tier = Views.LibraryHomeWorkspaceView.GetProgressSortTier(entry);
+                double score = Views.LibraryHomeWorkspaceView.GetProgressSortScore(entry);
                 if (tier > maxTierSeen)
                 {
                     throw new InvalidOperationException(
-                        $"Decomp descending sort tier order violated at '{entry.DisplayTitle}' (tier {tier} after tier {maxTierSeen}).");
+                        $"Progress descending sort tier order violated at '{entry.DisplayTitle}' (tier {tier} after tier {maxTierSeen}).");
                 }
                 if (tier < maxTierSeen)
                 {
                     maxTierSeen = tier;
-                    prevBarPct = double.MaxValue;
+                    prevProgressScore = double.MaxValue;
                 }
-                if (tier == 1)
+                if (score > prevProgressScore + 0.01)
                 {
-                    if (entry.DecompPercent > prevBarPct + 0.01)
-                    {
-                        throw new InvalidOperationException(
-                            $"Decomp bar percentage sort violated at '{entry.DisplayTitle}' ({entry.DecompPercent:0.0}% after {prevBarPct:0.0}%).");
-                    }
-                    prevBarPct = entry.DecompPercent;
+                    throw new InvalidOperationException(
+                        $"Progress descending score order violated at '{entry.DisplayTitle}' ({score:0.0} after {prevProgressScore:0.0}).");
                 }
+                prevProgressScore = score;
             }
 
-            // Verify "Golem Complete" label renders on 100% Golem decomp cards and no "0%" bar labels appear
+            // Verify "Kiln Complete" label renders on 100% Kiln decomp cards and no "0%" bar labels appear
             var barPercentLabels = LibraryHomeWorkspaceHost.GetVisualDescendants()
                 .OfType<TextBlock>()
                 .Where(tb => string.Equals(tb.Name, "BarPercentText", StringComparison.Ordinal))
@@ -2655,115 +2767,58 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException($"Home card '{footerWithTitle.Tag}' should not render a footer title under the cover.");
             }
-            if (_unifiedGames.Any(g => Views.LibraryHomeWorkspaceView.IsGolemCompleteDecomp(g) && !Views.LibraryHomeWorkspaceView.IsModReadyCard(g))
+            if (_unifiedGames.Any(g => Views.LibraryHomeWorkspaceView.IsKilnCompleteDecomp(g) && !Views.LibraryHomeWorkspaceView.IsModReadyCard(g))
                 && !LibraryHomeWorkspaceHost.GetVisualDescendants()
                     .OfType<TextBlock>()
-                    .Any(tb => string.Equals(tb.Name, "GolemCompleteLabel", StringComparison.Ordinal)
-                               && string.Equals(tb.Text, "Golem Complete", StringComparison.Ordinal)))
+                    .Any(tb => string.Equals(tb.Name, "KilnCompleteLabel", StringComparison.Ordinal)
+                               && string.Equals(tb.Text, "Kiln Complete", StringComparison.Ordinal)))
             {
-                throw new InvalidOperationException("Expected 'Golem Complete' label on non-ModReady 100% Golem decomp cover cards.");
+                throw new InvalidOperationException("Expected 'Kiln Complete' label on non-ModReady 100% Kiln decomp cover cards.");
             }
-            if (_unifiedGames.Any(Views.LibraryHomeWorkspaceView.IsModReadyCard)
+            if (_unifiedGames.Any(g => Views.LibraryHomeWorkspaceView.IsModReadyCard(g) && !g.HasCustomCardLabel)
                 && !LibraryHomeWorkspaceHost.GetVisualDescendants()
                     .OfType<TextBlock>()
                     .Any(tb => string.Equals(tb.Name, "ModReadyLabel", StringComparison.Ordinal)
                                && string.Equals(tb.Text, "Mod Ready", StringComparison.Ordinal)))
             {
-                throw new InvalidOperationException("Expected yellow 'Mod Ready' label on Golem Complete + 100% PC Ported cover cards.");
+                throw new InvalidOperationException("Expected yellow 'Mod Ready' label on Kiln Complete + 100% PC Ported cover cards.");
             }
 
-            LibraryHomeWorkspaceHost.ToggleSortMode("decomp");
+            LibraryHomeWorkspaceHost.ToggleSortMode("progress");
             if (!LibraryHomeWorkspaceHost.IsSortAscending)
-                throw new InvalidOperationException("LibraryHomeWorkspaceHost decomp sort second click should reverse.");
+                throw new InvalidOperationException("LibraryHomeWorkspaceHost progress sort second click should reverse to ascending.");
+            TextBlock? progressArrowTb = TopbarCenterHost.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(tb => string.Equals(tb.Name, "SortProgressArrow", StringComparison.Ordinal));
+            if (!string.Equals(progressArrowTb?.Text, "↑", StringComparison.Ordinal))
+                throw new InvalidOperationException($"Expected Progress sort arrow '↑' when ascending, got '{progressArrowTb?.Text}'.");
 
-            LibraryHomeWorkspaceHost.ToggleSortMode("port");
-            if (LibraryHomeWorkspaceHost.ActiveSortMode != "port" || LibraryHomeWorkspaceHost.IsSortAscending)
-                throw new InvalidOperationException("LibraryHomeWorkspaceHost PC port sort should default descending.");
-            LibraryHomeWorkspaceHost.ToggleSortMode("port");
-            if (!LibraryHomeWorkspaceHost.IsSortAscending)
-                throw new InvalidOperationException("LibraryHomeWorkspaceHost PC port sort second click should reverse.");
-
-            // 5th sort button: Working (hollow star) -> Finished (solid star) -> Untouched (no star, locked at bottom)
-            foreach (UnifiedGameEntry entry in _unifiedGames)
+            LibraryHomeWorkspaceHost.SetConsoleFilter("n64");
+            UpdateLayout();
+            var n64Titles = LibraryHomeWorkspaceHost.GetRenderedTitles();
+            int expectedN64Count = _unifiedGames.Count(g => string.Equals(g.Platform, PlatformIds.N64, StringComparison.OrdinalIgnoreCase));
+            if (n64Titles.Count != expectedN64Count
+                || n64Titles.Any(t => !string.Equals(_unifiedGames.First(g => string.Equals(g.DisplayTitle, t, StringComparison.OrdinalIgnoreCase)).Platform, PlatformIds.N64, StringComparison.OrdinalIgnoreCase)))
             {
-                Models.GameWorkStatus expectedStatus = entry.IsPlayableOnGitHub
-                    ? Models.GameWorkStatus.Finished
-                    : (entry.IsPublishedOnGitHub ? Models.GameWorkStatus.Working : Models.GameWorkStatus.Untouched);
-                if (entry.WorkStatus != expectedStatus)
-                {
-                    throw new InvalidOperationException(
-                        $"WorkStatus mismatch for '{entry.DisplayTitle}': expected {expectedStatus}, got {entry.WorkStatus}.");
-                }
+                throw new InvalidOperationException($"Console filter 'n64' mismatch (got {n64Titles.Count}, expected {expectedN64Count}).");
             }
-
-            void AssertStatusPartition(bool expectWorkingFirst, string phaseLabel)
+            LibraryHomeWorkspaceHost.SetSearchQuery("007");
+            UpdateLayout();
+            if (LibraryHomeWorkspaceHost.RenderedCardCount != 1)
             {
-                var orderedEntries = LibraryHomeWorkspaceHost.GetRenderedTitles()
-                    .Select(t => _unifiedGames.First(g => string.Equals(g.DisplayTitle, t, StringComparison.OrdinalIgnoreCase)))
-                    .ToList();
-                int stage = 0; // 0=primary star group, 1=secondary star group, 2=unstarred untouched
-                foreach (UnifiedGameEntry entry in orderedEntries)
-                {
-                    Models.GameWorkStatus st = entry.WorkStatus;
-                    if (st == Models.GameWorkStatus.Untouched)
-                    {
-                        if (entry.IsPublishedOnGitHub)
-                        {
-                            throw new InvalidOperationException($"Published game '{entry.DisplayTitle}' was classified Untouched during {phaseLabel}.");
-                        }
-                        stage = 2;
-                        continue;
-                    }
-                    if (!entry.IsPublishedOnGitHub)
-                    {
-                        throw new InvalidOperationException($"Unstarred game '{entry.DisplayTitle}' appeared as {st} during {phaseLabel}.");
-                    }
-                    if (stage == 2)
-                    {
-                        throw new InvalidOperationException($"Unstarred game appeared above starred game '{entry.DisplayTitle}' during {phaseLabel}.");
-                    }
-                    bool isPrimary = expectWorkingFirst
-                        ? st == Models.GameWorkStatus.Working
-                        : st == Models.GameWorkStatus.Finished;
-                    if (isPrimary && stage > 0)
-                    {
-                        throw new InvalidOperationException($"Primary status game '{entry.DisplayTitle}' appeared out of order during {phaseLabel}.");
-                    }
-                    if (!isPrimary)
-                    {
-                        stage = Math.Max(stage, 1);
-                    }
-                }
+                throw new InvalidOperationException($"Expected N64 + '007' to yield 1 card, got {LibraryHomeWorkspaceHost.RenderedCardCount}.");
             }
-
-            LibraryHomeWorkspaceHost.ToggleSortMode("status");
+            LibraryHomeWorkspaceHost.ResetFilters();
             UpdateLayout();
-            TextBlock? statusSortLabel = LibraryHomeWorkspaceHost.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(tb => string.Equals(tb.Name, "SortStatusText", StringComparison.Ordinal));
-            if (LibraryHomeWorkspaceHost.ActiveSortMode != "status" || !LibraryHomeWorkspaceHost.IsSortAscending || !string.Equals(statusSortLabel?.Text, "Working", StringComparison.Ordinal))
-                throw new InvalidOperationException($"Status sort click 1 expected mode='status', Working top (label='{statusSortLabel?.Text}').");
-            AssertStatusPartition(expectWorkingFirst: true, "Working sort");
-
-            LibraryHomeWorkspaceHost.ToggleSortMode("status");
-            UpdateLayout();
-            if (LibraryHomeWorkspaceHost.ActiveSortMode != "status" || LibraryHomeWorkspaceHost.IsSortAscending || !string.Equals(statusSortLabel?.Text, "Finished", StringComparison.Ordinal))
-                throw new InvalidOperationException($"Status sort click 2 expected Finished top (label='{statusSortLabel?.Text}').");
-            AssertStatusPartition(expectWorkingFirst: false, "Finished sort");
-            Console.WriteLine("[self-test] Working / Finished sort button (starred contiguous, Untouched locked at bottom) (OK)");
-
-            LibraryHomeWorkspaceHost.SetSortMode("status", ascending: true);
-            UpdateLayout();
-            if (search007Count < 1 || LibraryHomeWorkspaceHost.RenderedCardCount != allRendered)
+            if (!string.IsNullOrEmpty(LibraryHomeWorkspaceHost.ActiveConsoleFilter)
+                || LibraryHomeWorkspaceHost.ActiveSortMode != "progress"
+                || LibraryHomeWorkspaceHost.IsSortAscending
+                || LibraryHomeWorkspaceHost.RenderedCardCount != allRendered
+                || search007Count < 1)
             {
-                throw new InvalidOperationException($"LibraryHomeWorkspaceHost sort/search check failed (all={allRendered}, 007={search007Count}, restored={LibraryHomeWorkspaceHost.RenderedCardCount}).");
+                throw new InvalidOperationException($"LibraryHomeWorkspaceHost ResetFilters check failed (all={allRendered}, restored={LibraryHomeWorkspaceHost.RenderedCardCount}, console='{LibraryHomeWorkspaceHost.ActiveConsoleFilter}', sort='{LibraryHomeWorkspaceHost.ActiveSortMode}', asc={LibraryHomeWorkspaceHost.IsSortAscending}).");
             }
             if (LibraryHomeWorkspaceHost.GetVisualDescendants().OfType<Button>().Any(b => string.Equals(b.Name, "HomeScrapeMissingBtn", StringComparison.Ordinal) || string.Equals(b.Content?.ToString(), "Scrape Missing", StringComparison.Ordinal)))
             {
                 throw new InvalidOperationException("LibraryHomeWorkspaceHost should not show 'Scrape Missing' button.");
-            }
-            TextBlock? countTb = LibraryHomeWorkspaceHost.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(tb => string.Equals(tb.Name, "LibraryCountText", StringComparison.Ordinal));
-            if (countTb is null || !countTb.IsVisible || !(countTb.Text ?? "").Contains("game", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException($"LibraryHomeWorkspaceHost should display game count in LibraryCountText, got '{countTb?.Text ?? "null"}'.");
             }
             List<string> cardOverlayTexts = LibraryHomeWorkspaceHost
                 .GetVisualDescendants()
@@ -2777,39 +2832,21 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException($"Game cover cards should not render console or year badges on covers: [{string.Join(", ", cardOverlayTexts)}].");
             }
-            Console.WriteLine($"[self-test] Home 2:3 cover grid ({allRendered} unified games, sort buttons + search, clean covers, count label) (OK)");
-
-            bool hasFarCryLeakRef = _referenceEntries.Any(r =>
-                !r.IsMissing
-                && string.Equals(r.Platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(r.MaterialType, "Leaked source code", StringComparison.OrdinalIgnoreCase)
-                && r.Title.Contains("Far Cry", StringComparison.OrdinalIgnoreCase));
-            UnifiedGameEntry? farCryEntry = _unifiedGames.FirstOrDefault(g =>
-                string.Equals(g.GameKey, "far-cry", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(g.Platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase));
-            if (hasFarCryLeakRef && farCryEntry is not null && !farCryEntry.HasSourceLeakReference)
+            if (LibraryHomeWorkspaceHost.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("gameCoverCardBtn")).Any(b => ToolTip.GetTip(b) is not null))
             {
-                throw new InvalidOperationException("Far Cry PC entry should attach matching Leaked source code reference.");
+                throw new InvalidOperationException("Home game cover cards should not attach hover tooltips.");
             }
-            if (_unifiedGames.Any(g => !ReferenceEquals(g, farCryEntry) && g.HasSourceLeakReference && !string.Equals(g.SourceLeakReference?.MaterialType, "Leaked source code", StringComparison.OrdinalIgnoreCase)))
+            Console.WriteLine($"[self-test] Home 2:3 cover grid ({allRendered} unified games, centered Title + Progress + Console dropdown + Reset, clean covers) (OK)");
+
+            if (_unifiedGames.Any(g => string.Equals(g.GameKey, "far-cry", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("Far Cry must be removed and must not appear in unified games.");
+            }
+            if (_unifiedGames.Any(g => g.HasSourceLeakReference && !string.Equals(g.SourceLeakReference?.MaterialType, "Leaked source code", StringComparison.OrdinalIgnoreCase)))
             {
                 throw new InvalidOperationException("Unexpected SourceLeakReference attached to unrelated game.");
             }
-            if (farCryEntry is not null && farCryEntry.HasSourceLeakReference)
-            {
-                OpenGameDetail(farCryEntry, Views.GameDetailWorkspaceView.TabDecomp, pushHistory: false);
-                UpdateLayout();
-                if (!GameDetailWorkspaceHost.IsSourceLeakPanelVisible
-                    || GameDetailWorkspaceHost.SourceLeakVisibleItemCount <= 0
-                    || GameDetailWorkspaceHost.CurrentHeaderActionKind != Views.GameHeaderActionKind.LaunchGame)
-                {
-                    throw new InvalidOperationException(
-                        $"Far Cry Decomp tab should show SourceLeakPanel with files and LaunchGame header action (visible={GameDetailWorkspaceHost.IsSourceLeakPanelVisible}, items={GameDetailWorkspaceHost.SourceLeakVisibleItemCount}, action={GameDetailWorkspaceHost.CurrentHeaderActionKind}).");
-                }
-                SelectWorkspaceView(ViewHome, persist: false);
-                UpdateLayout();
-                Console.WriteLine($"[self-test] Far Cry PC source leak explorer & LaunchGame action ('{farCryEntry.SourceLeakReference!.Title}', {GameDetailWorkspaceHost.SourceLeakVisibleItemCount} items) (OK)");
-            }
+            Console.WriteLine("[self-test] Far Cry removed from unified games & SourceLeakReference guard (OK)");
 
             // Smart ROM title filtering verification
             var cleanTitleExpectations = new (string Raw, string Expected)[]
@@ -2868,9 +2905,10 @@ public partial class MainWindow : Window
                         $"King's Field IV expected byte-match + holyland 100%, got byteMatch={kf4Entry.HasByteMatchReference}, port='{kf4Entry.ExternalPcPortName}', decomp={kf4Entry.DecompPercent}, pcPort={kf4Entry.PcPortPercent}.");
                 }
                 List<string> kf4Card = GetHomeCardTexts(FindHomeCardBtn(kf4Entry.DisplayTitle));
-                if (!kf4Card.Contains("Mod Ready", StringComparer.Ordinal))
+                string expectedKf4Label = kf4Entry.CustomCardLabel ?? "Mod Ready";
+                if (!kf4Card.Contains(expectedKf4Label, StringComparer.Ordinal))
                 {
-                    throw new InvalidOperationException($"King's Field IV Home card missing 'Mod Ready' label: [{string.Join(", ", kf4Card)}].");
+                    throw new InvalidOperationException($"King's Field IV Home card missing '{expectedKf4Label}' label: [{string.Join(", ", kf4Card)}].");
                 }
             }
 
@@ -2888,9 +2926,32 @@ public partial class MainWindow : Window
                         $"Silent Hill expected byte-match + Silent Hill PC 100%, got byteMatch={sh1Entry.HasByteMatchReference}, port='{sh1Entry.ExternalPcPortName}', decomp={sh1Entry.DecompPercent}, pcPort={sh1Entry.PcPortPercent}.");
                 }
                 List<string> sh1Card = GetHomeCardTexts(FindHomeCardBtn(sh1Entry.DisplayTitle));
-                if (!sh1Card.Contains("Mod Ready", StringComparer.Ordinal))
+                string expectedSh1Label = sh1Entry.CustomCardLabel ?? "Mod Ready";
+                if (!sh1Card.Contains(expectedSh1Label, StringComparer.Ordinal))
                 {
-                    throw new InvalidOperationException($"Silent Hill Home card missing 'Mod Ready' label: [{string.Join(", ", sh1Card)}].");
+                    throw new InvalidOperationException($"Silent Hill Home card missing '{expectedSh1Label}' label: [{string.Join(", ", sh1Card)}].");
+                }
+            }
+
+            foreach (string inProgKey in new[] { "007-the-world-is-not-enough", "castlevania-legacy-of-darkness-u", "silent-hill", "king-s-field-iv" })
+            {
+                UnifiedGameEntry? inProgEntry = _unifiedGames.FirstOrDefault(g =>
+                    string.Equals(g.GameKey, inProgKey, StringComparison.OrdinalIgnoreCase));
+                if (inProgEntry is null || !string.Equals(inProgEntry.CustomCardLabel, "In-Progress", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                Button? inProgBtn = FindHomeCardBtn(inProgEntry.DisplayTitle);
+                List<string> inProgTexts = GetHomeCardTexts(inProgBtn);
+                bool hasCustomTextBlock = inProgBtn is not null && inProgBtn
+                    .GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .Any(tb => string.Equals(tb.Name, "CustomCardLabelText", StringComparison.Ordinal)
+                               && string.Equals(tb.Text, "In-Progress", StringComparison.Ordinal));
+                if (!hasCustomTextBlock || inProgTexts.Contains("Mod Ready", StringComparer.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"Home card '{inProgEntry.DisplayTitle}' expected custom 'In-Progress' label without 'Mod Ready': [{string.Join(", ", inProgTexts)}].");
                 }
             }
 
@@ -2945,32 +3006,35 @@ public partial class MainWindow : Window
                     }
                 }
 
-                if (kf4Entry is not null && Directory.Exists(System.IO.Path.Combine(publishedRoot, "kf4ps2-golem")) && !kf4Entry.IsPublishedOnGitHub)
+                if (kf4Entry is not null
+                    && (Directory.Exists(System.IO.Path.Combine(publishedRoot, "PS2-kings-field-iv"))
+                        || Directory.Exists(System.IO.Path.Combine(publishedRoot, "kf4ps2"))
+                        || Directory.Exists(System.IO.Path.Combine(publishedRoot, "kf4ps2-golem")))
+                    && !kf4Entry.IsPublishedOnGitHub)
                 {
-                    throw new InvalidOperationException("King's Field IV should match Published/kf4ps2-golem.");
+                    throw new InvalidOperationException("King's Field IV should match Published/kf4ps2.");
                 }
 
-                // Verify solid gold star transitions cleanly + Working/Finished sort contiguity when IsPlayable is enabled
+                // Verify solid gold star transitions cleanly + Progress ↓/↑ ordering when IsPlayable is enabled
                 bool prevPlayable = publishedEntries[0].PublishedRepo!.IsPlayable;
                 try
                 {
                     publishedEntries[0].PublishedRepo!.IsPlayable = true;
-                    LibraryHomeWorkspaceHost.SetSortMode("status", ascending: false);
+                    LibraryHomeWorkspaceHost.SetSortMode("progress", ascending: false);
                     UpdateLayout();
                     var finishedTitles = LibraryHomeWorkspaceHost.GetRenderedTitles();
                     if (!string.Equals(finishedTitles[0], publishedEntries[0].DisplayTitle, StringComparison.OrdinalIgnoreCase))
                     {
-                        throw new InvalidOperationException($"Finished sort should place declared-Finished '{publishedEntries[0].DisplayTitle}' first, got '{finishedTitles[0]}'.");
+                        throw new InvalidOperationException($"Progress descending sort should place declared-Finished '{publishedEntries[0].DisplayTitle}' first, got '{finishedTitles[0]}'.");
                     }
 
-                    LibraryHomeWorkspaceHost.SetSortMode("status", ascending: true);
+                    LibraryHomeWorkspaceHost.SetSortMode("progress", ascending: true);
                     UpdateLayout();
-                    var workingTitles = LibraryHomeWorkspaceHost.GetRenderedTitles();
-                    int finishedIdx = workingTitles.ToList().FindIndex(t => string.Equals(t, publishedEntries[0].DisplayTitle, StringComparison.OrdinalIgnoreCase));
-                    int firstUntouchedIdx = workingTitles.ToList().FindIndex(t => !_unifiedGames.First(g => string.Equals(g.DisplayTitle, t, StringComparison.OrdinalIgnoreCase)).IsPublishedOnGitHub);
-                    if (finishedIdx < 0 || (firstUntouchedIdx >= 0 && finishedIdx > firstUntouchedIdx) || finishedIdx >= publishedEntries.Count)
+                    var ascendingTitles = LibraryHomeWorkspaceHost.GetRenderedTitles();
+                    int finishedIdx = ascendingTitles.ToList().FindIndex(t => string.Equals(t, publishedEntries[0].DisplayTitle, StringComparison.OrdinalIgnoreCase));
+                    if (finishedIdx < ascendingTitles.Count - publishedEntries.Count)
                     {
-                        throw new InvalidOperationException($"Working sort placed declared-Finished game at index {finishedIdx} (publishedCount={publishedEntries.Count}, firstUntouched={firstUntouchedIdx}).");
+                        throw new InvalidOperationException($"Progress ascending sort placed declared-Finished game too early at index {finishedIdx} of {ascendingTitles.Count}.");
                     }
 
                     Button? toggledBtn = LibraryHomeWorkspaceHost
@@ -2988,7 +3052,7 @@ public partial class MainWindow : Window
                 finally
                 {
                     publishedEntries[0].PublishedRepo!.IsPlayable = prevPlayable;
-                    LibraryHomeWorkspaceHost.SetSortMode("status", ascending: true);
+                    LibraryHomeWorkspaceHost.ResetFilters();
                     UpdateLayout();
                 }
 
@@ -3029,6 +3093,16 @@ public partial class MainWindow : Window
                 if (!GameDetailWorkspaceHost.IsPublishedBadgeVisible)
                 {
                     throw new InvalidOperationException($"GameDetail header missing 'Published on GitHub' badge for '{publishedEntries[0].DisplayTitle}'.");
+                }
+                if (!GameDetailWorkspaceHost.IsHeaderGitHubButtonVisible
+                    || !string.Equals(GameDetailWorkspaceHost.HeaderGitHubButtonLabel, "GitHub ↗", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"GameDetail header missing 'GitHub ↗' button for '{publishedEntries[0].DisplayTitle}' (visible={GameDetailWorkspaceHost.IsHeaderGitHubButtonVisible}, label='{GameDetailWorkspaceHost.HeaderGitHubButtonLabel}').");
+                }
+                if (GameDetailWorkspaceHost.GetVisualDescendants().OfType<TextBlock>().Any(tb => string.Equals(tb.Text, "PUBLISHED ON GITHUB (UNIFIED WORKSPACE)", StringComparison.Ordinal)))
+                {
+                    throw new InvalidOperationException("PUBLISHED ON GITHUB (UNIFIED WORKSPACE) card should be removed from GameDetailWorkspaceView.");
                 }
                 SelectWorkspaceView(ViewHome, persist: false);
                 UpdateLayout();
@@ -3531,6 +3605,114 @@ public partial class MainWindow : Window
         }
         Console.WriteLine("[self-test] Workspace views Home/GameDetail/Reference/Blueprints/BugReports/Toolchain/Settings/GDDS/Help (OK)");
 
+        // Verify Bug Reports always starts on the newest loaded report on open (ignoring stale/pinned/archived selection)
+        try
+        {
+            DateTime nowUtc = DateTime.UtcNow;
+            var syntheticReports = new List<PortBugReportItem>
+            {
+                new()
+                {
+                    Id = "pinned_old",
+                    GameTitle = "TestGame",
+                    Platform = "ps2",
+                    PcPortDir = "R:\\test_bug_port",
+                    Status = "pinned",
+                    Timestamp = nowUtc.AddDays(-2).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    PlayerNote = "Old pinned ticket",
+                    NotePreview = "Old pinned ticket",
+                    SortUtc = nowUtc.AddDays(-2)
+                },
+                new()
+                {
+                    Id = "open_older",
+                    GameTitle = "TestGame",
+                    Platform = "ps2",
+                    PcPortDir = "R:\\test_bug_port",
+                    Status = "open",
+                    Timestamp = nowUtc.AddHours(-3).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    PlayerNote = "Older open ticket",
+                    NotePreview = "Older open ticket",
+                    SortUtc = nowUtc.AddHours(-3)
+                },
+                new()
+                {
+                    Id = "open_newest",
+                    GameTitle = "TestGame",
+                    Platform = "ps2",
+                    PcPortDir = "R:\\test_bug_port",
+                    Status = "open",
+                    Timestamp = nowUtc.AddMinutes(-1).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    PlayerNote = "Newest open ticket",
+                    NotePreview = "Newest open ticket",
+                    SortUtc = nowUtc.AddMinutes(-1)
+                },
+                new()
+                {
+                    Id = "archived_newer",
+                    GameTitle = "TestGame",
+                    Platform = "ps2",
+                    PcPortDir = "R:\\test_bug_port",
+                    Status = "archived",
+                    Timestamp = nowUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    PlayerNote = "Archived ticket",
+                    NotePreview = "Archived ticket",
+                    SortUtc = nowUtc
+                }
+            };
+
+            BugReportsWorkspaceHost.Bind([], syntheticReports, skipIfUnchanged: false, selectNewest: true);
+            if (!string.Equals(BugReportsWorkspaceHost.SelectedReportId, "open_newest", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"BugReports initial selection expected 'open_newest', got '{BugReportsWorkspaceHost.SelectedReportId}'.");
+            }
+
+            if (!BugReportsWorkspaceHost.SelectReportForTest("open_older")
+                || !string.Equals(BugReportsWorkspaceHost.SelectedReportId, "open_older", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("BugReports failed to select 'open_older' via click.");
+            }
+
+            BugReportsWorkspaceHost.Bind([], syntheticReports, skipIfUnchanged: true, selectNewest: false);
+            if (!string.Equals(BugReportsWorkspaceHost.SelectedReportId, "open_older", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"BugReports background poll yanked explicit selection; expected 'open_older', got '{BugReportsWorkspaceHost.SelectedReportId}'.");
+            }
+
+            BugReportsWorkspaceHost.Bind([], syntheticReports, skipIfUnchanged: true, selectNewest: true);
+            if (!string.Equals(BugReportsWorkspaceHost.SelectedReportId, "open_newest", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"BugReports reopen expected 'open_newest', got '{BugReportsWorkspaceHost.SelectedReportId}'.");
+            }
+
+            var updatedReports = new List<PortBugReportItem>(syntheticReports)
+            {
+                new()
+                {
+                    Id = "open_brand_new",
+                    GameTitle = "TestGame",
+                    Platform = "ps2",
+                    PcPortDir = "R:\\test_bug_port",
+                    Status = "open",
+                    Timestamp = nowUtc.AddSeconds(10).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                    PlayerNote = "Brand new report arriving",
+                    NotePreview = "Brand new report arriving",
+                    SortUtc = nowUtc.AddSeconds(10)
+                }
+            };
+            BugReportsWorkspaceHost.Bind([], updatedReports, skipIfUnchanged: true, selectNewest: false);
+            if (!string.Equals(BugReportsWorkspaceHost.SelectedReportId, "open_brand_new", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"BugReports expected newly arrived report 'open_brand_new' before user click, got '{BugReportsWorkspaceHost.SelectedReportId}'.");
+            }
+
+            Console.WriteLine("[self-test] BugReports always starts on newest loaded report (OK)");
+        }
+        finally
+        {
+            BugReportsWorkspaceHost.Bind(_resolvedProjects, _cachedBugReports, skipIfUnchanged: false, selectNewest: true);
+        }
+
         // Verify Handheld Devices Hub Grid & dotted "Add New Device" card + PIN modal
         SelectWorkspaceView(ViewHandheld, persist: false);
         UpdateLayout();
@@ -3917,6 +4099,10 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException("GameDetailWorkspaceHost or GameMoreOptionsBtn was not visible.");
             }
+            if (GameDetailWorkspaceHost.IsHeaderProgressStripVisible)
+            {
+                throw new InvalidOperationException("HeaderProgressStrip should be hidden on Info tab.");
+            }
 
             // Verify strict tab order: Info (left of Decomp) | Decomp | PC Port
             List<string> tabTags = GameDetailWorkspaceHost
@@ -3932,6 +4118,11 @@ public partial class MainWindow : Window
 
             GameDetailWorkspaceHost.SelectTab(Views.GameDetailWorkspaceView.TabDecomp);
             UpdateLayout();
+            if (!GameDetailWorkspaceHost.IsHeaderProgressStripVisible
+                || !string.Equals(GameDetailWorkspaceHost.HeaderProgressLabel, "SEMANTIC DECOMPILATION PROGRESS", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"Expected Decomp header progress strip, got visible={GameDetailWorkspaceHost.IsHeaderProgressStripVisible}, label='{GameDetailWorkspaceHost.HeaderProgressLabel}'.");
+            }
             if (!string.Equals(GameMoreOptionsText.Text, "More Options", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException($"Expected 'More Options' label, got '{GameMoreOptionsText.Text}'.");
@@ -3948,6 +4139,11 @@ public partial class MainWindow : Window
 
             GameDetailWorkspaceHost.SelectTab(Views.GameDetailWorkspaceView.TabPcPort);
             UpdateLayout();
+            if (!GameDetailWorkspaceHost.IsHeaderProgressStripVisible
+                || !string.Equals(GameDetailWorkspaceHost.HeaderProgressLabel, "PC PORT CODEBASE WIRING", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"Expected PC Port header progress strip, got visible={GameDetailWorkspaceHost.IsHeaderProgressStripVisible}, label='{GameDetailWorkspaceHost.HeaderProgressLabel}'.");
+            }
             List<string> portTabHeaders = PortWorkspaceHost
                 .GetVisualDescendants()
                 .OfType<TabControl>()
@@ -3975,6 +4171,11 @@ public partial class MainWindow : Window
             if (!GameDetailWorkspaceHost.IsHeaderPrimaryActionVisible || string.IsNullOrWhiteSpace(GameDetailWorkspaceHost.HeaderPrimaryActionLabel))
             {
                 throw new InvalidOperationException("HeaderPrimaryActionBtn should be visible with a non-empty label in GameDetail.");
+            }
+            if (testEntry.Snapshot?.TotalCodeBytes > 0
+                && (!GameDetailWorkspaceHost.IsBlackBoxCodeVisible || string.IsNullOrWhiteSpace(GameDetailWorkspaceHost.BlackBoxCodeLabel)))
+            {
+                throw new InvalidOperationException("BlackBoxCodePanel should be visible with a formatted code size when TotalCodeBytes > 0.");
             }
         }
         {
@@ -4265,7 +4466,11 @@ public partial class MainWindow : Window
         }
         GameCanvasSnapshot? sta = _gamesByPlatform.GetValueOrDefault(PlatformIds.Ps2, [])
             .FirstOrDefault(g => string.Equals(g.Title, "Shadow Tower Abyss", StringComparison.OrdinalIgnoreCase));
+        bool staHasPortDir = sta is not null
+            && !string.IsNullOrWhiteSpace(sta.PcPortDir)
+            && Directory.Exists(sta.PcPortDir);
         if (sta is not null
+            && !staHasPortDir
             && ((sta.PortReport?.PortPercent ?? 0.0) != 0.0 || !string.IsNullOrEmpty(sta.PortReport?.ExePath)))
         {
             throw new InvalidOperationException(
@@ -4294,8 +4499,10 @@ public partial class MainWindow : Window
             }
 
             List<Golem.Sync.CatalogGameItem> syncCatalog = catalogSvc.BuildCatalog();
-            if (syncCatalog.Any(c => c.Title.Contains("Shadow Tower Abyss", StringComparison.OrdinalIgnoreCase)
-                || (c.DisplayTitle?.Contains("Shadow Tower Abyss", StringComparison.OrdinalIgnoreCase) ?? false)))
+            bool staPortComplete = sta is not null && Views.HomeWorkspaceView.IsPcPortComplete(PlatformIds.Ps2, sta);
+            if (!staPortComplete
+                && syncCatalog.Any(c => c.Title.Contains("Shadow Tower Abyss", StringComparison.OrdinalIgnoreCase)
+                    || (c.DisplayTitle?.Contains("Shadow Tower Abyss", StringComparison.OrdinalIgnoreCase) ?? false)))
             {
                 throw new InvalidOperationException("LAN catalog should exclude Shadow Tower Abyss while its PC port is not 100% complete.");
             }
@@ -4400,6 +4607,7 @@ public partial class MainWindow : Window
         UpdateLayout();
         if (!BlueprintsWorkspaceHost.IsVisible
             || !BlueprintsTopActionsPanel.IsVisible
+            || _blueprintsTopbarToolbar is not { IsVisible: true }
             || !Equals(TopBlueprintsNewBtn.Content, "New Blueprint")
             || !string.IsNullOrEmpty(TopbarTitleText.Text)
             || NavBlueprintsBtn.BorderBrush == Brushes.Transparent
@@ -4516,9 +4724,18 @@ public partial class MainWindow : Window
         {
             throw new InvalidOperationException("View alias normalization failed for gdds/codex.");
         }
+        SelectWorkspaceView(ViewBugReports, persist: false);
+        UpdateLayout();
+        if (!BugReportsWorkspaceHost.IsVisible
+            || !BugReportsTopActionsPanel.IsVisible
+            || _bugReportsTopbarToolbar is not { IsVisible: true })
+        {
+            throw new InvalidOperationException("BugReports view should show BugReportsTopActionsPanel and BugReportsToolbarPanel in topbar.");
+        }
         SelectWorkspaceView(ViewGdds, persist: false);
         UpdateLayout();
         if (!GddsWorkspaceHost.IsVisible
+            || _gddsTopbarToolbar is not { IsVisible: true }
             || !string.IsNullOrEmpty(TopbarTitleText.Text)
             || NavGddsBtn.BorderBrush == Brushes.Transparent
             || GddsWorkspaceHost.BookCount < 10)
@@ -4556,6 +4773,25 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("ScanReferenceLibrary cache pass returned inconsistent entries.");
         }
         Console.WriteLine($"[self-test] StartupCacheService + ReferenceCache ({refPass2.Count} refs, splash hidden) (OK)");
+
+        // Verify Play Channel GitHub topic builder & URL parsing
+        if (!PublishedWorkspaceService.TryParseGitHubOwnerRepo("https://github.com/Golem-and-Kiln/N64-007-the-world-is-not-enough.git", out string ghOwner, out string ghRepo)
+            || ghOwner != "Golem-and-Kiln"
+            || ghRepo != "N64-007-the-world-is-not-enough")
+        {
+            throw new InvalidOperationException("TryParseGitHubOwnerRepo failed on standard GitHub URL.");
+        }
+        List<string> playTopics = PublishedWorkspaceService.BuildChannelTopics(["n64", "golem-finished"], isPlayable: true, isFinished: false);
+        if (!playTopics.SequenceEqual(["golem-playable", "n64"], StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException($"Unexpected Playable channel topics: {string.Join(", ", playTopics)}");
+        }
+        List<string> finTopics = PublishedWorkspaceService.BuildChannelTopics(["n64", "playable"], isPlayable: false, isFinished: true);
+        if (!finTopics.SequenceEqual(["golem-finished", "golem-playable", "n64"], StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException($"Unexpected Finished channel topics: {string.Join(", ", finTopics)}");
+        }
+        Console.WriteLine("[self-test] GitHub Play Channel topic sync helpers (OK)");
     }
 
     private void OnWindowPositionChanged(object? sender, PixelPointEventArgs e)
@@ -4694,15 +4930,15 @@ public partial class MainWindow : Window
         if (source is not Visual v) return false;
         for (Visual? cur = v; cur is not null; cur = cur.GetVisualParent())
         {
-            if (cur is Button or TextBox or ScrollViewer or Avalonia.Controls.Primitives.SelectingItemsControl)
+            if (cur is Button or TextBox or ComboBox or ComboBoxItem or ScrollViewer or Avalonia.Controls.Primitives.SelectingItemsControl)
             {
                 return true;
             }
-            if (cur is StyledElement { TemplatedParent: Button or TextBox or Avalonia.Controls.Primitives.SelectingItemsControl })
+            if (cur is StyledElement { TemplatedParent: Button or TextBox or ComboBox or Avalonia.Controls.Primitives.SelectingItemsControl })
             {
                 return true;
             }
-            if (cur is Control { Parent: Button })
+            if (cur is Control { Parent: Button or TextBox or ComboBox })
             {
                 return true;
             }

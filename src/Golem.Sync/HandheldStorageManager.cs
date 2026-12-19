@@ -9,6 +9,8 @@ public sealed class PlaySettings
     public string DeviceAlias { get; set; } = Environment.MachineName;
     public int HttpPort { get; set; } = GolemSyncDefaults.DefaultPlayPort;
     public bool DeveloperMode { get; set; }
+    public bool VerbosePcPortTerminal { get; set; } = false;
+    public string ReleaseChannel { get; set; } = "stable";
     public string ManualBuildHost { get; set; } = "";
     public int ManualBuildPort { get; set; } = GolemSyncDefaults.DefaultBuildPort;
     public string CustomProtonPath { get; set; } = "";
@@ -1589,6 +1591,189 @@ public sealed class HandheldStorageManager
             GameId = gameId,
             ActiveVersion = version
         }, preserveLaunchStats: true);
+    }
+
+    public List<InstalledVersionRecord> GetGameVersionHistory(string gameId)
+    {
+        var results = new List<InstalledVersionRecord>();
+        if (string.IsNullOrWhiteSpace(gameId)) return results;
+
+        string safeId = SyncPathHelper.SanitizeSegment(gameId);
+        string gameDir = Path.Combine(ReleasesDir, safeId);
+        if (!Directory.Exists(gameDir)) return results;
+
+        ActiveReleasePointer? pointer = LoadActivePointer(gameDir);
+        string? activeVer = pointer?.ActiveVersion;
+
+        foreach (string verDir in Directory.EnumerateDirectories(gameDir))
+        {
+            string dirName = Path.GetFileName(verDir);
+            if (string.IsNullOrWhiteSpace(dirName) || dirName.StartsWith('.')) continue;
+
+            string manifestPath = Path.Combine(verDir, "manifest.json");
+            ReleaseManifest? manifest = null;
+            if (File.Exists(manifestPath))
+            {
+                try
+                {
+                    manifest = JsonSerializer.Deserialize<ReleaseManifest>(
+                        File.ReadAllText(manifestPath),
+                        GolemSyncDefaults.JsonOptions);
+                }
+                catch
+                {
+                }
+            }
+
+            string version = !string.IsNullOrWhiteSpace(manifest?.Version) ? manifest!.Version : dirName;
+            string portVersion = !string.IsNullOrWhiteSpace(manifest?.PortVersion)
+                ? PortVersionService.Normalize(manifest!.PortVersion)
+                : (!string.IsNullOrWhiteSpace(version) && !version.StartsWith("rc-", StringComparison.OrdinalIgnoreCase)
+                    ? PortVersionService.Normalize(version)
+                    : version);
+            string createdAt = manifest?.CreatedAtUtc ?? "";
+            if (string.IsNullOrWhiteSpace(createdAt))
+            {
+                try { createdAt = Directory.GetCreationTimeUtc(verDir).ToString("O"); } catch { }
+            }
+
+            bool isActive = !string.IsNullOrWhiteSpace(activeVer)
+                && string.Equals(dirName, activeVer, StringComparison.OrdinalIgnoreCase);
+
+            results.Add(new InstalledVersionRecord
+            {
+                Version = version,
+                PortVersion = portVersion,
+                VersionNotes = manifest?.VersionNotes,
+                CreatedAtUtc = createdAt,
+                SourceDevice = manifest?.SourceDevice ?? "",
+                IsActive = isActive,
+                IsDelta = manifest?.IsDelta == true,
+                BaseVersion = manifest?.BaseVersion
+            });
+        }
+
+        if (results.Count > 0 && !results.Any(r => r.IsActive))
+        {
+            results.Sort((a, b) =>
+            {
+                int cmp = PortVersionService.CompareVersions(b.PortVersion, a.PortVersion);
+                if (cmp != 0) return cmp;
+                return string.Compare(b.CreatedAtUtc, a.CreatedAtUtc, StringComparison.OrdinalIgnoreCase);
+            });
+            results[0].IsActive = true;
+            return results;
+        }
+
+        results.Sort((a, b) =>
+        {
+            int cmp = PortVersionService.CompareVersions(b.PortVersion, a.PortVersion);
+            if (cmp != 0) return cmp;
+            return string.Compare(b.CreatedAtUtc, a.CreatedAtUtc, StringComparison.OrdinalIgnoreCase);
+        });
+        return results;
+    }
+
+    public DeleteGameResult DeleteGame(string gameId, bool keepSaves)
+    {
+        if (string.IsNullOrWhiteSpace(gameId))
+        {
+            return new DeleteGameResult { Success = false, SavesKept = keepSaves, Error = "Invalid game ID." };
+        }
+
+        lock (_gate)
+        {
+            try
+            {
+                string safeId = SyncPathHelper.SanitizeSegment(gameId);
+
+                DeleteDirectorySafe(Path.Combine(ReleasesDir, safeId));
+                DeleteDirectorySafe(Path.Combine(ProtonPrefixDir, safeId));
+                DeleteDirectorySafe(Path.Combine(LogsDir, safeId));
+                DeleteDirectorySafe(Path.Combine(BugBundlesDir, safeId));
+                DeleteFileSafe(Path.Combine(ControlsDir, $"{safeId}.json"));
+                DeleteFileSafe(Path.Combine(MetadataDir, $"{safeId}.json"));
+
+                string settingsGameDir = Path.Combine(SettingsDir, safeId);
+                if (keepSaves)
+                {
+                    // Preserve save_origin.json & save_revision.json plus all Saves/SavesStaging/SavesBackup folders.
+                    DeleteFileSafe(Path.Combine(settingsGameDir, "settings.json"));
+                }
+                else
+                {
+                    DeleteDirectorySafe(Path.Combine(SavesDir, safeId));
+                    DeleteDirectorySafe(Path.Combine(SavesStagingDir, safeId));
+                    DeleteDirectorySafe(Path.Combine(SavesBackupDir, safeId));
+                    DeleteDirectorySafe(settingsGameDir);
+                }
+
+                if (Settings.PreferProtonByGame is not null)
+                {
+                    bool removedPref = Settings.PreferProtonByGame.Remove(safeId);
+                    if (!string.Equals(safeId, gameId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        removedPref |= Settings.PreferProtonByGame.Remove(gameId);
+                    }
+                    if (removedPref)
+                    {
+                        SaveSettings(Settings);
+                    }
+                }
+
+                return new DeleteGameResult
+                {
+                    Success = true,
+                    SavesKept = keepSaves
+                };
+            }
+            catch (Exception ex)
+            {
+                return new DeleteGameResult
+                {
+                    Success = false,
+                    SavesKept = keepSaves,
+                    Error = ex.Message
+                };
+            }
+        }
+    }
+
+    private static void DeleteFileSafe(string path)
+    {
+        if (!File.Exists(path)) return;
+        try
+        {
+            FileAttributes attrs = File.GetAttributes(path);
+            if ((attrs & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+            }
+        }
+        catch
+        {
+        }
+        File.Delete(path);
+    }
+
+    private static void DeleteDirectorySafe(string dir)
+    {
+        if (!Directory.Exists(dir)) return;
+        foreach (string entry in Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories))
+        {
+            try
+            {
+                FileAttributes attrs = File.GetAttributes(entry);
+                if ((attrs & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(entry, attrs & ~FileAttributes.ReadOnly);
+                }
+            }
+            catch
+            {
+            }
+        }
+        Directory.Delete(dir, recursive: true);
     }
 
     public void RecordLaunchOutcome(string gameId, string launchMode, int exitCode)

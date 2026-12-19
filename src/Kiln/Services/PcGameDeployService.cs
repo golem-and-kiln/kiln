@@ -76,6 +76,15 @@ public sealed class PcIntakeManifest
     [JsonPropertyName("estimated_code_source")]
     public string? EstimatedCodeSource { get; set; }
 
+    [JsonPropertyName("estimated_sdk_bytes")]
+    public long? EstimatedSdkBytes { get; set; }
+
+    [JsonPropertyName("estimated_function_count")]
+    public int? EstimatedFunctionCount { get; set; }
+
+    [JsonPropertyName("detected_middleware")]
+    public List<string>? DetectedMiddleware { get; set; }
+
     [JsonPropertyName("binaries")]
     public List<PcIntakeBinaryRecord> Binaries { get; set; } = [];
 }
@@ -160,7 +169,8 @@ public static class PcGameDeployService
 
     private static readonly string[] UtilityExeHints =
     [
-        "unins", "setup", "redist", "vcredist", "dxsetup", "crash", "updater", "config", "launcher", "benchmark"
+        "unins", "setup", "redist", "vcredist", "dxsetup", "crash", "updater", "config", "launcher", "benchmark",
+        "patcher", "installer"
     ];
 
     public static bool IsUtilityExeName(string fileName)
@@ -405,6 +415,9 @@ public static class PcGameDeployService
             SnapshottedAtUtc = DateTime.UtcNow.ToString("O"),
             EstimatedCodeBytes = codeEst?.EstimatedCodeBytes,
             EstimatedCodeSource = codeEst?.SourceLabel,
+            EstimatedSdkBytes = codeEst?.EstimatedSdkBytes,
+            EstimatedFunctionCount = codeEst?.EstimatedFunctionCount,
+            DetectedMiddleware = codeEst?.DetectedMiddleware is { Count: > 0 } ? codeEst.DetectedMiddleware.ToList() : null,
             Binaries = records
         };
 

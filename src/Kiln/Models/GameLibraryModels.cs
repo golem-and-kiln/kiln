@@ -30,6 +30,7 @@ public sealed class GameMetadataRecord
     public string? Summary { get; set; }
     public string? Notes { get; set; }
     public string? WikipediaUrl { get; set; }
+    public string? CustomCardLabel { get; set; }
     public string? LastScrapedUtc { get; set; }
 }
 
@@ -123,6 +124,13 @@ public sealed class UnifiedGameEntry
         => string.Equals(Platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
+    public string? CustomCardLabel
+        => string.IsNullOrWhiteSpace(Metadata?.CustomCardLabel) ? null : Metadata.CustomCardLabel.Trim();
+
+    [JsonIgnore]
+    public bool HasCustomCardLabel => !string.IsNullOrWhiteSpace(CustomCardLabel);
+
+    [JsonIgnore]
     public bool HasMods => Mods.Count > 0;
 
     [JsonIgnore]
@@ -173,6 +181,8 @@ public sealed class PublishedRepoInfo
     public bool HasPcPortFolder { get; set; }
     public bool IsFork { get; set; }
     public bool IsPlayable { get; set; }
+    public bool? BadgePlayable { get; set; }
+    public bool? BadgeFinished { get; set; }
     public string? UpstreamUrl { get; set; }
     public string LastSyncedUtc { get; set; } = "";
 }

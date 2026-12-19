@@ -1,6 +1,6 @@
 # Golem Reference Library — GDDS (Gaming Dewey Decimal System)
 
-> **Purpose:** Permanent, integer-indexed engineering knowledge base (`000`–`600`) shared across all Golem decompilation and native PC port projects, so solved hardware quirks, recompiler traps, and microcode/renderer bugs are never rediscovered twice.
+> **Purpose:** Permanent, integer-indexed engineering knowledge base (`000`–`600`) shared across all Kiln decompilation and native PC port projects, so solved hardware quirks, recompiler traps, and microcode/renderer bugs are never rediscovered twice.
 >
 > **Important Boundary:** Do **not** write into [`reference_library/`](../reference_library) — that directory (and `reference_library[]` in `golem_context.json`) holds strictly read-only upstream vanilla decomps and PC ports. All project-learned specifications, postmortems, and port patterns belong here under [`agent_docs/`](./).
 
@@ -33,8 +33,8 @@
 - [`401_CASTLEVANIA_LOD_RECOMP_ATLAS.md`](extras/codex/n64/400_game_indexes/401_CASTLEVANIA_LOD_RECOMP_ATLAS.md) — *Castlevania: Legacy of Darkness* (`ND4E`) recomp globals, unlock bitmasks, damage/knockback/hitstun pipeline, NI Zlib archive format & 4-character skeletons
 
 ### PlayStation 2 & FromSoftware (`ps2`)
-- [`PS2_DECOMP_AND_RENDERING_PLAYBOOK.md`](extras/codex/PS2_DECOMP_AND_RENDERING_PLAYBOOK.md) — PS2 matching decomp, VU1/GS Vulkan renderer, and Windows PC porting playbook
-- [`FROMSOFT_PS2_ENGINE_MATRIX.md`](extras/codex/FROMSOFT_PS2_ENGINE_MATRIX.md) — Shared FromSoftware PS2 engine/archive/rendering patterns across titles
+- [`PS2_DECOMP_AND_RENDERING_PLAYBOOK.md`](extras/PS2_DECOMP_AND_RENDERING_PLAYBOOK.md) — PS2 matching decomp, VU1/GS Vulkan renderer, Windows PC porting playbook, *Echo Night: Beyond* (`SLUS_209.28`) Stage 0–5 clean C99 semantic decomp & native PC port bring-up findings, and *Shadow Tower Abyss* (`SLPS_252.17`) Stage 0–5 semantic decomp, differential shadow harness lessons (`ORA_NOINLINE` `sceVu0*`, `break 7` zero-div fuzz guard, `_mktime64`/`0x80*` RGBA lint avoidance), and native PC port runtime/IOP/SPU2 fixes (`D_SADR` channels 8–9, callback stack isolation, `0x101A` Channel 3/4/5 + `SShd` ADS + CSL `Setb`/`Sesq`/`Vagi` routing via Core 1 `AVOL`/`MMIX`)
+- [`FROMSOFT_PS2_ENGINE_MATRIX.md`](extras/FROMSOFT_PS2_ENGINE_MATRIX.md) — Shared FromSoftware PS2 engine/archive/rendering patterns across titles
 
 ### PlayStation 1 (`ps1`)
 - [`010_PS1_DEWEY_TAXONOMY_AND_BLUEPRINT.md`](extras/codex/ps1/000_catalog/010_PS1_DEWEY_TAXONOMY_AND_BLUEPRINT.md) — PS1 hardware (`101`–`105`), SDK/decomp (`201`–`204`), and formats/PsyCross/PGXP porting (`301`–`307`)

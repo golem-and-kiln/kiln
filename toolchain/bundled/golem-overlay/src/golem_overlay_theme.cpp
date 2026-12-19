@@ -1,5 +1,12 @@
 #include "golem_overlay/golem_overlay_theme.h"
 
+#if defined(__has_include)
+#if __has_include("imgui_internal.h")
+#include "imgui_internal.h"
+#define GOLEM_THEME_HAS_IMGUI_INTERNAL 1
+#endif
+#endif
+
 #include <SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -108,8 +115,12 @@ float GolemOverlay_QueryDpiScale(void* sdl_window) {
         int disp = SDL_GetWindowDisplayIndex(static_cast<SDL_Window*>(sdl_window));
         SDL_Rect usable{};
         if (disp >= 0 && SDL_GetDisplayUsableBounds(disp, &usable) == 0 && usable.w > 0 && usable.h > 0) {
-            float eff_h = std::min(usable.h * 0.90f, usable.w * 0.92f * (9.0f / 16.0f));
-            return std::clamp(eff_h / 418.0f, 0.85f, 6.0f);
+            float max_w = std::max(320.0f, (usable.w - 16.0f) * 0.94f);
+            float max_h = std::max(240.0f, (usable.h - 16.0f) * 0.93f);
+            float target_w = std::min(max_w, max_h * (16.0f / 9.0f));
+            float target_h = std::min(max_h, target_w * (10.0f / 16.0f));
+            float eff_h = std::min(target_h, target_w * (9.0f / 16.0f));
+            return std::clamp(eff_h / 580.0f, 0.85f, 4.5f);
         }
     }
     return 1.0f;
@@ -158,9 +169,13 @@ void GolemOverlay_ApplyTheme(const GolemThemeConfig& cfg) {
     t_active_pal = p;
     t_has_pal = true;
 
-    const float scale = std::clamp(cfg.ui_scale, 0.50f, 1.75f) * std::clamp(cfg.dpi_scale, 0.75f, 6.0f);
+    const float scale = std::clamp(cfg.ui_scale, 0.50f, 1.75f) * std::clamp(cfg.dpi_scale, 0.75f, 4.5f);
     const float dens  = std::clamp(cfg.density, 0.80f, 1.25f);
     const float rnd   = std::clamp(cfg.rounding, 0.0f, 12.0f);
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.KeyRepeatDelay = 0.28f;
+    io.KeyRepeatRate  = 0.08f;
 
     ImGuiStyle& st = ImGui::GetStyle();
     st = ImGuiStyle();
@@ -227,7 +242,7 @@ void GolemOverlay_ApplyTheme(const GolemThemeConfig& cfg) {
     c[ImGuiCol_TableRowBg]           = rgba(0, 0, 0, 0);
     c[ImGuiCol_TableRowBgAlt]        = rgba(1.0f, 1.0f, 1.0f, 0.025f);
     c[ImGuiCol_TextSelectedBg]       = with_alpha(p.accent, 0.35f);
-    c[ImGuiCol_NavCursor]            = rgba(0.22f, 0.74f, 0.97f, 0.0f);
+    c[ImGuiCol_NavCursor]            = rgba(0.22f, 0.74f, 0.97f, 0.95f);
 
     st.ScaleAllSizes(scale);
     st.FontScaleMain = scale;
@@ -235,6 +250,7 @@ void GolemOverlay_ApplyTheme(const GolemThemeConfig& cfg) {
 
 static int s_last_custom_focus_frame = -1;
 static int s_last_left_consumer_frame = -1;
+static bool s_first_content_focus_pending = false;
 
 void GolemOverlay_MarkCustomFocusDrawn() {
     s_last_custom_focus_frame = ImGui::GetFrameCount();
@@ -250,6 +266,16 @@ void GolemOverlay_NotifyFocusedItemConsumesLeft() {
 
 bool GolemOverlay_FocusedItemConsumedLeftThisFrame() {
     return s_last_left_consumer_frame == ImGui::GetFrameCount();
+}
+
+void GolemOverlay_RequestFirstContentFocus() {
+    s_first_content_focus_pending = true;
+}
+
+bool GolemOverlay_ConsumeFirstContentFocus() {
+    bool v = s_first_content_focus_pending;
+    s_first_content_focus_pending = false;
+    return v;
 }
 
 namespace GolemUI {
@@ -564,11 +590,16 @@ bool ToggleSwitch(const char* id, const char* label, bool* value, bool modified,
     SettingRowLabel(label, modified);
 
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.0f * s, ImGui::GetWindowContentRegionMax().x - w));
+    if (GolemOverlay_ConsumeFirstContentFocus()) {
+        ImGui::SetKeyboardFocusHere();
+    }
     ImGuiButtonFlags btn_flags = ImGuiButtonFlags_None;
 #if IMGUI_VERSION_NUM >= 19100
     btn_flags |= ImGuiButtonFlags_EnableNav;
 #endif
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
     bool pressed = ImGui::InvisibleButton("##sw", ImVec2(w, h), btn_flags);
+    ImGui::PopStyleColor();
     ImVec2 p = ImGui::GetItemRectMin();
     ImVec2 p_max = ImGui::GetItemRectMax();
     ImGuiID gid = ImGui::GetID("##sw");
@@ -664,6 +695,9 @@ bool SegmentedControl(const char* id,
 
     for (int i = 0; i < item_count; i++) {
         if (i > 0) ImGui::SameLine(0.0f, spacing);
+        if (i == 0 && GolemOverlay_ConsumeFirstContentFocus()) {
+            ImGui::SetKeyboardFocusHere();
+        }
         bool sel = (*current_idx == i);
         if (sel) {
             ImGui::PushStyleColor(ImGuiCol_Button, with_alpha(acc, 0.28f));
@@ -671,12 +705,14 @@ bool SegmentedControl(const char* id,
             ImGui::PushStyleColor(ImGuiCol_Text, rgba(0.98f, 0.99f, 1.0f, 1.0f));
         }
         float bw = (i < 16) ? btn_widths[i] : (54.0f * s);
+        ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
         if (ImGui::Button(items[i], ImVec2(bw, 0.0f))) {
             if (*current_idx != i) {
                 *current_idx = i;
                 changed = true;
             }
         }
+        ImGui::PopStyleColor();
         if (ImGui::IsItemFocused()) {
             if (i > 0) {
                 GolemOverlay_NotifyFocusedItemConsumesLeft();
@@ -692,6 +728,307 @@ bool SegmentedControl(const char* id,
     }
     ImGui::PopID();
     return changed;
+}
+
+static void lock_horizontal_nav_for_focused_item() {
+    GolemOverlay_NotifyFocusedItemConsumesLeft();
+#if defined(GOLEM_THEME_HAS_IMGUI_INTERNAL) && IMGUI_VERSION_NUM >= 19000
+    ImGuiID item_id = ImGui::GetItemID();
+    if (item_id != 0) {
+        ImGui::SetKeyOwner(ImGuiKey_GamepadDpadLeft, item_id);
+        ImGui::SetKeyOwner(ImGuiKey_GamepadDpadRight, item_id);
+        ImGui::SetKeyOwner(ImGuiKey_GamepadLStickLeft, item_id);
+        ImGui::SetKeyOwner(ImGuiKey_GamepadLStickRight, item_id);
+        ImGui::SetKeyOwner(ImGuiKey_LeftArrow, item_id);
+        ImGui::SetKeyOwner(ImGuiKey_RightArrow, item_id);
+    }
+#endif
+}
+
+static int read_horizontal_step_dir() {
+    bool dec = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true) ||
+               ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, true) ||
+               ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true);
+    bool inc = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true) ||
+               ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, true) ||
+               ImGui::IsKeyPressed(ImGuiKey_RightArrow, true);
+    if (dec && !inc) return -1;
+    if (inc && !dec) return 1;
+    return 0;
+}
+
+bool SliderFloat(const char* id,
+                 const char* label,
+                 float* value,
+                 float min_v,
+                 float max_v,
+                 float step,
+                 const char* fmt,
+                 bool modified,
+                 const char* help,
+                 ImGuiSliderFlags flags) {
+    if (!value) return false;
+    const float s = ImGui::GetFontSize() / 16.0f;
+    ImGui::PushID(id);
+    ImGui::AlignTextToFramePadding();
+    SettingRowLabel(label, modified);
+    float ctrl_x = std::max(ImGui::GetCursorPosX() + 12.0f * s, ImGui::GetWindowWidth() * 0.42f);
+    ImGui::SameLine(ctrl_x);
+    ImGui::SetNextItemWidth(-1.0f);
+    if (GolemOverlay_ConsumeFirstContentFocus()) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    bool changed = ImGui::SliderFloat("##sl", value, min_v, max_v, fmt ? fmt : "%.2f", flags);
+    ImGui::PopStyleColor();
+    RegisterHelp(help);
+
+    if (ImGui::IsItemFocused()) {
+        DrawFocusHighlightRect(ImGui::GetWindowDrawList(),
+                               ImGui::GetItemRectMin(),
+                               ImGui::GetItemRectMax(),
+                               ImGui::GetStyle().FrameRounding,
+                               s);
+        if (!ImGui::IsItemActive()) {
+            lock_horizontal_nav_for_focused_item();
+            int dir = read_horizontal_step_dir();
+            if (dir != 0 && step > 0.0f) {
+                float next = std::clamp(*value + (float)dir * step, min_v, max_v);
+                if (step >= 0.01f) {
+                    next = std::clamp(std::round(next / step) * step, min_v, max_v);
+                }
+                if (std::fabs(next - *value) > 1e-5f) {
+                    *value = next;
+                    changed = true;
+                }
+            }
+        }
+    }
+    ImGui::PopID();
+    return changed;
+}
+
+bool SliderInt(const char* id,
+               const char* label,
+               int* value,
+               int min_v,
+               int max_v,
+               int step,
+               const char* fmt,
+               bool modified,
+               const char* help) {
+    if (!value) return false;
+    const float s = ImGui::GetFontSize() / 16.0f;
+    ImGui::PushID(id);
+    ImGui::AlignTextToFramePadding();
+    SettingRowLabel(label, modified);
+    float ctrl_x = std::max(ImGui::GetCursorPosX() + 12.0f * s, ImGui::GetWindowWidth() * 0.42f);
+    ImGui::SameLine(ctrl_x);
+    ImGui::SetNextItemWidth(-1.0f);
+    if (GolemOverlay_ConsumeFirstContentFocus()) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    bool changed = ImGui::SliderInt("##sli", value, min_v, max_v, fmt ? fmt : "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopStyleColor();
+    RegisterHelp(help);
+
+    if (ImGui::IsItemFocused()) {
+        DrawFocusHighlightRect(ImGui::GetWindowDrawList(),
+                               ImGui::GetItemRectMin(),
+                               ImGui::GetItemRectMax(),
+                               ImGui::GetStyle().FrameRounding,
+                               s);
+        if (!ImGui::IsItemActive()) {
+            lock_horizontal_nav_for_focused_item();
+            int dir = read_horizontal_step_dir();
+            if (dir != 0 && step > 0) {
+                int next = std::clamp(*value + dir * step, min_v, max_v);
+                if (next != *value) {
+                    *value = next;
+                    changed = true;
+                }
+            }
+        }
+    }
+    ImGui::PopID();
+    return changed;
+}
+
+bool ComboRow(const char* id,
+              const char* label,
+              int* current_idx,
+              const char* const* items,
+              int item_count,
+              bool modified,
+              const char* help) {
+    if (!current_idx || !items || item_count <= 0) return false;
+    bool changed = false;
+    const float s = ImGui::GetFontSize() / 16.0f;
+    int clamped = std::clamp(*current_idx, 0, item_count - 1);
+
+    ImGui::PushID(id);
+    ImGui::AlignTextToFramePadding();
+    SettingRowLabel(label, modified);
+    float ctrl_x = std::max(ImGui::GetCursorPosX() + 12.0f * s, ImGui::GetWindowWidth() * 0.42f);
+    ImGui::SameLine(ctrl_x);
+    ImGui::SetNextItemWidth(-1.0f);
+    if (GolemOverlay_ConsumeFirstContentFocus()) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    bool open = ImGui::BeginCombo("##cmb", items[clamped]);
+    RegisterHelp(help);
+
+    if (open) {
+        ImGui::PushStyleColor(ImGuiCol_NavCursor, rgba(0.22f, 0.74f, 0.97f, 0.95f));
+        for (int i = 0; i < item_count; i++) {
+            bool sel = (i == clamped);
+            if (ImGui::Selectable(items[i], sel)) {
+                if (*current_idx != i) {
+                    *current_idx = i;
+                    changed = true;
+                }
+            }
+            if (sel) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::PopStyleColor();
+        ImGui::EndCombo();
+    }
+    ImGui::PopStyleColor();
+
+    if (!open && ImGui::IsItemFocused()) {
+        DrawFocusHighlightRect(ImGui::GetWindowDrawList(),
+                               ImGui::GetItemRectMin(),
+                               ImGui::GetItemRectMax(),
+                               ImGui::GetStyle().FrameRounding,
+                               s);
+        if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+            lock_horizontal_nav_for_focused_item();
+            int dir = read_horizontal_step_dir();
+            if (dir != 0) {
+                int next = std::clamp(clamped + dir, 0, item_count - 1);
+                if (next != *current_idx) {
+                    *current_idx = next;
+                    changed = true;
+                }
+            }
+        }
+    }
+    ImGui::PopID();
+    return changed;
+}
+
+static bool t_drawer_open_stack[16] = {};
+static int t_drawer_depth = 0;
+
+static void push_drawer_state(bool opened_child) {
+    if (t_drawer_depth < 16) {
+        t_drawer_open_stack[t_drawer_depth] = opened_child;
+    }
+    t_drawer_depth++;
+}
+
+bool BeginDrawer(const char* id, const char* label, bool default_open, const char* help) {
+    const float s = ImGui::GetFontSize() / 16.0f;
+    ImGui::PushID(id);
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    ImGuiID state_id = ImGui::GetID("##drawer_open");
+    ImGuiID def_id = ImGui::GetID("##drawer_def");
+    int prev_def = storage->GetInt(def_id, -1);
+    int open_int = storage->GetInt(state_id, -1);
+    if (open_int < 0 || (default_open && prev_def == 0)) {
+        open_int = default_open ? 1 : 0;
+        storage->SetInt(state_id, open_int);
+    }
+    storage->SetInt(def_id, default_open ? 1 : 0);
+    bool is_open = (open_int != 0);
+
+    const float hdr_h = ImGui::GetFrameHeight() + 4.0f * s;
+    const float w = std::max(120.0f * s, ImGui::GetContentRegionAvail().x);
+    if (GolemOverlay_ConsumeFirstContentFocus()) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGuiButtonFlags btn_flags = ImGuiButtonFlags_None;
+#if IMGUI_VERSION_NUM >= 19100
+    btn_flags |= ImGuiButtonFlags_EnableNav;
+#endif
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    bool toggled = ImGui::InvisibleButton("##drawer_hdr", ImVec2(w, hdr_h), btn_flags);
+    ImGui::PopStyleColor();
+    if (toggled) {
+        is_open = !is_open;
+        storage->SetInt(state_id, is_open ? 1 : 0);
+    }
+    RegisterHelp(help);
+
+    const ImVec2 p0 = ImGui::GetItemRectMin();
+    const ImVec2 p1 = ImGui::GetItemRectMax();
+    const bool hovered = ImGui::IsItemHovered();
+    const bool focused = ImGui::IsItemFocused();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float rnd = ImGui::GetStyle().ChildRounding;
+    ImVec4 bg = t_has_pal ? (hovered || focused ? t_active_pal.control_hover : t_active_pal.card_bg)
+                          : rgba(0.11f, 0.13f, 0.16f, 0.96f);
+    ImVec4 bd = t_has_pal ? t_active_pal.card_border : rgba(0.24f, 0.27f, 0.34f, 0.7f);
+    ImVec4 acc = t_has_pal ? t_active_pal.accent : rgba(0.22f, 0.78f, 0.90f, 1.0f);
+    ImVec4 fg = t_has_pal ? t_active_pal.text_primary : rgba(0.94f, 0.95f, 0.98f, 1.0f);
+
+    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(bg), rnd);
+    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(bd), rnd);
+    if (focused) {
+        DrawFocusHighlightRect(dl, p0, p1, rnd, s);
+    }
+
+    float cx = p0.x + 14.0f * s;
+    float cy = (p0.y + p1.y) * 0.5f;
+    float tr = 4.5f * s;
+    ImU32 chev_col = ImGui::ColorConvertFloat4ToU32(acc);
+    if (is_open) {
+        dl->AddTriangleFilled(ImVec2(cx - tr, cy - tr * 0.5f), ImVec2(cx + tr, cy - tr * 0.5f), ImVec2(cx, cy + tr * 0.75f), chev_col);
+    } else {
+        dl->AddTriangleFilled(ImVec2(cx - tr * 0.5f, cy - tr), ImVec2(cx + tr * 0.75f, cy), ImVec2(cx - tr * 0.5f, cy + tr), chev_col);
+    }
+
+    if (ImFont* bold_f = GetBoldFont()) ImGui::PushFont(bold_f, 0.0f);
+    dl->AddText(ImVec2(p0.x + 28.0f * s, cy - ImGui::GetTextLineHeight() * 0.5f), ImGui::ColorConvertFloat4ToU32(fg), label);
+    if (GetBoldFont()) ImGui::PopFont();
+
+    if (!is_open) {
+        ImGui::PopID();
+        ImGui::Spacing();
+        push_drawer_state(false);
+        return false;
+    }
+
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, rnd);
+    ImGuiChildFlags cflags = ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding;
+#if IMGUI_VERSION_NUM >= 19090
+    cflags |= ImGuiChildFlags_NavFlattened;
+#endif
+    if (!ImGui::BeginChild("##drawer_body", ImVec2(-1.0f, 0.0f), cflags)) {
+        ImGui::PopStyleVar();
+        ImGui::EndChild();
+        ImGui::PopID();
+        push_drawer_state(false);
+        return false;
+    }
+    ImGui::PopStyleVar();
+    push_drawer_state(true);
+    return true;
+}
+
+void EndDrawer() {
+    bool was_open = false;
+    if (t_drawer_depth > 0) {
+        t_drawer_depth--;
+        was_open = (t_drawer_depth < 16) ? t_drawer_open_stack[t_drawer_depth] : false;
+    }
+    if (was_open) {
+        ImGui::EndChild();
+        ImGui::PopID();
+        ImGui::Spacing();
+    }
 }
 
 void DrawControllerVisualizer(const GolemPadLiveState& pad, float deadzone, GolemPlatform platform, const GolemPalette& pal) {

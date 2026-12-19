@@ -10,10 +10,19 @@ using DecompObserver.Models;
 
 namespace DecompObserver.Services;
 
-public sealed record CodeSizeEstimate(long EstimatedCodeBytes, long RawCodeSectionBytes, string SourceLabel);
+public sealed record CodeSizeEstimate(
+    long EstimatedCodeBytes,
+    long RawCodeSectionBytes,
+    string SourceLabel,
+    long EstimatedSdkBytes = 0,
+    int EstimatedFunctionCount = 0,
+    IReadOnlyList<string>? DetectedMiddleware = null);
+
 public static class BinaryCodeEstimatorService
 {
-    private sealed record IsoFileEntry(string RelativePath, uint Lba, long SizeBytes);
+    public const int EstimatorVersion = 3;
+
+    internal sealed record IsoFileEntry(string RelativePath, uint Lba, long SizeBytes);
 
     private sealed class Iso9660Reader : IDisposable
     {
@@ -192,7 +201,7 @@ public static class BinaryCodeEstimatorService
 
     private const long MaxPeScanBytes = 67108864L;
 
-    private const long MaxN64ScanBytes = 16777216L;
+    private const long MaxN64ScanBytes = 67108864L;
 
     private const int MipsBlockBytes = 4096;
 
@@ -212,24 +221,38 @@ public static class BinaryCodeEstimatorService
         Encoding.ASCII.GetBytes("__mingw_")
     };
 
-    private static readonly byte[][] StaticMiddlewareMarkers = new byte[15][]
-    {
-        Encoding.ASCII.GetBytes("Xiph.Org libVorbis"),
-        Encoding.ASCII.GetBytes("libpng version"),
-        Encoding.ASCII.GetBytes("deflate 1."),
-        Encoding.ASCII.GetBytes("inflate 1."),
-        Encoding.ASCII.GetBytes("OpenSSL"),
-        Encoding.ASCII.GetBytes("Conitec"),
-        Encoding.ASCII.GetBytes("acknex"),
-        Encoding.ASCII.GetBytes("D3DX"),
-        Encoding.ASCII.GetBytes("Lua 4."),
-        Encoding.ASCII.GetBytes("Lua 5."),
-        Encoding.ASCII.GetBytes("FreeType"),
-        Encoding.ASCII.GetBytes("JPEG parameter struct"),
-        Encoding.ASCII.GetBytes("Miles Sound"),
-        Encoding.ASCII.GetBytes("FMOD"),
-        Encoding.ASCII.GetBytes("Bink")
-    };
+    private sealed record MiddlewareSpec(string Label, long EstimatedBytes, byte[][] Markers);
+
+    private static readonly MiddlewareSpec[] PcMiddlewareSpecs =
+    [
+        new("Vorbis", 95_000L, [Encoding.ASCII.GetBytes("Xiph.Org libVorbis")]),
+        new("libpng", 85_000L, [Encoding.ASCII.GetBytes("libpng version")]),
+        new("zlib", 65_000L, [Encoding.ASCII.GetBytes("deflate 1."), Encoding.ASCII.GetBytes("inflate 1.")]),
+        new("OpenSSL", 220_000L, [Encoding.ASCII.GetBytes("OpenSSL")]),
+        new("Acknex", 260_000L, [Encoding.ASCII.GetBytes("Conitec"), Encoding.ASCII.GetBytes("acknex")]),
+        new("D3DX", 180_000L, [Encoding.ASCII.GetBytes("D3DX")]),
+        new("Lua", 110_000L, [Encoding.ASCII.GetBytes("Lua 4."), Encoding.ASCII.GetBytes("Lua 5."), Encoding.ASCII.GetBytes("lua_pcall")]),
+        new("FreeType", 120_000L, [Encoding.ASCII.GetBytes("FreeType")]),
+        new("libjpeg", 90_000L, [Encoding.ASCII.GetBytes("JPEG parameter struct")]),
+        new("Miles Sound", 110_000L, [Encoding.ASCII.GetBytes("Miles Sound")]),
+        new("FMOD", 160_000L, [Encoding.ASCII.GetBytes("FMOD")]),
+        new("Bink", 140_000L, [Encoding.ASCII.GetBytes("Bink"), Encoding.ASCII.GetBytes("RAD Video")]),
+        new("RenderWare", 360_000L, [Encoding.ASCII.GetBytes("RwEngine"), Encoding.ASCII.GetBytes("RpWorld")]),
+        new("Havok", 420_000L, [Encoding.ASCII.GetBytes("hkWorld"), Encoding.ASCII.GetBytes("hkpWorld"), Encoding.ASCII.GetBytes("Havok")]),
+        new("Bullet/ODE", 180_000L, [Encoding.ASCII.GetBytes("btDiscreteDynamicsWorld"), Encoding.ASCII.GetBytes("dWorldStep")])
+    ];
+
+    private static readonly MiddlewareSpec[] ConsoleMiddlewareSpecs =
+    [
+        new("RenderWare", 420_000L, [Encoding.ASCII.GetBytes("RwEngine"), Encoding.ASCII.GetBytes("RpWorld"), Encoding.ASCII.GetBytes("RpClump"), Encoding.ASCII.GetBytes("RwStream")]),
+        new("Havok", 480_000L, [Encoding.ASCII.GetBytes("hkWorld"), Encoding.ASCII.GetBytes("hkpWorld"), Encoding.ASCII.GetBytes("Havok")]),
+        new("CRI ADX", 180_000L, [Encoding.ASCII.GetBytes("adxm_"), Encoding.ASCII.GetBytes("adxt_"), Encoding.ASCII.GetBytes("CRI ADX")]),
+        new("Lua", 110_000L, [Encoding.ASCII.GetBytes("Lua 4."), Encoding.ASCII.GetBytes("Lua 5."), Encoding.ASCII.GetBytes("lua_pcall")]),
+        new("Bink", 140_000L, [Encoding.ASCII.GetBytes("Bink"), Encoding.ASCII.GetBytes("RAD Video")]),
+        new("Miles/SCREAM", 90_000L, [Encoding.ASCII.GetBytes("Miles Sound"), Encoding.ASCII.GetBytes("scream.irx")]),
+        new("FMOD", 160_000L, [Encoding.ASCII.GetBytes("FMOD")]),
+        new("PhysX/NovodeX", 350_000L, [Encoding.ASCII.GetBytes("NovodeX"), Encoding.ASCII.GetBytes("PhysX")])
+    ];
 
     private static readonly Regex Boot2Regex = new Regex("BOOT2\\s*=\\s*cdrom0?:[\\\\\\/]*([^\\s;\\r\\n]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -280,6 +303,10 @@ public static class BinaryCodeEstimatorService
         HashSet<string> hashSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long num = 0L;
         long num2 = 0L;
+        long totalSdk = 0L;
+        int totalFuncs = 0;
+        var middleware = new List<string>();
+        var middlewareSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string relativeOrFullPath in relativeOrFullPaths)
         {
             if (string.IsNullOrWhiteSpace(relativeOrFullPath))
@@ -295,11 +322,23 @@ public static class BinaryCodeEstimatorService
             string fileName = Path.GetFileName(text2);
             if (!fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || !IsRedistributableDll(fileName))
             {
-                CodeSizeEstimate codeSizeEstimate = EstimateSinglePeFile(text2);
-                if ((object)codeSizeEstimate != null)
+                CodeSizeEstimate? codeSizeEstimate = EstimateSinglePeFile(text2);
+                if (codeSizeEstimate is not null)
                 {
                     num += codeSizeEstimate.RawCodeSectionBytes;
                     num2 += codeSizeEstimate.EstimatedCodeBytes;
+                    totalSdk += codeSizeEstimate.EstimatedSdkBytes;
+                    totalFuncs += codeSizeEstimate.EstimatedFunctionCount;
+                    if (codeSizeEstimate.DetectedMiddleware is not null)
+                    {
+                        foreach (string tag in codeSizeEstimate.DetectedMiddleware)
+                        {
+                            if (middlewareSeen.Add(tag))
+                            {
+                                middleware.Add(tag);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -307,7 +346,7 @@ public static class BinaryCodeEstimatorService
         {
             return null;
         }
-        return new CodeSizeEstimate(num2, num, "PE .text (est. non-SDK)");
+        return new CodeSizeEstimate(num2, num, "PE .text (est. non-SDK)", totalSdk, totalFuncs, middleware);
     }
 
     private static bool IsRedistributableDll(string fileName)
@@ -365,6 +404,7 @@ public static class BinaryCodeEstimatorService
                 return null;
             }
             long num5 = 0L;
+            var codeSections = new List<(long Offset, long Length)>();
             for (int i = 0; i < num2; i++)
             {
                 ReadOnlySpan<byte> readOnlySpan = array.AsSpan(i * 40, 40);
@@ -381,7 +421,12 @@ public static class BinaryCodeEstimatorService
                     val = Math.Min(val, fileStream.Length - num8);
                     if (val > 0)
                     {
-                        num5 += TrimTrailingPeCodePadding(fileStream, num8, val);
+                        long trimmed = TrimTrailingPeCodePadding(fileStream, num8, val);
+                        if (trimmed > 0)
+                        {
+                            num5 += trimmed;
+                            codeSections.Add((num8, trimmed));
+                        }
                     }
                 }
             }
@@ -389,19 +434,21 @@ public static class BinaryCodeEstimatorService
             {
                 return null;
             }
-            (bool HasStaticCrt, int MiddlewareCount) tuple = ScanPeStaticMarkers(fileStream);
-            bool item = tuple.HasStaticCrt;
-            int item2 = tuple.MiddlewareCount;
-            long num9 = 0L;
-            if (item && num5 > 140000)
+            (bool hasStaticCrt, long mwBytes, List<string> detectedMiddleware) = ScanPeStaticMarkers(fileStream);
+            long sdkDeduct = 0L;
+            if (hasStaticCrt && num5 > 140000)
             {
-                num9 += 90000;
+                sdkDeduct += Math.Clamp((long)(num5 * 0.22), 110_000L, 480_000L);
             }
-            if (item2 > 0 && num5 > 180000)
+            if (mwBytes > 0 && num5 > 180000)
             {
-                num9 += (long)item2 * 75000L;
+                sdkDeduct += mwBytes;
             }
-            return new CodeSizeEstimate((num9 > 0) ? Math.Max((long)((double)num5 * 0.25), num5 - num9) : num5, num5, "PE .text (est. non-SDK)");
+            long estCode = sdkDeduct > 0 ? Math.Max((long)(num5 * 0.22), num5 - sdkDeduct) : num5;
+            long actualSdkDeduct = Math.Max(0L, num5 - estCode);
+            int rawFuncs = EstimateX86FunctionCount(fileStream, codeSections);
+            int estFuncs = rawFuncs > 0 ? Math.Max(1, (int)Math.Round(rawFuncs * ((double)estCode / num5))) : 0;
+            return new CodeSizeEstimate(estCode, num5, "PE .text (est. non-SDK)", actualSdkDeduct, estFuncs, detectedMiddleware);
         }
         catch
         {
@@ -428,32 +475,110 @@ public static class BinaryCodeEstimatorService
         return Math.Max(0L, length - num3);
     }
 
-    private static (bool HasStaticCrt, int MiddlewareCount) ScanPeStaticMarkers(FileStream fs)
+    private static (bool HasStaticCrt, long MiddlewareBytes, List<string> DetectedMiddleware) ScanPeStaticMarkers(FileStream fs)
     {
-        byte[] array = new byte[(int)Math.Min(fs.Length, 67108864L)];
+        byte[] array = new byte[(int)Math.Min(fs.Length, MaxPeScanBytes)];
         fs.Seek(0L, SeekOrigin.Begin);
         int length = ReadUpTo(fs, array);
         ReadOnlySpan<byte> span = array.AsSpan(0, length);
-        bool item = false;
-        byte[][] staticCrtMarkers = StaticCrtMarkers;
-        foreach (byte[] array2 in staticCrtMarkers)
+        bool hasCrt = false;
+        foreach (byte[] marker in StaticCrtMarkers)
         {
-            if (span.IndexOf(array2) >= 0)
+            if (span.IndexOf(marker) >= 0)
             {
-                item = true;
+                hasCrt = true;
                 break;
             }
         }
-        int num = 0;
-        staticCrtMarkers = StaticMiddlewareMarkers;
-        foreach (byte[] array3 in staticCrtMarkers)
+        (List<string> labels, long mwBytes) = DetectMiddleware(span, PcMiddlewareSpecs);
+        return (hasCrt, mwBytes, labels);
+    }
+
+    private static (List<string> Labels, long EstimatedBytes) DetectMiddleware(ReadOnlySpan<byte> span, MiddlewareSpec[] specs)
+    {
+        var labels = new List<string>();
+        long totalBytes = 0L;
+        foreach (MiddlewareSpec spec in specs)
         {
-            if (span.IndexOf(array3) >= 0)
+            foreach (byte[] marker in spec.Markers)
             {
-                num++;
+                if (span.IndexOf(marker) >= 0)
+                {
+                    labels.Add(spec.Label);
+                    totalBytes += spec.EstimatedBytes;
+                    break;
+                }
             }
         }
-        return (HasStaticCrt: item, MiddlewareCount: num);
+        return (labels, totalBytes);
+    }
+
+    private static int EstimateX86FunctionCount(FileStream fs, List<(long Offset, long Length)> codeSections)
+    {
+        if (codeSections.Count == 0)
+        {
+            return 0;
+        }
+        const long maxScanTotal = 16L * 1024L * 1024L;
+        long scannedBytes = 0L;
+        long totalSectionBytes = 0L;
+        int prologues = 0;
+
+        foreach ((long off, long len) in codeSections)
+        {
+            totalSectionBytes += len;
+        }
+        byte[] buf = new byte[65536];
+        foreach ((long off, long len) in codeSections)
+        {
+            if (scannedBytes >= maxScanTotal)
+            {
+                break;
+            }
+            long remaining = Math.Min(len, maxScanTotal - scannedBytes);
+            long pos = off;
+            byte prev = 0xCC;
+            while (remaining > 0)
+            {
+                int chunk = (int)Math.Min(buf.Length, remaining);
+                fs.Seek(pos, SeekOrigin.Begin);
+                int n = ReadUpTo(fs, buf.AsSpan(0, chunk));
+                if (n <= 0)
+                {
+                    break;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    byte b0 = buf[i];
+                    byte b1 = i + 1 < n ? buf[i + 1] : (byte)0;
+                    byte b2 = i + 2 < n ? buf[i + 2] : (byte)0;
+                    byte b3 = i + 3 < n ? buf[i + 3] : (byte)0;
+
+                    if (b0 == 0x55 && ((b1 == 0x8B && b2 == 0xEC) || (b1 == 0x89 && b2 == 0xE5)))
+                    {
+                        prologues++;
+                    }
+                    else if (prev == 0xCC && (b0 == 0x53 || b0 == 0x56 || b0 == 0x57
+                        || (b0 == 0x83 && b1 == 0xEC)
+                        || (b0 == 0x81 && b1 == 0xEC)
+                        || (b0 == 0x48 && b1 == 0x83 && b2 == 0xEC)
+                        || (b0 == 0x48 && b1 == 0x89 && b2 == 0x5C && b3 == 0x24)))
+                    {
+                        prologues++;
+                    }
+                    prev = b0;
+                }
+                pos += n;
+                scannedBytes += n;
+                remaining -= n;
+            }
+        }
+
+        if (scannedBytes > 0 && totalSectionBytes > scannedBytes && prologues > 0)
+        {
+            return (int)Math.Round(prologues * ((double)totalSectionBytes / scannedBytes));
+        }
+        return prologues;
     }
 
     private static CodeSizeEstimate? EstimatePs2Rom(string romFilePath, string? chdPeekExePath)
@@ -539,19 +664,30 @@ public static class BinaryCodeEstimatorService
         }
     }
 
-    private static IsoFileEntry? SelectBestPs2ElfEntry(IsoFileEntry? bootEntry, IReadOnlyList<IsoFileEntry> entries)
+    internal static IsoFileEntry? SelectBestPs2ElfEntry(IsoFileEntry? bootEntry, IReadOnlyList<IsoFileEntry> entries)
     {
-        if ((object)bootEntry != null && bootEntry.SizeBytes >= 262144)
-        {
-            return bootEntry;
-        }
-        IsoFileEntry isoFileEntry = (from e in entries
-            where e.RelativePath.EndsWith(".ELF", StringComparison.OrdinalIgnoreCase) && !e.RelativePath.Contains("STUB", StringComparison.OrdinalIgnoreCase) && !e.RelativePath.Contains("NTGUI", StringComparison.OrdinalIgnoreCase) && !e.RelativePath.Contains("IRX", StringComparison.OrdinalIgnoreCase) && !e.RelativePath.Contains("IOP", StringComparison.OrdinalIgnoreCase)
+        IsoFileEntry? largestElf = (from e in entries
+            where e.RelativePath.EndsWith(".ELF", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("STUB", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("NTGUI", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("IRX", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("IOP", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("DEMO", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("DUMMY", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("NETCNF", StringComparison.OrdinalIgnoreCase)
+                && !e.RelativePath.Contains("DNAS", StringComparison.OrdinalIgnoreCase)
             orderby e.SizeBytes descending
             select e).FirstOrDefault();
-        if ((object)isoFileEntry != null && ((object)bootEntry == null || isoFileEntry.SizeBytes > bootEntry.SizeBytes))
+
+        if (bootEntry is null)
         {
-            return isoFileEntry;
+            return largestElf;
+        }
+        if (largestElf is not null
+            && ((bootEntry.SizeBytes < 262144 && largestElf.SizeBytes > bootEntry.SizeBytes)
+                || largestElf.SizeBytes > Math.Max(bootEntry.SizeBytes * 2, 524288)))
+        {
+            return largestElf;
         }
         return bootEntry;
     }
@@ -614,6 +750,8 @@ public static class BinaryCodeEstimatorService
         }
         long num15 = 0L;
         long num16 = 0L;
+        long textSecOffset = 0L;
+        long textSecSize = 0L;
         if (num6 > 0 && num5 >= 40 && num2 != 0 && num2 + (long)num6 * (long)num5 <= elf.Length)
         {
             long num17 = 0L;
@@ -630,6 +768,7 @@ public static class BinaryCodeEstimatorService
                 uint num19 = BinaryPrimitives.ReadUInt32LittleEndian(readOnlySpan3);
                 uint num20 = BinaryPrimitives.ReadUInt32LittleEndian(readOnlySpan3.Slice(4));
                 uint num21 = BinaryPrimitives.ReadUInt32LittleEndian(readOnlySpan3.Slice(8));
+                uint secOff = BinaryPrimitives.ReadUInt32LittleEndian(readOnlySpan3.Slice(16));
                 uint num22 = BinaryPrimitives.ReadUInt32LittleEndian(readOnlySpan3.Slice(20));
                 if (num20 == 8 || (num21 & 4) == 0 || num22 == 0)
                 {
@@ -642,20 +781,36 @@ public static class BinaryCodeEstimatorService
                     if (text.Equals(".text", StringComparison.OrdinalIgnoreCase) || text.Equals(".vutext", StringComparison.OrdinalIgnoreCase))
                     {
                         num16 += num22;
+                        if (text.Equals(".text", StringComparison.OrdinalIgnoreCase) && secOff < elf.Length)
+                        {
+                            textSecOffset = secOff;
+                            textSecSize = num22;
+                        }
                     }
                 }
             }
         }
         long num23 = 0L;
+        int rawFuncs = 0;
         long num24 = ((num16 > 0) ? num16 : num15);
         if (num24 > 0 && (num9 == 0L || num24 < (long)((double)num9 * 0.95)))
         {
             num23 = num24;
+            if (textSecSize > 0 && textSecOffset < elf.Length)
+            {
+                long spanLen = Math.Min(textSecSize, elf.Length - textSecOffset);
+                (_, rawFuncs) = ScanMipsCodeBlocksWithFuncs(elf.Slice((int)textSecOffset, (int)spanLen), bigEndian: false);
+            }
+            else if (num9 > 0 && num8 < elf.Length)
+            {
+                long spanLen = Math.Min(num9, elf.Length - num8);
+                (_, rawFuncs) = ScanMipsCodeBlocksWithFuncs(elf.Slice((int)num8, (int)spanLen), bigEndian: false);
+            }
         }
         else if (num9 > 0 && num8 < elf.Length)
         {
             long num25 = Math.Min(num9, elf.Length - num8);
-            num23 = ScanMipsCodeSpanLittleEndian(elf.Slice((int)num8, (int)num25));
+            (num23, rawFuncs) = ScanMipsCodeSpanLittleEndianWithFuncs(elf.Slice((int)num8, (int)num25));
         }
         else if (num24 > 0)
         {
@@ -665,8 +820,13 @@ public static class BinaryCodeEstimatorService
         {
             return null;
         }
-        long num26 = ((num23 > 400000) ? Math.Clamp((long)((double)num23 * 0.18), 120000L, 300000L) : 0);
-        return new CodeSizeEstimate(Math.Max((long)((double)num23 * 0.25), num23 - num26), num23, "PS2 ELF .text (est.)");
+        (List<string> detectedMiddleware, long mwBytes) = DetectMiddleware(elf, ConsoleMiddlewareSpecs);
+        long baseSdk = num23 > 300_000 ? Math.Clamp((long)(num23 * 0.16), 120_000L, 420_000L) : 0L;
+        long sdkDeduct = Math.Min((long)(num23 * 0.72), baseSdk + (num23 > 300_000 ? mwBytes : 0L));
+        long estBytes = Math.Max((long)(num23 * 0.25), num23 - sdkDeduct);
+        long actualDeduct = Math.Max(0L, num23 - estBytes);
+        int estFuncs = rawFuncs > 0 ? Math.Max(1, (int)Math.Round(rawFuncs * ((double)estBytes / num23))) : 0;
+        return new CodeSizeEstimate(estBytes, num23, "PS2 ELF .text (est.)", actualDeduct, estFuncs, detectedMiddleware);
     }
 
     private static CodeSizeEstimate? EstimatePs1Rom(string romFilePath, IReadOnlyList<string>? companionFiles, string? chdPeekExePath)
@@ -697,12 +857,110 @@ public static class BinaryCodeEstimatorService
         {
             return null;
         }
-        IsoFileEntry isoFileEntry2 = iso9660Reader.FindFile(text2);
+        IsoFileEntry? isoFileEntry2 = iso9660Reader.FindFile(text2);
         if ((object)isoFileEntry2 == null)
         {
             return null;
         }
-        return EstimatePsxExeHeader(iso9660Reader.ReadFileBytes(isoFileEntry2, 2048L), isoFileEntry2.SizeBytes);
+        byte[] bootData = iso9660Reader.ReadFileBytes(isoFileEntry2, Math.Min(isoFileEntry2.SizeBytes, 4L * 1024L * 1024L));
+        long bootCodeBytes = ExtractPsxExeCodeSize(bootData.AsSpan(0, Math.Min(2048, bootData.Length)), isoFileEntry2.SizeBytes);
+        if (bootCodeBytes <= 0)
+        {
+            return null;
+        }
+        int bootFuncs = 0;
+        if (bootData.Length > 2048)
+        {
+            (_, bootFuncs) = ScanMipsCodeBlocksWithFuncs(bootData.AsSpan(2048), bigEndian: false);
+        }
+        (List<string> detectedMiddleware, long mwBytes) = DetectMiddleware(bootData, ConsoleMiddlewareSpecs);
+        (long overlayBytes, int overlayFuncs) = EstimatePs1SecondaryOverlays(iso9660Reader, isoFileEntry2.RelativePath);
+        long rawBytes = bootCodeBytes + overlayBytes;
+        int rawFuncs = bootFuncs + overlayFuncs;
+        long baseSdk = rawBytes > 160_000 ? Math.Clamp((long)(rawBytes * 0.16), 48_000L, 180_000L) : 0L;
+        long sdkDeduct = Math.Min((long)(rawBytes * 0.72), baseSdk + (rawBytes > 160_000 ? mwBytes : 0L));
+        long estBytes = Math.Max((long)(rawBytes * 0.25), rawBytes - sdkDeduct);
+        long actualDeduct = Math.Max(0L, rawBytes - estBytes);
+        int estFuncs = rawFuncs > 0 ? Math.Max(1, (int)Math.Round(rawFuncs * ((double)estBytes / rawBytes))) : 0;
+        return new CodeSizeEstimate(estBytes, rawBytes, "PS1 PS-X EXE (est.)", actualDeduct, estFuncs, detectedMiddleware);
+    }
+
+    private static (long Bytes, int Funcs) EstimatePs1SecondaryOverlays(Iso9660Reader reader, string bootRelativePath)
+    {
+        long total = 0L;
+        int totalFuncs = 0;
+        long totalRead = 0L;
+        int checkedCount = 0;
+        const long maxOverlayTotalRead = 16L * 1024L * 1024L;
+
+        foreach (IsoFileEntry entry in reader.Entries)
+        {
+            if (checkedCount >= 32 || totalRead >= maxOverlayTotalRead)
+            {
+                break;
+            }
+            if (string.Equals(entry.RelativePath, bootRelativePath, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (entry.SizeBytes < 4096 || entry.SizeBytes > 4L * 1024L * 1024L)
+            {
+                continue;
+            }
+            string ext = Path.GetExtension(entry.RelativePath);
+            if (!ext.Equals(".OVL", StringComparison.OrdinalIgnoreCase)
+                && !ext.Equals(".DLL", StringComparison.OrdinalIgnoreCase)
+                && !ext.Equals(".EXE", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            checkedCount++;
+            long budget = Math.Min(entry.SizeBytes, maxOverlayTotalRead - totalRead);
+            byte[] data = reader.ReadFileBytes(entry, budget);
+            totalRead += data.Length;
+            if (data.Length < 64)
+            {
+                continue;
+            }
+            if (data.Length >= 32 && Encoding.ASCII.GetString(data.AsSpan(0, 8)) == "PS-X EXE")
+            {
+                long ovlSize = ExtractPsxExeCodeSize(data.AsSpan(0, Math.Min(2048, data.Length)), entry.SizeBytes);
+                if (ovlSize > 0)
+                {
+                    total += ovlSize;
+                    if (data.Length > 2048)
+                    {
+                        (_, int f) = ScanMipsCodeBlocksWithFuncs(data.AsSpan(2048), bigEndian: false);
+                        totalFuncs += f;
+                    }
+                }
+            }
+            else
+            {
+                (long bytes, int funcs) = ScanMipsCodeBlocksWithFuncs(data, bigEndian: false);
+                total += bytes;
+                totalFuncs += funcs;
+            }
+        }
+        return (total, totalFuncs);
+    }
+
+    private static long ExtractPsxExeCodeSize(ReadOnlySpan<byte> header, long fallbackFileSize)
+    {
+        long num = 0L;
+        if (header.Length >= 32 && Encoding.ASCII.GetString(header.Slice(0, 8)) == "PS-X EXE")
+        {
+            uint num2 = BinaryPrimitives.ReadUInt32LittleEndian(header.Slice(28, header.Length - 28));
+            if (num2 != 0 && (fallbackFileSize <= 0 || num2 <= fallbackFileSize))
+            {
+                num = num2;
+            }
+        }
+        if (num <= 0 && fallbackFileSize > 2048)
+        {
+            num = fallbackFileSize - 2048;
+        }
+        return num;
     }
 
     private static CodeSizeEstimate? EstimatePs1FromChd(string chdPath, string? chdPeekExePath)
@@ -762,25 +1020,14 @@ public static class BinaryCodeEstimatorService
 
     internal static CodeSizeEstimate? EstimatePsxExeHeader(ReadOnlySpan<byte> header, long fallbackFileSize)
     {
-        long num = 0L;
-        if (header.Length >= 32 && Encoding.ASCII.GetString(header.Slice(0, 8)) == "PS-X EXE")
-        {
-            uint num2 = BinaryPrimitives.ReadUInt32LittleEndian(header.Slice(28, header.Length - 28));
-            if (num2 != 0 && (fallbackFileSize <= 0 || num2 <= fallbackFileSize))
-            {
-                num = num2;
-            }
-        }
-        if (num <= 0 && fallbackFileSize > 2048)
-        {
-            num = fallbackFileSize - 2048;
-        }
+        long num = ExtractPsxExeCodeSize(header, fallbackFileSize);
         if (num <= 0)
         {
             return null;
         }
-        long num3 = ((num > 160000) ? Math.Clamp((long)((double)num * 0.15), 48000L, 120000L) : 0);
-        return new CodeSizeEstimate(Math.Max((long)((double)num * 0.25), num - num3), num, "PS1 PS-X EXE (est.)");
+        long num3 = ((num > 160000) ? Math.Clamp((long)((double)num * 0.16), 48000L, 180000L) : 0);
+        long estBytes = Math.Max((long)((double)num * 0.25), num - num3);
+        return new CodeSizeEstimate(estBytes, num, "PS1 PS-X EXE (est.)", Math.Max(0L, num - estBytes));
     }
 
     private static CodeSizeEstimate? EstimateN64Rom(string romFilePath)
@@ -795,72 +1042,62 @@ public static class BinaryCodeEstimatorService
         {
             return null;
         }
-        int num = DetectN64SwapMode(span);
-        if (num < 0)
+        int swapMode = DetectN64SwapMode(span);
+        if (swapMode < 0)
         {
             return null;
         }
-        long num2 = Math.Min(fileStream.Length, 16777216L);
+        long scanLimit = Math.Min(fileStream.Length, MaxN64ScanBytes);
         fileStream.Seek(4096L, SeekOrigin.Begin);
-        byte[] array = new byte[4096];
-        byte[] array2 = new byte[(int)Math.Min(262144L, num2 - 4096)];
-        int num3 = 0;
-        long num4 = 0L;
-        long num5 = 0L;
-        int num6 = 0;
-        bool flag = false;
-        while (fileStream.Position < num2)
+        byte[] blockBuf = new byte[MipsBlockBytes];
+        byte[] headerBuf = new byte[(int)Math.Min(262144L, scanLimit - 4096)];
+        int headerFilled = 0;
+        long matchedCodeBytes = 0L;
+        int rawFuncs = 0;
+        while (fileStream.Position < scanLimit)
         {
-            int length = (int)Math.Min(4096L, num2 - fileStream.Position);
-            int num7 = ReadUpTo(fileStream, array.AsSpan(0, length));
-            if (num7 < 64)
+            int toRead = (int)Math.Min(MipsBlockBytes, scanLimit - fileStream.Position);
+            int bytesRead = ReadUpTo(fileStream, blockBuf.AsSpan(0, toRead));
+            if (bytesRead < 64)
             {
                 break;
             }
-            int num8 = num7 & -4;
-            ConvertN64BlockToBigEndian(array.AsSpan(0, num8), num);
-            if (num3 < array2.Length)
+            int alignedLen = bytesRead & -4;
+            ConvertN64BlockToBigEndian(blockBuf.AsSpan(0, alignedLen), swapMode);
+            if (headerFilled < headerBuf.Length)
             {
-                int num9 = Math.Min(num8, array2.Length - num3);
-                array.AsSpan(0, num9).CopyTo(array2.AsSpan(num3));
-                num3 += num9;
+                int copyLen = Math.Min(alignedLen, headerBuf.Length - headerFilled);
+                blockBuf.AsSpan(0, copyLen).CopyTo(headerBuf.AsSpan(headerFilled));
+                headerFilled += copyLen;
             }
-            bool num10 = IsMipsCodeBlock(array.AsSpan(0, num8), bigEndian: true);
-            num5 += num8;
-            if (num10)
+            if (InspectMipsCodeBlock(blockBuf.AsSpan(0, alignedLen), bigEndian: true, out int blockFuncs))
             {
-                flag = true;
-                num6 = 0;
-                num4 = num5;
-            }
-            else if (flag)
-            {
-                num6++;
-                if (num6 >= 3)
-                {
-                    break;
-                }
-            }
-            else if (num5 >= 65536)
-            {
-                break;
+                matchedCodeBytes += alignedLen;
+                rawFuncs += blockFuncs;
             }
         }
-        long num11;
-        if ((num11 = num4) < 196608 && num3 >= 16)
+        long rawCodeBytes = matchedCodeBytes;
+        if (rawCodeBytes < 196608 && headerFilled >= 16)
         {
-            long num12 = ScanN64CompressedHeader(array2.AsSpan(0, num3));
-            if (num12 > 0)
+            long compressedEst = ScanN64CompressedHeader(headerBuf.AsSpan(0, headerFilled));
+            if (compressedEst > 0)
             {
-                num11 += num12;
+                rawCodeBytes += compressedEst;
             }
         }
-        if (num11 <= 0)
+        if (rawCodeBytes <= 0)
         {
             return null;
         }
-        long num13 = ((num11 > 200000) ? 64000 : 0);
-        return new CodeSizeEstimate(Math.Max((long)((double)num11 * 0.25), num11 - num13), num11, "N64 MIPS scan (est.)");
+        if (rawFuncs <= 0)
+        {
+            rawFuncs = Math.Max(1, (int)(rawCodeBytes / 360));
+        }
+        long sdkDeduct = rawCodeBytes > 180_000 ? Math.Clamp((long)(rawCodeBytes * 0.10), 48_000L, 140_000L) : 0L;
+        long estBytes = Math.Max((long)(rawCodeBytes * 0.25), rawCodeBytes - sdkDeduct);
+        long actualDeduct = Math.Max(0L, rawCodeBytes - estBytes);
+        int estFuncs = rawFuncs > 0 ? Math.Max(1, (int)Math.Round(rawFuncs * ((double)estBytes / rawCodeBytes))) : 0;
+        return new CodeSizeEstimate(estBytes, rawCodeBytes, "N64 MIPS scan (est.)", actualDeduct, estFuncs);
     }
 
     private static int DetectN64SwapMode(ReadOnlySpan<byte> magic)
@@ -951,103 +1188,123 @@ public static class BinaryCodeEstimatorService
         return (long)((double)num * 0.65);
     }
 
-    private static long ScanMipsCodeSpanLittleEndian(ReadOnlySpan<byte> data)
+    private static (long Bytes, int Funcs) ScanMipsCodeSpanLittleEndianWithFuncs(ReadOnlySpan<byte> data)
     {
-        long num = 0L;
-        int num2 = 0;
-        bool flag = false;
-        for (int i = 0; i + 64 <= data.Length; i += 4096)
+        (long matched, int funcs) = ScanMipsCodeBlocksWithFuncs(data, bigEndian: false);
+        if (matched <= 0)
         {
-            int num3 = Math.Min(4096, data.Length - i) & -4;
-            if (num3 < 64)
+            long fallbackBytes = Math.Min(data.Length, 262144L);
+            return (fallbackBytes, Math.Max(1, (int)(fallbackBytes / 340)));
+        }
+        return (matched, funcs);
+    }
+
+    private static (long Bytes, int Funcs) ScanMipsCodeBlocksWithFuncs(ReadOnlySpan<byte> data, bool bigEndian)
+    {
+        long matched = 0L;
+        int totalFuncs = 0;
+        for (int i = 0; i + 64 <= data.Length; i += MipsBlockBytes)
+        {
+            int blockLen = Math.Min(MipsBlockBytes, data.Length - i) & -4;
+            if (blockLen < 64)
             {
                 break;
             }
-            if (IsMipsCodeBlock(data.Slice(i, num3), bigEndian: false))
+            if (InspectMipsCodeBlock(data.Slice(i, blockLen), bigEndian, out int blockFuncs))
             {
-                flag = true;
-                num2 = 0;
-                num = i + num3;
-            }
-            else if (flag)
-            {
-                num2++;
-                if (num2 >= 3)
-                {
-                    break;
-                }
+                matched += blockLen;
+                totalFuncs += blockFuncs;
             }
         }
-        if (num <= 0)
-        {
-            return Math.Min(data.Length, 262144L);
-        }
-        return num;
+        return (matched, totalFuncs);
     }
 
-    private static bool IsMipsCodeBlock(ReadOnlySpan<byte> block, bool bigEndian)
+    private static bool InspectMipsCodeBlock(ReadOnlySpan<byte> block, bool bigEndian, out int estimatedFuncs)
     {
-        int num = block.Length / 4;
-        if (num < 16)
+        estimatedFuncs = 0;
+        int words = block.Length / 4;
+        if (words < 16)
         {
             return false;
         }
-        int num2 = 0;
-        int num3 = 0;
-        int num4 = 0;
-        int num5 = 0;
+        int nonzero = 0;
+        int prologues = 0;
+        int jrRa = 0;
+        int spRaOps = 0;
+        int jal = 0;
+        int validStrict = 0;
+        int ascii4 = 0;
         for (int i = 0; i + 3 < block.Length; i += 4)
         {
-            uint num7;
-            if (!bigEndian)
+            uint w = bigEndian
+                ? BinaryPrimitives.ReadUInt32BigEndian(block.Slice(i, 4))
+                : BinaryPrimitives.ReadUInt32LittleEndian(block.Slice(i, 4));
+            if (w == 0u || w == uint.MaxValue)
             {
-                ref ReadOnlySpan<byte> reference = ref block;
-                int num6 = i;
-                num7 = BinaryPrimitives.ReadUInt32LittleEndian(reference.Slice(num6, reference.Length - num6));
+                continue;
             }
-            else
+            nonzero++;
+            if (w == 0x03E00008u)
             {
-                ref ReadOnlySpan<byte> reference = ref block;
-                int num6 = i;
-                num7 = BinaryPrimitives.ReadUInt32BigEndian(reference.Slice(num6, reference.Length - num6));
+                jrRa++;
             }
-            uint num8 = num7;
-            if (num8 != 0 && num8 != uint.MaxValue)
+            if ((w & 0xFFFF8000u) == 0x27BD8000u)
             {
-                num2++;
-                if (num8 == 65011720 || ((num8 & 0xFFFF0000u) == 666697728 && (short)(num8 & 0xFFFF) < 0) || (num8 & 0xFFFF0000u) == 2948530176u || (num8 & 0xFFFF0000u) == 4290707456u)
+                prologues++;
+            }
+            uint hi16 = w >> 16;
+            if (hi16 is 0xAFBFu or 0xFFBFu or 0x8FBFu or 0xDFBFu)
+            {
+                spRaOps++;
+            }
+            uint op = w >> 26;
+            if (op == 3u)
+            {
+                jal++;
+            }
+            if (op == 0u)
+            {
+                uint funct = w & 0x3Fu;
+                if (funct is 0u or 2u or 3u or 4u or 6u or 7u or 8u or 9u
+                    or 16u or 18u or 24u or 25u or 26u or 27u
+                    or 32u or 33u or 34u or 35u or 36u or 37u or 38u or 39u
+                    or 42u or 43u or 45u)
                 {
-                    num3++;
+                    validStrict++;
                 }
-                uint num9 = num8 >> 26;
-                if (num9 == 2 || num9 == 3 || (num9 >= 4 && num9 <= 15) || (num9 >= 32 && num9 <= 47) || (num9 >= 52 && num9 <= 63))
-                {
-                    num4++;
-                }
-                else if (num9 == 0 && (num8 & 0x3F) <= 47)
-                {
-                    num4++;
-                }
-                if (IsFourAsciiChars(block.Slice(i, 4)))
-                {
-                    num5++;
-                }
+            }
+            else if ((op >= 1u && op <= 15u)
+                || op is 17u or 20u or 21u or 32u or 33u or 35u or 36u or 37u or 40u or 41u or 43u or 49u or 53u or 57u or 61u)
+            {
+                validStrict++;
+            }
+            if (IsFourAsciiChars(block.Slice(i, 4)))
+            {
+                ascii4++;
             }
         }
-        if (num2 < num / 8)
+        if (nonzero < words / 8)
         {
             return false;
         }
-        if ((double)num5 > (double)num2 * 0.45)
+        if (ascii4 > nonzero * 0.40)
         {
             return false;
         }
-        double num10 = (double)num4 / (double)num2;
-        if (num3 < 2)
+        double ratio = (double)validStrict / nonzero;
+        if (ratio < 0.72)
         {
-            return num10 >= 0.42;
+            return false;
         }
-        return true;
+        int sig = prologues + jrRa + spRaOps;
+        bool isCode = (sig >= 2 && ratio >= 0.78)
+            || sig >= 4
+            || (sig >= 1 && jal >= 4 && ratio >= 0.82);
+        if (isCode)
+        {
+            estimatedFuncs = prologues > 0 ? Math.Max(prologues, (prologues + jrRa) / 2) : jrRa;
+        }
+        return isCode;
     }
 
     private static bool IsFourAsciiChars(ReadOnlySpan<byte> bytes)
@@ -1383,14 +1640,39 @@ public static class BinaryCodeEstimatorService
                 throw new InvalidOperationException($"PE estimate self-test failed: {codeSizeEstimate}");
             }
             CodeSizeEstimate codeSizeEstimate2 = EstimatePs2ElfBytes(BuildSyntheticElf32(1500000, 2000000, withSections: true));
-            if ((object)codeSizeEstimate2 == null || codeSizeEstimate2.RawCodeSectionBytes != 1500000 || codeSizeEstimate2.EstimatedCodeBytes >= 1500000)
+            if ((object)codeSizeEstimate2 == null || codeSizeEstimate2.RawCodeSectionBytes != 1500000 || codeSizeEstimate2.EstimatedCodeBytes >= 1500000 || codeSizeEstimate2.EstimatedFunctionCount <= 0)
             {
                 throw new InvalidOperationException($"PS2 sectioned ELF self-test failed: {codeSizeEstimate2}");
             }
+            byte[] mwElf = BuildSyntheticElf32(1500000, 2000000, withSections: true);
+            Encoding.ASCII.GetBytes("RwEngine").CopyTo(mwElf.AsSpan(0x1000 + 1500000));
+            Encoding.ASCII.GetBytes("hkWorld").CopyTo(mwElf.AsSpan(0x1000 + 1500000 + 32));
+            CodeSizeEstimate? mwEst = EstimatePs2ElfBytes(mwElf);
+            if (mwEst is null
+                || mwEst.EstimatedSdkBytes <= codeSizeEstimate2.EstimatedSdkBytes
+                || mwEst.DetectedMiddleware is null
+                || !mwEst.DetectedMiddleware.Contains("RenderWare")
+                || !mwEst.DetectedMiddleware.Contains("Havok"))
+            {
+                throw new InvalidOperationException($"PS2 middleware deduction self-test failed: {mwEst}");
+            }
             CodeSizeEstimate codeSizeEstimate3 = EstimatePs2ElfBytes(BuildSyntheticElf32(131072, 524288, withSections: false));
-            if ((object)codeSizeEstimate3 == null || codeSizeEstimate3.RawCodeSectionBytes < 122880 || codeSizeEstimate3.RawCodeSectionBytes > 163840)
+            if ((object)codeSizeEstimate3 == null || codeSizeEstimate3.RawCodeSectionBytes < 122880 || codeSizeEstimate3.RawCodeSectionBytes > 163840 || codeSizeEstimate3.EstimatedFunctionCount <= 0)
             {
                 throw new InvalidOperationException($"PS2 fused ELF self-test failed: {codeSizeEstimate3}");
+            }
+            string peMwPath = Path.Combine(text, "TestGameMw.exe");
+            byte[] peMw = BuildSyntheticPe32(600_000, 262_144);
+            Encoding.ASCII.GetBytes("__tmainCRTStartup").CopyTo(peMw.AsSpan(0x400 + 600_000));
+            Encoding.ASCII.GetBytes("Conitec").CopyTo(peMw.AsSpan(0x400 + 600_000 + 40));
+            File.WriteAllBytes(peMwPath, peMw);
+            CodeSizeEstimate? peMwEst = EstimateForRom("pc", peMwPath);
+            if (peMwEst is null
+                || peMwEst.EstimatedSdkBytes <= 100_000
+                || peMwEst.DetectedMiddleware is null
+                || !peMwEst.DetectedMiddleware.Contains("Acknex"))
+            {
+                throw new InvalidOperationException($"PE CRT+middleware deduction self-test failed: {peMwEst}");
             }
             string text3 = Path.Combine(text, "TestPs1.iso");
             File.WriteAllBytes(text3, BuildSyntheticPs1Iso(655360));
@@ -1405,6 +1687,22 @@ public static class BinaryCodeEstimatorService
             if ((object)codeSizeEstimate5 == null || codeSizeEstimate5.RawCodeSectionBytes < 245760 || codeSizeEstimate5.RawCodeSectionBytes > 286720)
             {
                 throw new InvalidOperationException($"N64 v64 estimate self-test failed: {codeSizeEstimate5}");
+            }
+            string n64NoisyPath = Path.Combine(text, "TestN64Noisy.v64");
+            byte[] noisyV64 = BuildSyntheticN64V64(262144, 256 * 1024 + 4096 + 2 * 1024 * 1024);
+            new Random(42).NextBytes(noisyV64.AsSpan(0x1000 + 262144));
+            File.WriteAllBytes(n64NoisyPath, noisyV64);
+            CodeSizeEstimate? noisyEst = EstimateForRom("n64", n64NoisyPath);
+            if (noisyEst is null || noisyEst.EstimatedCodeBytes < 180000 || noisyEst.EstimatedCodeBytes > 290000)
+            {
+                throw new InvalidOperationException($"N64 noisy asset rejection self-test failed: {noisyEst}");
+            }
+            var bootEntry = new IsoFileEntry("SLUS_213.90", 100, 570380);
+            var realGameElf = new IsoFileEntry("URBAN/URBAN.ELF", 200, 6814824);
+            IsoFileEntry? pickedElf = SelectBestPs2ElfEntry(bootEntry, new[] { bootEntry, realGameElf });
+            if (pickedElf is null || !string.Equals(pickedElf.RelativePath, "URBAN/URBAN.ELF", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"PS2 secondary game ELF selection self-test failed: {pickedElf?.RelativePath}");
             }
         }
         finally

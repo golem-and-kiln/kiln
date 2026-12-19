@@ -18,12 +18,22 @@ public partial class LibraryHomeWorkspaceView : UserControl
     private const double CoverWidth = 170;
     private const double CoverHeight = 255; // Exact 2:3 aspect ratio
 
+    private sealed class ConsoleFilterOption
+    {
+        public string Label { get; init; } = "";
+        public string Value { get; init; } = "";
+        public override string ToString() => Label;
+    }
+
     private List<UnifiedGameEntry> _catalog = [];
     private List<string> _renderedTitles = [];
     private GameMetadataService? _metadataService;
     private string _searchQuery = "";
-    private string _sortMode = "status";
-    private bool _sortAscending = true;
+    private string _sortMode = "progress";
+    private bool _sortAscending = false;
+    private string _consoleFilter = "";
+    private bool _updatingConsoleCombo;
+    private List<ConsoleFilterOption> _consoleChoices = [];
     private string _missingDepsTargetScope = "shared";
     private string? _lastRenderSignature;
     private CancellationTokenSource? _coverLoadCts;
@@ -37,18 +47,30 @@ public partial class LibraryHomeWorkspaceView : UserControl
     public event Action<UnifiedGameEntry, string>? CustomCoverUploaded;
     public event Action<UnifiedGameEntry>? OpenLocationRequested;
     public event Action<UnifiedGameEntry, bool>? SetFinishedRequested;
+    public event Action<UnifiedGameEntry, string?>? CustomCardLabelChanged;
 
     public int TotalCatalogCount => _catalog.Count;
     public int RenderedCardCount => GameCardsWrapPanel?.Children.Count ?? 0;
     public bool IsEmptyStateVisible => EmptyStateBorder?.IsVisible == true;
     public string ActiveSortMode => _sortMode;
     public bool IsSortAscending => _sortAscending;
+    public string ActiveConsoleFilter => _consoleFilter;
     public IReadOnlyList<string> GetRenderedTitles() => _renderedTitles;
 
     public LibraryHomeWorkspaceView()
     {
         InitializeComponent();
+        RefreshConsoleFilterOptions();
         UpdateSortButtonVisuals();
+    }
+
+    public Control? TakeTopbarToolbar()
+    {
+        if (HomeToolbarPanel is null || HomeToolbarPlaceholder is null) return null;
+        HomeToolbarPlaceholder.Children.Remove(HomeToolbarPanel);
+        HomeToolbarPlaceholder.IsVisible = false;
+        HomeToolbarPanel.Margin = new Thickness(0);
+        return HomeToolbarPanel;
     }
 
     public void Bind(
@@ -63,6 +85,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
         _metadataService = metadataService;
         _synchronousImageDecode = synchronousImageDecode;
 
+        RefreshConsoleFilterOptions();
         UpdateMissingDepsBanner(precomputedMissingDeps, downloadToolsAsNeeded);
         UpdateSortButtonVisuals();
 
@@ -88,8 +111,119 @@ public partial class LibraryHomeWorkspaceView : UserControl
         {
             SearchBox.Text = _searchQuery;
         }
+        UpdateSortButtonVisuals();
         _lastRenderSignature = null;
         RenderCards();
+    }
+
+    public void SetConsoleFilter(string? platform)
+    {
+        string norm = (platform ?? "").Trim().ToLowerInvariant();
+        if (norm is "all" or "all consoles") norm = "";
+        _consoleFilter = norm;
+        SyncConsoleFilterComboSelection();
+        UpdateSortButtonVisuals();
+        _lastRenderSignature = null;
+        RenderCards();
+    }
+
+    public void ResetFilters()
+    {
+        _searchQuery = "";
+        if (SearchBox is not null && !string.IsNullOrEmpty(SearchBox.Text))
+        {
+            SearchBox.Text = "";
+        }
+        _consoleFilter = "";
+        SyncConsoleFilterComboSelection();
+        _sortMode = "progress";
+        _sortAscending = false;
+        UpdateSortButtonVisuals();
+        _lastRenderSignature = null;
+        RenderCards();
+    }
+
+    private void RefreshConsoleFilterOptions()
+    {
+        if (ConsoleFilterCombo is null) return;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var options = new List<ConsoleFilterOption>
+        {
+            new() { Label = "All Consoles", Value = "" }
+        };
+
+        void AddPlatform(string? plat)
+        {
+            string norm = (plat ?? "").Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(norm) || !seen.Add(norm)) return;
+            options.Add(new ConsoleFilterOption
+            {
+                Label = GameLibraryService.FormatPlatformShortBadge(norm),
+                Value = norm
+            });
+        }
+
+        foreach (string canonical in new[] { PlatformIds.N64, PlatformIds.Ps1, PlatformIds.Ps2, PlatformIds.Pc })
+        {
+            AddPlatform(canonical);
+        }
+        foreach (string extra in _catalog.Select(g => g.Platform).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            AddPlatform(extra);
+        }
+
+        bool unchanged = _consoleChoices.Count == options.Count
+            && _consoleChoices.Zip(options, (a, b) =>
+                string.Equals(a.Value, b.Value, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(a.Label, b.Label, StringComparison.Ordinal)).All(x => x);
+
+        _consoleChoices = options;
+        if (unchanged && ConsoleFilterCombo.ItemsSource is not null)
+        {
+            SyncConsoleFilterComboSelection();
+            return;
+        }
+
+        _updatingConsoleCombo = true;
+        try
+        {
+            ConsoleFilterCombo.ItemsSource = _consoleChoices;
+            SyncConsoleFilterComboSelectionLocked();
+        }
+        finally
+        {
+            _updatingConsoleCombo = false;
+        }
+    }
+
+    private void SyncConsoleFilterComboSelection()
+    {
+        if (ConsoleFilterCombo is null) return;
+        _updatingConsoleCombo = true;
+        try
+        {
+            SyncConsoleFilterComboSelectionLocked();
+        }
+        finally
+        {
+            _updatingConsoleCombo = false;
+        }
+    }
+
+    private void SyncConsoleFilterComboSelectionLocked()
+    {
+        if (ConsoleFilterCombo is null || _consoleChoices.Count == 0) return;
+        int idx = _consoleChoices.FindIndex(o => string.Equals(o.Value, _consoleFilter, StringComparison.OrdinalIgnoreCase));
+        if (idx < 0)
+        {
+            _consoleFilter = "";
+            idx = 0;
+        }
+        if (ConsoleFilterCombo.SelectedIndex != idx)
+        {
+            ConsoleFilterCombo.SelectedIndex = idx;
+        }
     }
 
     public void SetSortMode(string sortMode, bool? ascending = null)
@@ -123,7 +257,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
     private string BuildRenderSignature()
     {
         var sb = new System.Text.StringBuilder(512);
-        sb.Append(_searchQuery).Append('|').Append(_sortMode).Append('|').Append(_sortAscending ? '1' : '0').Append('|').Append(_catalog.Count);
+        sb.Append(_searchQuery).Append('|').Append(_consoleFilter).Append('|').Append(_sortMode).Append('|').Append(_sortAscending ? '1' : '0').Append('|').Append(_catalog.Count);
         foreach (UnifiedGameEntry g in _catalog)
         {
             long coverTicks = g.HasCoverImage && !string.IsNullOrWhiteSpace(g.CoverImagePath)
@@ -144,7 +278,8 @@ public partial class LibraryHomeWorkspaceView : UserControl
               .Append('|').Append(g.IsPublishedOnGitHub ? '1' : '0')
               .Append('|').Append(g.IsPlayableOnGitHub ? '1' : '0')
               .Append('|').Append(g.PublishedRepo?.RepoName ?? "")
-              .Append('|').Append(g.ExternalPcPortName ?? "");
+              .Append('|').Append(g.ExternalPcPortName ?? "")
+              .Append('|').Append(g.CustomCardLabel ?? "");
         }
         return sb.ToString();
     }
@@ -174,16 +309,13 @@ public partial class LibraryHomeWorkspaceView : UserControl
         return norm switch
         {
             "title" or "alphabet" or "name" => "title",
-            "console" or "platform" => "console",
-            "decomp" or "completion" => "decomp",
-            "port" or "pcport" or "pc_port" => "port",
-            "status" or "working" or "finished" or "progress" => "status",
-            _ => "title"
+            "progress" or "status" or "working" or "finished" or "decomp" or "port" or "pcport" or "pc_port" or "completion" => "progress",
+            _ => "progress"
         };
     }
 
     private static bool GetDefaultAscendingForMode(string norm)
-        => norm is "title" or "console" or "status";
+        => string.Equals(norm, "title", StringComparison.Ordinal);
 
     private void UpdateSortButtonVisuals()
     {
@@ -201,39 +333,32 @@ public partial class LibraryHomeWorkspaceView : UserControl
 
         string dirArrow = _sortAscending ? "↑" : "↓";
 
-        void ApplyButton(string mode, Button btn, TextBlock labelTb, TextBlock arrowTb, string? activeLabelOverride = null, string? idleLabelOverride = null, string? activeArrowOverride = null)
+        void ApplyButton(string mode, Button btn, TextBlock labelTb, TextBlock arrowTb)
         {
             bool active = string.Equals(_sortMode, mode, StringComparison.OrdinalIgnoreCase);
             btn.Background = active ? activeBg : idleBg;
             btn.BorderBrush = active ? activeBorder : idleBorder;
-            if (active && activeLabelOverride is not null)
-            {
-                labelTb.Text = activeLabelOverride;
-            }
-            else if (!active && idleLabelOverride is not null)
-            {
-                labelTb.Text = idleLabelOverride;
-            }
             labelTb.Foreground = active ? activeLabel : idleLabel;
-            arrowTb.Text = active ? (activeArrowOverride ?? dirArrow) : "↕";
+            arrowTb.Text = active ? dirArrow : "↕";
             arrowTb.Foreground = active ? activeArrow : idleArrow;
             arrowTb.FontWeight = active ? FontWeight.Bold : FontWeight.SemiBold;
         }
 
         ApplyButton("title", SortTitleBtn, SortTitleText, SortTitleArrow);
-        ApplyButton("console", SortConsoleBtn, SortConsoleText, SortConsoleArrow);
-        ApplyButton("decomp", SortDecompBtn, SortDecompText, SortDecompArrow);
-        ApplyButton("port", SortPortBtn, SortPortText, SortPortArrow);
-        if (SortStatusBtn is not null && SortStatusText is not null && SortStatusArrow is not null)
+        if (SortProgressBtn is not null && SortProgressText is not null && SortProgressArrow is not null)
         {
-            ApplyButton(
-                "status",
-                SortStatusBtn,
-                SortStatusText,
-                SortStatusArrow,
-                activeLabelOverride: _sortAscending ? "Working" : "Finished",
-                idleLabelOverride: "Status",
-                activeArrowOverride: "↓");
+            ApplyButton("progress", SortProgressBtn, SortProgressText, SortProgressArrow);
+        }
+
+        if (ResetFiltersBtn is not null && ResetFiltersText is not null)
+        {
+            bool dirty = !string.IsNullOrWhiteSpace(_searchQuery)
+                || !string.IsNullOrWhiteSpace(_consoleFilter)
+                || !string.Equals(_sortMode, "progress", StringComparison.OrdinalIgnoreCase)
+                || _sortAscending;
+            ResetFiltersBtn.Background = dirty ? activeBg : idleBg;
+            ResetFiltersBtn.BorderBrush = dirty ? activeBorder : idleBorder;
+            ResetFiltersText.Foreground = dirty ? activeLabel : idleLabel;
         }
     }
 
@@ -252,7 +377,6 @@ public partial class LibraryHomeWorkspaceView : UserControl
         {
             EmptyStateBorder.IsVisible = true;
             LibraryGridScroll.IsVisible = false;
-            LibraryCountText.Text = "0 games";
             return;
         }
 
@@ -260,6 +384,10 @@ public partial class LibraryHomeWorkspaceView : UserControl
         LibraryGridScroll.IsVisible = true;
 
         IEnumerable<UnifiedGameEntry> filtered = _catalog;
+        if (!string.IsNullOrWhiteSpace(_consoleFilter))
+        {
+            filtered = filtered.Where(g => string.Equals(g.Platform, _consoleFilter, StringComparison.OrdinalIgnoreCase));
+        }
         if (!string.IsNullOrWhiteSpace(_searchQuery))
         {
             string q = _searchQuery.Trim();
@@ -272,9 +400,6 @@ public partial class LibraryHomeWorkspaceView : UserControl
 
         List<UnifiedGameEntry> sorted = SortEntries(filtered).ToList();
         _renderedTitles = sorted.Select(g => g.DisplayTitle).ToList();
-        LibraryCountText.Text = sorted.Count == _catalog.Count
-            ? $"{sorted.Count} game{(sorted.Count == 1 ? "" : "s")}"
-            : $"{sorted.Count} of {_catalog.Count} games";
 
         if (sorted.Count == 0)
         {
@@ -288,7 +413,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
                 Margin = new Thickness(0, 12, 0, 0),
                 Child = new TextBlock
                 {
-                    Text = "No games match the current search.",
+                    Text = "No games match the current search or filter.",
                     FontSize = 13,
                     Foreground = ParseBrush("#94A3B8", "#94A3B8")
                 }
@@ -349,36 +474,35 @@ public partial class LibraryHomeWorkspaceView : UserControl
     private IEnumerable<UnifiedGameEntry> SortEntries(IEnumerable<UnifiedGameEntry> source)
         => _sortMode switch
         {
-            "console" => _sortAscending
-                ? source.OrderBy(g => g.Platform, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase)
-                : source.OrderByDescending(g => g.Platform, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase),
-            "decomp" => _sortAscending
-                ? source.OrderBy(GetDecompSortTier)
-                    .ThenBy(GetDecompSortPercent)
-                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase)
-                : source.OrderByDescending(GetDecompSortTier)
-                    .ThenByDescending(GetDecompSortPercent)
-                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase),
-            "port" => _sortAscending
-                ? source.OrderBy(g => g.PcPortPercent)
-                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase)
-                : source.OrderByDescending(g => g.PcPortPercent)
-                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase),
-            "status" => source
-                .OrderBy(g => GetStatusSortRank(g.WorkStatus, workingFirst: _sortAscending))
-                .ThenByDescending(g => g.DecompPercent + g.PcPortPercent)
-                .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase),
-            _ => _sortAscending
+            "title" => _sortAscending
                 ? source.OrderBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase)
-                : source.OrderByDescending(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase)
+                : source.OrderByDescending(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase),
+            _ => _sortAscending
+                ? source.OrderBy(GetProgressSortTier)
+                    .ThenBy(GetProgressSortScore)
+                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase)
+                : source.OrderByDescending(GetProgressSortTier)
+                    .ThenByDescending(GetProgressSortScore)
+                    .ThenBy(g => g.DisplayTitle, StringComparer.OrdinalIgnoreCase)
         };
+
+    internal static int GetProgressSortTier(UnifiedGameEntry entry)
+    {
+        if (entry.IsPlayableOnGitHub) return 5;
+        if (IsCustomInProgressLabel(entry.CustomCardLabel)) return 4;
+        if (IsModReadyCard(entry) || entry.HasCustomCardLabel) return 3;
+        if (IsDecompFinishedForCard(entry) || entry.IsPublishedOnGitHub) return 2;
+        if (entry.DecompPercent > 0.0 || entry.PcPortPercent > 0.0) return 1;
+        return 0;
+    }
+
+    internal static double GetProgressSortScore(UnifiedGameEntry entry)
+        => entry.DecompPercent + entry.PcPortPercent;
 
     internal static bool HasCustomDecompLabel(UnifiedGameEntry entry)
         => entry.HasSourceLeakReference || (entry.HasByteMatchReference && entry.Snapshot is null);
 
-    internal static bool IsGolemCompleteDecomp(UnifiedGameEntry entry)
+    internal static bool IsKilnCompleteDecomp(UnifiedGameEntry entry)
         => !HasCustomDecompLabel(entry) && entry.DecompComplete;
 
     internal static bool IsDecompFinishedForCard(UnifiedGameEntry entry)
@@ -393,14 +517,18 @@ public partial class LibraryHomeWorkspaceView : UserControl
     internal static bool IsModReadyCard(UnifiedGameEntry entry)
         => IsDecompFinishedForCard(entry) && IsPcPortFinishedForCard(entry);
 
+    internal static bool IsCustomInProgressLabel(string? label)
+        => !string.IsNullOrWhiteSpace(label)
+            && string.Equals(label.Trim(), "In-Progress", StringComparison.OrdinalIgnoreCase);
+
     // Descending order of operations:
-    // 3 = Golem Complete (100% Golem decompiled)
+    // 3 = Kiln Complete (100% Kiln decompiled)
     // 2 = Custom text (source leak, byte-match, etc.)
     // 1 = In-progress bar (> 0%)
     // 0 = Empty bar (0%)
     internal static int GetDecompSortTier(UnifiedGameEntry entry)
     {
-        if (IsGolemCompleteDecomp(entry)) return 3;
+        if (IsKilnCompleteDecomp(entry)) return 3;
         if (HasCustomDecompLabel(entry)) return 2;
         return entry.DecompPercent > 0.0 ? 1 : 0;
     }
@@ -424,7 +552,33 @@ public partial class LibraryHomeWorkspaceView : UserControl
         Control coverVisual = BuildCoverVisual(entry, accentHex);
 
         Control statusArea;
-        if (IsModReadyCard(entry))
+        if (entry.HasCustomCardLabel)
+        {
+            string labelText = entry.CustomCardLabel!;
+            string labelHex = IsCustomInProgressLabel(labelText) ? "#FB923C" : "#38BDF8";
+            var customLabelSlot = new Grid
+            {
+                Width = 150.0,
+                Height = 24.0,
+                Margin = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            customLabelSlot.Children.Add(new TextBlock
+            {
+                Name = "CustomCardLabelText",
+                Text = labelText,
+                FontSize = 13.5,
+                FontWeight = FontWeight.SemiBold,
+                LetterSpacing = 0.6,
+                LineHeight = 18,
+                Foreground = ParseBrush(labelHex, labelHex),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            statusArea = customLabelSlot;
+        }
+        else if (IsModReadyCard(entry))
         {
             var modReadySlot = new Grid
             {
@@ -487,8 +641,8 @@ public partial class LibraryHomeWorkspaceView : UserControl
             {
                 decompSlot.Children.Add(new TextBlock
                 {
-                    Name = "GolemCompleteLabel",
-                    Text = "Golem Complete",
+                    Name = "KilnCompleteLabel",
+                    Text = "Kiln Complete",
                     FontSize = 9,
                     FontWeight = FontWeight.Light,
                     LetterSpacing = 0.8,
@@ -610,7 +764,6 @@ public partial class LibraryHomeWorkspaceView : UserControl
             Content = new Panel { Children = { surface, frame } },
             ContextMenu = BuildCardContextMenu(entry)
         };
-        ToolTip.SetTip(btn, BuildCardTooltip(entry));
         btn.Click += (_, _) => GameOpened?.Invoke(entry, GameDetailWorkspaceView.TabInfo);
         return btn;
     }
@@ -866,6 +1019,26 @@ public partial class LibraryHomeWorkspaceView : UserControl
             menu.Items.Add(new Separator());
         }
 
+        if (IsCustomInProgressLabel(entry.CustomCardLabel))
+        {
+            var clearInProgressItem = new MenuItem { Header = "Clear 'In-Progress' Label" };
+            clearInProgressItem.Click += (_, _) => CustomCardLabelChanged?.Invoke(entry, null);
+            menu.Items.Add(clearInProgressItem);
+        }
+        else
+        {
+            var setInProgressItem = new MenuItem { Header = "Set Label: In-Progress" };
+            setInProgressItem.Click += (_, _) => CustomCardLabelChanged?.Invoke(entry, "In-Progress");
+            menu.Items.Add(setInProgressItem);
+            if (entry.HasCustomCardLabel)
+            {
+                var clearCustomItem = new MenuItem { Header = "Clear Custom Label" };
+                clearCustomItem.Click += (_, _) => CustomCardLabelChanged?.Invoke(entry, null);
+                menu.Items.Add(clearCustomItem);
+            }
+        }
+        menu.Items.Add(new Separator());
+
         var scrapeItem = new MenuItem { Header = "Scrape Art & Info" };
         scrapeItem.Click += (_, _) => ScrapeSingleRequested?.Invoke(entry);
         menu.Items.Add(scrapeItem);
@@ -1017,27 +1190,6 @@ public partial class LibraryHomeWorkspaceView : UserControl
         return $"{clamped:0.0}%";
     }
 
-    internal static string BuildCardTooltip(UnifiedGameEntry entry)
-    {
-        string decompLine = entry.HasSourceLeakReference
-            ? $"Decomp: Source Leak ({entry.SourceLeakReference!.Title})"
-            : (entry.HasByteMatchReference && entry.Snapshot is null
-                ? $"Decomp: Byte-Match ({entry.ByteMatchReference!.Title})"
-                : (entry.DecompComplete
-                    ? "Decomp: Golem Complete (100%)"
-                    : $"Decomp: {entry.DecompPercent:0.0}%"));
-
-        string portLine = entry.IsNativePc
-            ? "PC Port: Native PC"
-            : (entry.Snapshot is null && entry.HasExternalPcPort
-                ? $"PC Port: {entry.ExternalPcPortName}"
-                : (entry.Snapshot is null && entry.CommunityPort is not null
-                    ? $"PC Port: {entry.CommunityPort.Title}"
-                    : $"PC Port: {entry.PcPortPercent:0.0}%"));
-
-        return $"{entry.DisplayTitle}\n{decompLine}\n{portLine}";
-    }
-
     private static string BuildMonogram(string title)
     {
         string clean = SteamGridDbService.CleanTitleForSearch(title);
@@ -1060,9 +1212,26 @@ public partial class LibraryHomeWorkspaceView : UserControl
     private void OnSearchTextChanged(object? sender, TextChangedEventArgs e)
     {
         _searchQuery = SearchBox?.Text ?? "";
+        UpdateSortButtonVisuals();
         _lastRenderSignature = null;
         RenderCards();
     }
+
+    private void OnConsoleFilterChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingConsoleCombo || ConsoleFilterCombo is null) return;
+        string selected = ConsoleFilterCombo.SelectedItem is ConsoleFilterOption opt ? opt.Value : "";
+        if (!string.Equals(_consoleFilter, selected, StringComparison.OrdinalIgnoreCase))
+        {
+            _consoleFilter = selected;
+            UpdateSortButtonVisuals();
+            _lastRenderSignature = null;
+            RenderCards();
+        }
+    }
+
+    private void OnResetFiltersClicked(object? sender, RoutedEventArgs e)
+        => ResetFilters();
 
     private void OnSortButtonClicked(object? sender, RoutedEventArgs e)
     {

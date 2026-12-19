@@ -138,6 +138,9 @@ public sealed class N64PlatformProvider : ConsoleBoilerplateProvider
         long matchedCode = 0, completeCode = 0, totalCode = textBytes;
         long matchedFuncs = 0, namedFuncs = 0, totalFuncs = estFuncs, gameTotalFuncs = 0;
         long oracleOverrides = 0, shadowCalls = 0, shadowMismatches = 0;
+        long shadowVerifiedFuncs = 0, traceOnlyFuncs = 0;
+        long sdkCodeBytes = 0, sdkFuncs = 0;
+        int polishPassed = 0, polishTotal = 0;
         long completeUnits = 0, totalUnits = 0;
         int authoredFiles = 0, authoredFuncs = 0, cleanFiles = 0, lintFindings = 0;
         long authoredBytes = 0;
@@ -154,6 +157,8 @@ public sealed class N64PlatformProvider : ConsoleBoilerplateProvider
                 using var doc = JsonDocument.Parse(File.ReadAllText(summaryPath));
                 var root = doc.RootElement;
                 stage5Step = BuildStage5DecompReadyStep(root, gameDir, title);
+                (sdkCodeBytes, sdkFuncs) = ExtractCategoryMeasures(root, "sce", "libultra", "sdk");
+                (polishPassed, polishTotal) = ReadPolishGates(root);
                 dataNote = $"{Path.GetRelativePath(gameDir, summaryPath)} ({GetStr(root, "generated", "live")})";
                 long parsedGameTotalFuncs = ResolveStudioTotalFuncs(root, 0);
                 if (parsedGameTotalFuncs > 0)
@@ -171,6 +176,8 @@ public sealed class N64PlatformProvider : ConsoleBoilerplateProvider
                     long summaryTotalFuncs = GetLong(m, "total_functions");
                     if (summaryTotalFuncs > 0) totalFuncs = summaryTotalFuncs;
                     oracleOverrides = GetLong(m, "oracle_verified_functions");
+                    shadowVerifiedFuncs = GetLong(m, "oracle_shadow_functions");
+                    traceOnlyFuncs = GetLong(m, "oracle_trace_only_functions");
                     shadowCalls = GetLong(m, "oracle_shadow_calls");
                     shadowMismatches = GetLong(m, "oracle_shadow_mismatches");
                     completeUnits = GetLong(m, "complete_units");
@@ -302,6 +309,29 @@ public sealed class N64PlatformProvider : ConsoleBoilerplateProvider
             Title = title,
             Subtitle = $"{gameId} · {cic} · {compilerGuess} Origin → Semantic C99",
             TotalCodeBytes = totalCode > 0 ? totalCode : recompBytes,
+            Appraisal = new DecompAppraisalMetrics
+            {
+                IsExamined = File.Exists(summaryPath) || hasInspect,
+                GameCodeBytes = totalCode > 0 ? totalCode : recompBytes,
+                SdkCodeBytes = sdkCodeBytes,
+                LiftedCodeBytes = matchedCode,
+                GameFunctions = studioTotalFuncs,
+                SdkFunctions = sdkFuncs > 0 ? sdkFuncs : Math.Max(0, totalFuncs - studioTotalFuncs),
+                NamedFunctions = namedFuncs,
+                LiftedFunctions = matchedFuncs,
+                ShadowVerifiedFunctions = shadowVerifiedFuncs,
+                TraceOnlyFunctions = traceOnlyFuncs,
+                StructsRecovered = recStructs,
+                StructsTotal = totStructs,
+                FieldsNamed = namedFields,
+                FieldsTotal = totFields,
+                GlobalsNamed = namedGlobals,
+                GlobalsTotal = totGlobals,
+                AuthoredFiles = authoredFiles,
+                LintFindings = lintFindings,
+                PolishGatesPassed = polishPassed,
+                PolishGatesTotal = polishTotal
+            },
             StatusBadge = hasPort
                 ? $"{verifiedPct:0.00}% SEMANTIC · {portPct:0.0}% PC PORT"
                 : $"{verifiedPct:0.00}% SEMANTIC · {oracleOverrides} BRIDGED",

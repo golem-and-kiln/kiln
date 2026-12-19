@@ -19,7 +19,7 @@
 
 - **Multi-Platform Semantic Decompilation (`semantic/<Game>/`):** End-to-end workspace tracking and verification across **Nintendo 64**, **PlayStation 1**, **PlayStation 2**, and **Win32 PC** targets, enforcing clean, typed, human-readable C99 grounded against read-only truth oracles (`recomp/`).
 - **Native Windows PC Ports & Mods (`pc port/<Game>/`):** Dedicated port orchestration with codebase wiring progress, automated boilerplate/stub auditing, siloed A→Z `mods/` bundles, and 30-second live smoke-testing workflows.
-- **Unified Git Publishing (`../Shared/Published/<game>-golem/` or `Published/`):** Stages clean-room semantic decompilation (`decomp/`) and clean-room PC port source & mods (`pc-port/`) per game and tracks published status across Home cards and Game Detail views.
+- **Unified Git Publishing (`../Shared/Published/<game>/` or `Published/`):** Stages clean-room semantic decompilation (`kiln_decomp/`) and clean-room PC port source & mods (`golem_pc_port/`) per game and tracks published status across Home cards and Game Detail views.
 - **Built-In Toolchain Manager:** One-click download, version checking, and external tool linking for **Ghidra**, **LLVM-MinGW**, **N64Recomp / RT64**, **PsyCross**, **PS2Recomp**, **CMake / Ninja**, and bundled Python analysis pipelines.
 - **Agent-First Design:** Live machine-readable state (`golem_context.json`), task-scoped agent documentation (`FOR_AGENTS.md` + `agent_docs/`), CLI automation hooks (`--status-json`, `--export-decomp`, `--focus`), and one-click autonomous mission prompt builders.
 - **100% Local-First & Private:** Zero telemetry or tracking. Retail ROMs, disc images, and derived local databases stay strictly on your own hardware.

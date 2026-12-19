@@ -531,12 +531,42 @@ public sealed class Ps2PlatformProvider : ConsoleBoilerplateProvider
             }
 
             string repoName = Path.GetFileName(decompDir);
+            (long sceCatCode, long sceCatFuncs) = ExtractCategoryMeasures(root, "sce", "sdk");
+            (int polishPassed, int polishTotal) = ReadPolishGates(root);
+            long shadowVerifiedFuncs = GetLong(m, "oracle_shadow_functions");
+            long traceOnlyFuncs = GetLong(m, "oracle_trace_only_functions");
+            long resolvedGameBytes = displayTotalSizeBytes > 0 ? displayTotalSizeBytes : units.Where(u => u.Category != "recomp").Sum(u => u.SizeBytes);
+
             return new GameCanvasSnapshot
             {
                 PlatformId = Id,
                 Title = title,
                 Subtitle = $"{repoName} · {elfName} · {sdkLabel}",
-                TotalCodeBytes = displayTotalSizeBytes > 0 ? displayTotalSizeBytes : units.Where(u => u.Category != "recomp").Sum(u => u.SizeBytes),
+                TotalCodeBytes = resolvedGameBytes,
+                Appraisal = new DecompAppraisalMetrics
+                {
+                    IsExamined = true,
+                    GameCodeBytes = resolvedGameBytes,
+                    SdkCodeBytes = sceCatCode,
+                    LiftedCodeBytes = effectiveCode,
+                    GameFunctions = studioTotalFuncs,
+                    SdkFunctions = sceCatFuncs > 0 ? sceCatFuncs : sdkSymCount,
+                    NamedFunctions = namedFuncs,
+                    LiftedFunctions = effectiveFuncs,
+                    ShadowVerifiedFunctions = shadowVerifiedFuncs,
+                    TraceOnlyFunctions = traceOnlyFuncs,
+                    StructsRecovered = recStructs,
+                    StructsTotal = totStructs,
+                    FieldsNamed = namedFields,
+                    FieldsTotal = totFields,
+                    GlobalsNamed = namedGlobals,
+                    GlobalsTotal = totGlobals,
+                    AuthoredFiles = authoredFiles,
+                    LintFindings = lintFindings,
+                    PolishGatesPassed = polishPassed,
+                    PolishGatesTotal = polishTotal,
+                    MiddlewareTags = ParseMiddlewareTagsFromElfSummary(decompDir)
+                },
                 StatusBadge = badge,
                 StatusAccentHex = badgeHex,
                 DataSourceNote = $"{Path.GetRelativePath(gameDir, summaryPath)} ({GetStr(root, "generated", "live")})",
@@ -635,6 +665,15 @@ public sealed class Ps2PlatformProvider : ConsoleBoilerplateProvider
                 Title = title,
                 Subtitle = $"{repoName} · {elfName} · Reference Archive",
                 TotalCodeBytes = totalBytes,
+                Appraisal = new DecompAppraisalMetrics
+                {
+                    IsExamined = true,
+                    GameCodeBytes = totalBytes,
+                    LiftedCodeBytes = matchedBytes,
+                    GameFunctions = totalFuncs,
+                    NamedFunctions = matchedFuncs,
+                    LiftedFunctions = matchedFuncs
+                },
                 StatusBadge = $"{pct:0.00}% REF ARCHIVE",
                 StatusAccentHex = "#10B981",
                 DataSourceNote = Path.GetRelativePath(gameDir, progressPath),
@@ -839,12 +878,23 @@ public sealed class Ps2PlatformProvider : ConsoleBoilerplateProvider
         string toolchain = decompDir is not null ? DetectToolchain(decompDir) : "Semantic C99 (Clang)";
         string repoName = decompDir is not null ? Path.GetFileName(decompDir) : "No decomp repo";
 
+        long resolvedScaffoldBytes = totalBytes > 0 ? totalBytes : units.Sum(u => u.SizeBytes);
         return new GameCanvasSnapshot
         {
             PlatformId = Id,
             Title = title,
             Subtitle = $"{repoName} · {elfName} · {sdkLabel}",
-            TotalCodeBytes = totalBytes > 0 ? totalBytes : units.Sum(u => u.SizeBytes),
+            TotalCodeBytes = resolvedScaffoldBytes,
+            Appraisal = new DecompAppraisalMetrics
+            {
+                IsExamined = totalFuncs > 0 || resolvedScaffoldBytes > 0,
+                GameCodeBytes = resolvedScaffoldBytes,
+                GameFunctions = Math.Max(0, totalFuncs - totalSdkCount),
+                SdkFunctions = totalSdkCount,
+                NamedFunctions = namedFuncs,
+                AuthoredFiles = gameCFiles,
+                MiddlewareTags = ParseMiddlewareTagsFromElfSummary(decompDir)
+            },
             StatusBadge = $"{verifiedPct:0.00}% SEMANTIC · {portPct:0.0}% PC PORT",
             StatusAccentHex = portPct > 0 || namedPct > 0 ? "#38BDF8" : "#64748B",
             DataSourceNote = "Scaffold fallback (no summary.json)",

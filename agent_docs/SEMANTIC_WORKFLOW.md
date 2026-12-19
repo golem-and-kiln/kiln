@@ -81,12 +81,12 @@ Before authoring C99 units under `decomp/src/game/`, **pre-sort functions into c
 - **Banned symbol naming & per-part headers:** Never embed batch or wave markers (`*_w10_*`) or numbered per-file struct copies (`SwarmPart09MenuItem` vs. `SwarmPart10MenuItem`) inside helper functions, globals, structs, or include guards.
 - **Shared core types (`include/types/`):** Define shared math, entity, rendering, and save structs once in canonical headers under `include/types/` (one canonical definition per struct — never duplicated per-wave `*W7*`..`*W15*` partial structs or `Vec4` copies per file). When structs model 32-bit console RDRAM layouts used by x64 PC ports/mods, represent guest pointers as `u32` (`*GuestPtr32`) in a dedicated 32-bit guest layout header and verify every offset-labeled field (`*_133`, `*_40`) against true 32-bit byte offsets.
 - **Plain-English file headers:** Start each authored `.c` file with a concise 1–2 line comment describing what gameplay/engine behavior that file controls.
-- **Keep exports clutter-free:** Never copy foreign template directories (`include/kf4/`, `kf4_*` on non-KF4 games) or splat shims (`include_asm.h`, `*.inc`, `undefined_*_auto.txt`). Golem's Publish exporter strips those automatically and generates a human-readable `docs/GUIDE.md` + Subsystem Map in `README.md`.
+- **Keep exports clutter-free:** Never copy foreign template directories (`include/kf4/`, `kf4_*` on non-KF4 games) or splat shims (`include_asm.h`, `*.inc`, `undefined_*_auto.txt`). Kiln's Publish exporter strips those automatically and generates a human-readable `docs/GUIDE.md` + Subsystem Map in `README.md`.
 - **Automated lint & user notes:** `semantic_verify.py` automatically flags `batch-filename`, `part-filename`, and `wave-struct-dup` violations plus `TODO` struct field debt on all new projects (legacy repos opt out of structural filename/wave rules via `config/verify_config.json` with `"allow_part_filenames": true` / `"allow_wave_structs": true`). Always read `golem_context.json` → `agent_notes.source_organization` and `agent_docs/` notes before starting work.
 
 ## Observer Telemetry Contract (`decomp/docs/progress/summary.json`)
 
-Update `decomp/docs/progress/summary.json` after lifting, verifying, or naming symbols — Golem reads it live:
+Update `decomp/docs/progress/summary.json` after lifting, verifying, or naming symbols — Kiln reads it live:
 
 ```json
 {

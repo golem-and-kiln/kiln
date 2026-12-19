@@ -33,7 +33,7 @@ public partial class App : Application
                 win.ShowActivated = false;
                 win.WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.Manual;
                 win.Position = new PixelPoint(-20000, -20000);
-                win.Width = 1220;
+                win.Width = 1145;
                 win.Height = 740;
                 win.Opened += (_, _) =>
                 {
@@ -51,7 +51,7 @@ public partial class App : Application
                                 string outPath = Path.GetFullPath(RenderPngPathArg!);
                                 win.UpdateLayout();
                                 Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-                                using var rtb = new RenderTargetBitmap(new PixelSize(1220, 740), new Vector(96, 96));
+                                using var rtb = new RenderTargetBitmap(new PixelSize(1145, 740), new Vector(96, 96));
                                 rtb.Render(win);
                                 rtb.Save(outPath);
                             }

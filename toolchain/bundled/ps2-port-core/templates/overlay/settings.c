@@ -548,6 +548,8 @@ static void read_controls(const cJSON *controls) {
         port_controls_set_invert_x(inv_x);
         port_controls_set_mouse(read_number(controls, "mouse_sensitivity", 0.5, 0.05, 10.0), inv_y);
         port_twin_stick_set_invert(inv_x, inv_y);
+        port_twin_stick_set_sensitivity((float)read_number(controls, "stick_sensitivity", PORT_STICK_SENS_DEFAULT,
+                                                           PORT_STICK_SENS_MIN, PORT_STICK_SENS_MAX));
     }
     port_controls_set_mouse_lead(read_bool(controls, "instant_mouse_look", 1));
     port_controls_set_menu_side_keys(read_bool(controls, "menu_side_keys", 1));
@@ -1089,6 +1091,7 @@ static void write_controls(cJSON *controls) {
     put(controls, "camera_mode", cJSON_CreateNumber(port_settings.camera_mode));
     put(controls, "mouse_mode", cJSON_CreateBool(port_controls_mouse_mode()));
     put(controls, "mouse_sensitivity", cJSON_CreateNumber(port_controls_mouse_sensitivity()));
+    put(controls, "stick_sensitivity", cJSON_CreateNumber(port_twin_stick_sensitivity()));
     put(controls, "invert_x", cJSON_CreateBool(port_controls_invert_x()));
     put(controls, "invert_y", cJSON_CreateBool(port_controls_mouse_invert()));
     put(controls, "instant_mouse_look", cJSON_CreateBool(port_controls_mouse_lead()));

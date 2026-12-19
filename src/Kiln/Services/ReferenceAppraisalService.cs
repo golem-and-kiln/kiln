@@ -425,6 +425,78 @@ public static class ReferenceAppraisalService
         }
     }
 
+    public static (long Bytes, string SourceLabel)? TryGetQuickCodeBytes(string? rootPath)
+    {
+        if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
+        {
+            return null;
+        }
+
+        static long? ReadCodeBytesFromProgressJson(string filePath)
+        {
+            try
+            {
+                using var stream = File.OpenRead(filePath);
+                using var doc = JsonDocument.Parse(stream);
+                JsonElement root = doc.RootElement;
+                if (root.TryGetProperty("measures", out JsonElement measures)
+                    && TryGetLong(measures, "total_code") is > 0 and var totalCode)
+                {
+                    return totalCode;
+                }
+                if (root.TryGetProperty("totals", out JsonElement totals)
+                    && TryGetLong(totals, "total_bytes") is > 0 and var totalBytes)
+                {
+                    return totalBytes;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        string kfSummary = Path.Combine(rootPath, "docs", "progress", "summary.json");
+        if (File.Exists(kfSummary) && ReadCodeBytesFromProgressJson(kfSummary) is > 0 and var kfBytes)
+        {
+            return (kfBytes, "Reference decomp (docs/progress/summary.json)");
+        }
+
+        string rootProgress = Path.Combine(rootPath, "progress.json");
+        if (File.Exists(rootProgress) && ReadCodeBytesFromProgressJson(rootProgress) is > 0 and var rootBytes)
+        {
+            return (rootBytes, "Reference decomp (progress.json)");
+        }
+
+        string docsDir = Path.Combine(rootPath, "docs");
+        if (!Directory.Exists(docsDir))
+        {
+            return null;
+        }
+
+        foreach (string pref in new[] { "USA", "US", "NTSC-U", "EUR", "PAL", "JPN", "JP" })
+        {
+            string candidate = Path.Combine(docsDir, pref, "progress.json");
+            if (File.Exists(candidate) && ReadCodeBytesFromProgressJson(candidate) is > 0 and var regBytes)
+            {
+                return (regBytes, $"Reference decomp (docs/{pref}/progress.json)");
+            }
+        }
+
+        try
+        {
+            foreach (string sub in Directory.EnumerateDirectories(docsDir).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+            {
+                string candidate = Path.Combine(sub, "progress.json");
+                if (File.Exists(candidate) && ReadCodeBytesFromProgressJson(candidate) is > 0 and var subBytes)
+                {
+                    return (subBytes, $"Reference decomp (docs/{Path.GetFileName(sub)}/progress.json)");
+                }
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
     private static void TryParseDecompProgress(string root, ReferenceAppraisalReport report)
     {
         string kfSummary = Path.Combine(root, "docs", "progress", "summary.json");

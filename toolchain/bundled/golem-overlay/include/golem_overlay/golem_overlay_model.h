@@ -136,6 +136,18 @@ struct GolemControlBindingRow {
     bool is_capturing = false;
 };
 
+struct GolemGameActionBindingRow {
+    std::string id;
+    std::string action_name;
+    std::string note;
+    std::string kbm_text;
+    std::string controller_text;
+    bool kbm_rebindable = true;
+    bool controller_rebindable = true;
+    bool is_capturing_kbm = false;
+    bool is_capturing_controller = false;
+};
+
 struct GolemControlsState {
     std::vector<std::string> profile_names;
     int active_profile_idx = 0;
@@ -165,6 +177,7 @@ struct GolemControlsState {
     float twin_stick_sensitivity = 1.0f;
     bool has_invert_look_x = true;
     bool invert_look_x = false;
+    std::vector<GolemGameActionBindingRow> action_bindings;
     std::vector<GolemControlBindingRow> custom_bindings;
     GolemPadLiveState live_pad;
     uint64_t live_buttons_raw = 0;
@@ -174,6 +187,10 @@ struct GolemControlsState {
     std::function<void(int new_idx)> on_profile_changed;
     std::function<void(bool classic)> on_classic_changed;
     std::function<void(bool custom)> on_custom_changed;
+    std::function<void(int row_idx, bool is_controller)> on_begin_action_bind;
+    std::function<void()> on_cancel_action_bind;
+    std::function<void(int row_idx, bool is_controller)> on_clear_action_bind;
+    std::function<void()> on_reset_action_bindings;
     std::function<void(int row_idx)> on_begin_bind;
     std::function<void()> on_cancel_bind;
     std::function<void(int row_idx)> on_clear_bind;

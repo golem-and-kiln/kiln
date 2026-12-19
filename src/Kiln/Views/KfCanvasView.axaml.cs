@@ -45,11 +45,10 @@ public partial class KfCanvasView : UserControl
     private int _activeStepIndex;
     private string? _lastStepsSignature;
     private string? _lastDetailSignature;
-    private bool _isDecompComplete;
-    private readonly DispatcherTimer _feedbackClearTimer;
 
     public event Action<GameCanvasSnapshot>? GeneratePromptRequested;
     public event Action<GameCanvasSnapshot>? OpenDecompRequested;
+    public event Action<string>? ActionFeedbackRequested;
 
     public int ActiveStepIndex => _activeStepIndex;
     public bool IsUnitsTableVisible => UnitsSectionGrid.IsVisible;
@@ -71,78 +70,14 @@ public partial class KfCanvasView : UserControl
     {
         InitializeComponent();
         UpdateFilterButtonVisuals();
-        _feedbackClearTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
-        _feedbackClearTimer.Tick += (_, _) =>
-        {
-            _feedbackClearTimer.Stop();
-            if (DecompActionStatusText is not null) DecompActionStatusText.Text = "";
-        };
     }
 
     public void ShowActionFeedback(string message)
-    {
-        if (DecompActionStatusText is null) return;
-        DecompActionStatusText.Text = message;
-        _feedbackClearTimer.Stop();
-        _feedbackClearTimer.Start();
-    }
-
-    private void OnDecompPrimaryActionClicked(object? sender, RoutedEventArgs e)
-    {
-        if (_currentSnapshot is null) return;
-        if (_isDecompComplete)
-        {
-            OpenDecompRequested?.Invoke(_currentSnapshot);
-        }
-        else
-        {
-            GeneratePromptRequested?.Invoke(_currentSnapshot);
-        }
-    }
+        => ActionFeedbackRequested?.Invoke(message);
 
     public void Bind(GameCanvasSnapshot snapshot)
     {
         _currentSnapshot = snapshot;
-
-        DecompTimeProgress prog = DecompProgressEstimator.Compute(snapshot);
-        double overallPct = prog.Percent;
-        _isDecompComplete = prog.IsComplete;
-
-        if (DecompTitleText is not null)
-        {
-            DecompTitleText.Text = GameLibraryService.CleanDisplayTitle(snapshot.Title);
-        }
-        if (DecompProgressValueText is not null && DecompProgressBarHost is not null)
-        {
-            IBrush pctBrush = overallPct >= 90.0
-                ? ParseBrush("#10B981", "#10B981")
-                : (overallPct >= 50.0 ? ParseBrush("#38BDF8", "#38BDF8") : ParseBrush("#F59E0B", "#F59E0B"));
-            DecompProgressValueText.Text = prog.IsComplete
-                ? $"{overallPct:0.0}% ({prog.CompleteStages} of {prog.TotalStages} stages complete)"
-                : (overallPct <= 0.0
-                    ? $"0.0% (~{DecompProgressEstimator.FormatDuration(prog.TotalMinutes)} est. · 0/{prog.TotalStages} stages)"
-                    : $"{overallPct:0.0}% (~{DecompProgressEstimator.FormatDuration(prog.EarnedMinutes)} / ~{DecompProgressEstimator.FormatDuration(prog.TotalMinutes)} est. · {prog.CompleteStages}/{prog.TotalStages} stages)");
-            DecompProgressValueText.Foreground = pctBrush;
-            DecompProgressBarHost.Children.Clear();
-            DecompProgressBarHost.Children.Add(BuildBar(overallPct, pctBrush, 7, new Thickness(0)));
-        }
-        if (DecompPrimaryActionBtn is not null)
-        {
-            if (_isDecompComplete)
-            {
-                DecompPrimaryActionBtn.Content = "Open Decomp";
-                DecompPrimaryActionBtn.Background = ParseBrush("#065F46", "#065F46");
-                DecompPrimaryActionBtn.BorderBrush = ParseBrush("#10B981", "#10B981");
-                DecompPrimaryActionBtn.Foreground = ParseBrush("#6EE7B7", "#6EE7B7");
-            }
-            else
-            {
-                DecompPrimaryActionBtn.Content = "Generate Prompt";
-                DecompPrimaryActionBtn.Background = ParseBrush("#1D4ED8", "#1D4ED8");
-                DecompPrimaryActionBtn.BorderBrush = ParseBrush("#3B82F6", "#3B82F6");
-                DecompPrimaryActionBtn.Foreground = ParseBrush("#FFFFFF", "#FFFFFF");
-            }
-        }
 
         if (!string.Equals(_boundGameTitle, snapshot.Title, StringComparison.Ordinal))
         {

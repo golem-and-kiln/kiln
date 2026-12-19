@@ -294,7 +294,7 @@ def find_decomp_tools() -> Path:
         cand = base / "utilities" / "decomp_tools"
         if (cand / "m2c").is_dir():
             return cand
-    for cand in (Path("R:/Decompilation/utilities/decomp_tools"), Path("R:/AI Coding/Decompilation/utilities/decomp_tools")):
+    for cand in (Path("R:/Decompilation/utilities/decomp_tools"),):
         if cand.is_dir():
             return cand
     raise FileNotFoundError("Cannot locate Decompilation/utilities/decomp_tools")
@@ -339,7 +339,7 @@ def find_decomp_tools() -> Path:
         cand = base / "utilities" / "decomp_tools"
         if (cand / "m2c").is_dir():
             return cand
-    for cand in (Path("R:/Decompilation/utilities/decomp_tools"), Path("R:/AI Coding/Decompilation/utilities/decomp_tools")):
+    for cand in (Path("R:/Decompilation/utilities/decomp_tools"),):
         if cand.is_dir():
             return cand
     raise FileNotFoundError("Cannot locate Decompilation/utilities/decomp_tools")

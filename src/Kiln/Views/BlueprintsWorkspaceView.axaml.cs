@@ -78,6 +78,7 @@ public partial class BlueprintsWorkspaceView : UserControl
         {
             _toastTimer.Stop();
             StatusToastText.Text = "";
+            StatusToastText.IsVisible = false;
         };
 
         _updatingUi = true;
@@ -86,6 +87,14 @@ public partial class BlueprintsWorkspaceView : UserControl
         TypeFilterCombo.ItemsSource = _typeChoices;
         TypeFilterCombo.SelectedIndex = 0;
         _updatingUi = false;
+    }
+
+    public Control? TakeTopbarToolbar()
+    {
+        if (BlueprintsToolbarPanel is null || BlueprintsToolbarPlaceholder is null) return null;
+        BlueprintsToolbarPlaceholder.Children.Remove(BlueprintsToolbarPanel);
+        BlueprintsToolbarPlaceholder.IsVisible = false;
+        return BlueprintsToolbarPanel;
     }
 
     public void Bind(
@@ -830,6 +839,7 @@ public partial class BlueprintsWorkspaceView : UserControl
     private void ShowToast(string message)
     {
         StatusToastText.Text = message;
+        StatusToastText.IsVisible = !string.IsNullOrWhiteSpace(message);
         _toastTimer.Stop();
         _toastTimer.Start();
     }

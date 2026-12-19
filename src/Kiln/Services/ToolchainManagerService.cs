@@ -3075,7 +3075,7 @@ public sealed class ToolchainManagerService
         {
             Id = "golem-semantic-scripts",
             Scope = "shared",
-            Name = "Golem Semantic Suite",
+            Name = "Kiln Semantic Suite",
             Description = "Bundled semantic_verify.py, semantic_bridge_gen.py, fnpack.py, and namepack.py scripts.",
             CategoryTag = "BUNDLED",
             InstallKind = ToolchainInstallKind.Bundled,

@@ -3,201 +3,269 @@
              xmlns:views="using:DecompObserver.Views"
              x:Class="DecompObserver.Views.GameDetailWorkspaceView">
   <Panel>
-    <Grid RowDefinitions="Auto,*">
+    <!-- Full-Bleed Hero Banner Backdrop (spans entire GameDetail area behind content, natural aspect ratio) -->
+    <Panel x:Name="HeroBannerBackdrop"
+           IsVisible="False"
+           IsHitTestVisible="False"
+           VerticalAlignment="Top"
+           HorizontalAlignment="Stretch"
+           ClipToBounds="True">
+      <Image x:Name="HeroBannerImage"
+             Stretch="Uniform"
+             HorizontalAlignment="Stretch"
+             VerticalAlignment="Top"
+             MaxHeight="520"
+             Opacity="0.52"
+             RenderOptions.BitmapInterpolationMode="HighQuality" />
+      <Border IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#2E0F0F11" Offset="0.0" />
+            <GradientStop Color="#520F0F11" Offset="0.40" />
+            <GradientStop Color="#B80F0F11" Offset="0.76" />
+            <GradientStop Color="#FF0F0F11" Offset="1.0" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <Border IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#5C0F0F11" Offset="0.0" />
+            <GradientStop Color="#1F0F0F11" Offset="0.45" />
+            <GradientStop Color="#000F0F11" Offset="0.80" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+    </Panel>
 
-      <!-- Row 0: Compact Game Banner + 3-Tab Strip (Info | Decomp | PC Port) -->
-      <Border Grid.Row="0"
-              Background="#13151D"
-              BorderBrush="#252834"
-              BorderThickness="1"
-              CornerRadius="10"
-              ClipToBounds="True"
-              Margin="0,0,0,10">
-        <Panel>
-          <!-- Optional Hero Banner Backdrop -->
-          <Image x:Name="HeroBannerImage"
-                 IsVisible="False"
-                 Stretch="UniformToFill"
-                 Opacity="0.22"
-                 MaxHeight="138"
-                 HorizontalAlignment="Stretch"
-                 VerticalAlignment="Center" />
-          <Border IsHitTestVisible="False">
-            <Border.Background>
-              <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                <GradientStop Color="#9913151D" Offset="0.0" />
-                <GradientStop Color="#F013151D" Offset="0.72" />
-                <GradientStop Color="#FA13151D" Offset="1.0" />
-              </LinearGradientBrush>
-            </Border.Background>
+    <Grid RowDefinitions="Auto,*" Margin="16,12,16,12">
+
+      <!-- Row 0: Unboxed Game Header + 3-Tab Strip (Info | Decomp | PC Port) -->
+      <StackPanel Grid.Row="0" Spacing="0" Margin="0,0,0,10">
+        <!-- Game Header Row -->
+        <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,4,2,10">
+          <!-- Mini 2:3 Cover Thumbnail (38x57 = exact 2:3) -->
+          <Border x:Name="MiniCoverHost"
+                  Grid.Column="0"
+                  Width="38"
+                  Height="57"
+                  Background="#0D1018"
+                  BorderBrush="#2C3244"
+                  BorderThickness="1"
+                  CornerRadius="5"
+                  ClipToBounds="True"
+                  Margin="0,0,12,0"
+                  VerticalAlignment="Center">
+            <Panel>
+              <Border x:Name="MiniCoverFallback" Background="#161B29">
+                <TextBlock x:Name="MiniCoverFallbackText"
+                           Text="G"
+                           FontSize="13"
+                           FontWeight="ExtraBold"
+                           Foreground="#94A3B8"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+              </Border>
+              <Image x:Name="MiniCoverImage"
+                     IsVisible="False"
+                     Stretch="UniformToFill"
+                     RenderOptions.BitmapInterpolationMode="HighQuality" />
+            </Panel>
           </Border>
 
-          <StackPanel Spacing="0">
-            <!-- Game Header Row -->
-            <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,11,14,10">
-              <!-- Mini 2:3 Cover Thumbnail (38x57 = exact 2:3) -->
-              <Border x:Name="MiniCoverHost"
-                      Grid.Column="0"
-                      Width="38"
-                      Height="57"
-                      Background="#0D1018"
-                      BorderBrush="#2C3244"
+          <!-- Title + Platform + Release/Dev Subtitle -->
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center" Margin="0,0,12,0">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock x:Name="GameTitleText"
+                         Text="Game Title"
+                         FontSize="19"
+                         FontWeight="Bold"
+                         Foreground="#F8FAFC"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <Border x:Name="PlatformBadgeBorder"
+                      Background="#172033"
+                      BorderBrush="#3B82F6"
                       BorderThickness="1"
-                      CornerRadius="5"
-                      ClipToBounds="True"
-                      Margin="0,0,12,0"
+                      CornerRadius="4"
+                      Padding="7,1.5"
                       VerticalAlignment="Center">
-                <Panel>
-                  <Border x:Name="MiniCoverFallback" Background="#161B29">
-                    <TextBlock x:Name="MiniCoverFallbackText"
-                               Text="G"
-                               FontSize="13"
-                               FontWeight="ExtraBold"
-                               Foreground="#94A3B8"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center" />
-                  </Border>
-                  <Image x:Name="MiniCoverImage"
-                         IsVisible="False"
-                         Stretch="UniformToFill"
-                         RenderOptions.BitmapInterpolationMode="HighQuality" />
-                </Panel>
+                <TextBlock x:Name="PlatformBadgeText"
+                           Text="N64"
+                           FontSize="9.5"
+                           FontWeight="ExtraBold"
+                           Foreground="#F8FAFC"
+                           LetterSpacing="0.5" />
               </Border>
-
-              <!-- Title + Platform + Release/Dev Subtitle -->
-              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center" Margin="0,0,12,0">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <TextBlock x:Name="GameTitleText"
-                             Text="Game Title"
-                             FontSize="17"
-                             FontWeight="Bold"
-                             Foreground="#F8FAFC"
-                             TextTrimming="CharacterEllipsis"
-                             VerticalAlignment="Center" />
-                  <Border x:Name="PlatformBadgeBorder"
-                          Background="#172033"
-                          BorderBrush="#3B82F6"
-                          BorderThickness="1"
-                          CornerRadius="4"
-                          Padding="7,1.5"
-                          VerticalAlignment="Center">
-                    <TextBlock x:Name="PlatformBadgeText"
-                               Text="N64"
-                               FontSize="9.5"
-                               FontWeight="ExtraBold"
-                               Foreground="#F8FAFC"
-                               LetterSpacing="0.5" />
-                  </Border>
-                  <Border x:Name="PublishedGithubBadge"
-                          IsVisible="False"
-                          Background="#064E3B"
-                          BorderBrush="#10B981"
-                          BorderThickness="1"
-                          CornerRadius="4"
-                          Padding="7,1.5"
-                          VerticalAlignment="Center">
-                    <TextBlock x:Name="PublishedGithubBadgeText"
-                               Text="Published on GitHub"
-                               FontSize="9.5"
-                               FontWeight="ExtraBold"
-                               Foreground="#6EE7B7"
-                               LetterSpacing="0.4" />
-                  </Border>
-                </StackPanel>
-                <TextBlock x:Name="HeaderMetaSubtitleText"
-                           Text=""
-                           FontSize="11.5"
-                           Foreground="#94A3B8"
-                           TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-
-              <!-- Header Right: Context-Sensitive Primary Action Button -->
-              <StackPanel Grid.Column="2"
-                          Orientation="Horizontal"
-                          Spacing="10"
-                          HorizontalAlignment="Right"
-                          VerticalAlignment="Top">
-                <TextBlock x:Name="HeaderQuickStatusText"
-                           Text=""
-                           FontSize="11"
-                           FontWeight="SemiBold"
+              <Border x:Name="PublishedGithubBadge"
+                      IsVisible="False"
+                      Background="#064E3B"
+                      BorderBrush="#10B981"
+                      BorderThickness="1"
+                      CornerRadius="4"
+                      Padding="7,1.5"
+                      VerticalAlignment="Center">
+                <TextBlock x:Name="PublishedGithubBadgeText"
+                           Text="Published on GitHub"
+                           FontSize="9.5"
+                           FontWeight="ExtraBold"
                            Foreground="#6EE7B7"
-                           VerticalAlignment="Center" />
-                <Button x:Name="HeaderPrimaryActionBtn"
-                        Classes="primaryPillBtn"
-                        IsVisible="False"
-                        MinHeight="32"
-                        Padding="14,6"
-                        FontSize="12"
-                        FontWeight="SemiBold"
-                        Content="Launch Game"
-                        Click="OnHeaderPrimaryActionClicked" />
-              </StackPanel>
-            </Grid>
-
-            <Border Height="1" Background="#242836" />
-
-            <!-- Strictly Ordered 3-Tab Bar: Info | Decomp | PC Port -->
-            <StackPanel x:Name="GameTabsBar"
-                        Orientation="Horizontal"
-                        Spacing="2"
-                        Margin="10,0,10,0">
-              <Button x:Name="TabInfoBtn"
-                      Classes="gameDetailTabBtn active"
-                      Tag="info"
-                      Click="OnGameTabClicked">
-                <TextBlock Text="Info" VerticalAlignment="Center" />
-              </Button>
-
-              <Button x:Name="TabDecompBtn"
-                      Classes="gameDetailTabBtn"
-                      Tag="decomp"
-                      Click="OnGameTabClicked">
-                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <TextBlock Text="Decomp" VerticalAlignment="Center" />
-                  <Border x:Name="TabDecompBadge"
-                          IsVisible="False"
-                          Background="#0B291E"
-                          BorderBrush="#10B981"
-                          BorderThickness="1"
-                          CornerRadius="4"
-                          Padding="5,1"
-                          VerticalAlignment="Center">
-                    <TextBlock x:Name="TabDecompBadgeText"
-                               Text="0%"
-                               FontSize="10"
-                               FontWeight="Bold"
-                               Foreground="#34D399" />
-                  </Border>
-                </StackPanel>
-              </Button>
-
-              <Button x:Name="TabPcPortBtn"
-                      Classes="gameDetailTabBtn"
-                      Tag="pcport"
-                      Click="OnGameTabClicked">
-                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <TextBlock Text="PC Port" VerticalAlignment="Center" />
-                  <Border x:Name="TabPcPortBadge"
-                          IsVisible="False"
-                          Background="#111D35"
-                          BorderBrush="#3B82F6"
-                          BorderThickness="1"
-                          CornerRadius="4"
-                          Padding="5,1"
-                          VerticalAlignment="Center">
-                    <TextBlock x:Name="TabPcPortBadgeText"
-                               Text="0%"
-                               FontSize="10"
-                               FontWeight="Bold"
-                               Foreground="#60A5FA" />
-                  </Border>
-                </StackPanel>
-              </Button>
+                           LetterSpacing="0.4" />
+              </Border>
             </StackPanel>
+            <TextBlock x:Name="HeaderMetaSubtitleText"
+                       Text=""
+                       FontSize="11.5"
+                       Foreground="#CBD5E1"
+                       TextTrimming="CharacterEllipsis" />
           </StackPanel>
-        </Panel>
-      </Border>
+
+          <!-- Header Right: Context-Sensitive Primary Action Button -->
+          <StackPanel Grid.Column="2"
+                      Orientation="Horizontal"
+                      Spacing="10"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Top">
+            <TextBlock x:Name="HeaderQuickStatusText"
+                       Text=""
+                       FontSize="11"
+                       FontWeight="SemiBold"
+                       Foreground="#6EE7B7"
+                       VerticalAlignment="Center" />
+            <Button x:Name="OpenPublishedGitHubBtn"
+                    Classes="secondaryPillBtn"
+                    IsVisible="False"
+                    MinHeight="32"
+                    Padding="12,6"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Content="GitHub ↗"
+                    Click="OnOpenPublishedGitHubClicked" />
+            <Button x:Name="HeaderPrimaryActionBtn"
+                    Classes="primaryPillBtn"
+                    IsVisible="False"
+                    MinHeight="32"
+                    Padding="14,6"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Content="Launch Game"
+                    Click="OnHeaderPrimaryActionClicked" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Strictly Ordered 3-Tab Bar: Info | Decomp | PC Port + Bottom-Right Black Box Code Readout -->
+        <Grid ColumnDefinitions="*,Auto" Margin="0,0,2,0">
+          <StackPanel x:Name="GameTabsBar"
+                      Grid.Column="0"
+                      Orientation="Horizontal"
+                      Spacing="2">
+            <Button x:Name="TabInfoBtn"
+                    Classes="gameDetailTabBtn active"
+                    Tag="info"
+                    Click="OnGameTabClicked">
+              <TextBlock Text="Info" VerticalAlignment="Center" />
+            </Button>
+
+            <Button x:Name="TabDecompBtn"
+                    Classes="gameDetailTabBtn"
+                    Tag="decomp"
+                    Click="OnGameTabClicked">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="Decomp" VerticalAlignment="Center" />
+                <Border x:Name="TabDecompBadge"
+                        IsVisible="False"
+                        Background="#0B291E"
+                        BorderBrush="#10B981"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="5,1"
+                        VerticalAlignment="Center">
+                  <TextBlock x:Name="TabDecompBadgeText"
+                             Text="0%"
+                             FontSize="10"
+                             FontWeight="Bold"
+                             Foreground="#34D399" />
+                </Border>
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="TabPcPortBtn"
+                    Classes="gameDetailTabBtn"
+                    Tag="pcport"
+                    Click="OnGameTabClicked">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="PC Port" VerticalAlignment="Center" />
+                <Border x:Name="TabPcPortBadge"
+                        IsVisible="False"
+                        Background="#111D35"
+                        BorderBrush="#3B82F6"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="5,1"
+                        VerticalAlignment="Center">
+                  <TextBlock x:Name="TabPcPortBadgeText"
+                             Text="0%"
+                             FontSize="10"
+                             FontWeight="Bold"
+                             Foreground="#60A5FA" />
+                </Border>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+
+          <StackPanel x:Name="BlackBoxCodePanel"
+                      Grid.Column="1"
+                      Orientation="Horizontal"
+                      Spacing="6"
+                      IsVisible="False"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Margin="12,0,0,0">
+            <TextBlock Text="Black Box Code"
+                       FontSize="11"
+                       FontWeight="Medium"
+                       Foreground="#94A3B8"
+                       VerticalAlignment="Center" />
+            <TextBlock x:Name="BlackBoxCodeSizeText"
+                       Text=""
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="#E2E8F0"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Contextual Progress Strip (Decomp / PC Port) -->
+        <Border x:Name="HeaderProgressStrip"
+                IsVisible="False"
+                Background="#A810131C"
+                BorderBrush="#2B3142"
+                BorderThickness="1"
+                CornerRadius="8"
+                Margin="0,10,0,0"
+                Padding="14,9,14,11">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="HeaderProgressLabelText"
+                         Grid.Column="0"
+                         Text=""
+                         FontSize="10"
+                         FontWeight="Bold"
+                         Foreground="#94A3B8"
+                         LetterSpacing="0.4"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="HeaderProgressValueText"
+                         Grid.Column="1"
+                         Text=""
+                         FontSize="11"
+                         FontWeight="Bold"
+                         Foreground="#38BDF8"
+                         VerticalAlignment="Center" />
+            </Grid>
+            <Grid x:Name="HeaderProgressBarHost" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
 
       <!-- Row 1: Tab Content Host -->
       <Panel Grid.Row="1">
@@ -210,7 +278,7 @@
 
             <!-- Left Column: 2:3 Cover Art + Art Controls + Workspace Summary -->
             <StackPanel Grid.Column="0" Spacing="12">
-              <Border Background="#13151D"
+              <Border Background="#E813151D"
                       BorderBrush="#252834"
                       BorderThickness="1"
                       CornerRadius="10"
@@ -300,33 +368,25 @@
               </Border>
             </StackPanel>
 
-            <!-- Right Column: Editable Game Metadata Form + Published Workspace Card -->
+            <!-- Right Column: Editable Game Metadata Form -->
             <StackPanel Grid.Column="2" Spacing="14" VerticalAlignment="Top">
-            <Border Background="#13151D"
+            <Border Background="#E813151D"
                     BorderBrush="#252834"
                     BorderThickness="1"
                     CornerRadius="10"
                     Padding="18,16">
               <StackPanel Spacing="12">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Grid.Column="0"
-                             Text="GAME METADATA"
-                             FontSize="11"
-                             FontWeight="Bold"
-                             LetterSpacing="0.8"
-                             Foreground="#38BDF8"
-                             VerticalAlignment="Center" />
-                  <TextBlock x:Name="MetadataSaveStatusText"
-                             Grid.Column="1"
-                             Text=""
-                             FontSize="11.5"
-                             FontWeight="SemiBold"
-                             Foreground="#6EE7B7"
-                             VerticalAlignment="Center" />
-                </Grid>
-
                 <StackPanel Spacing="4">
-                  <TextBlock Text="Display Title" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="Display Title" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                    <TextBlock x:Name="MetadataSaveStatusText"
+                               Grid.Column="1"
+                               Text=""
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="#6EE7B7"
+                               VerticalAlignment="Center" />
+                  </Grid>
                   <TextBox x:Name="MetaDisplayTitleBox"
                            Background="#0D0F14"
                            Foreground="#F8FAFC"
@@ -386,17 +446,30 @@
                   </StackPanel>
                 </Grid>
 
-                <StackPanel Spacing="4">
-                  <TextBlock Text="Genre(s)" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" />
-                  <TextBox x:Name="MetaGenreBox"
-                           Watermark="e.g. First-person shooter, Action-adventure"
-                           Background="#0D0F14"
-                           Foreground="#F8FAFC"
-                           BorderBrush="#272A35"
-                           CornerRadius="6"
-                           FontSize="12"
-                           Padding="10,7" />
-                </StackPanel>
+                <Grid ColumnDefinitions="*,12,*">
+                  <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="Genre(s)" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                    <TextBox x:Name="MetaGenreBox"
+                             Watermark="e.g. First-person shooter, Action-adventure"
+                             Background="#0D0F14"
+                             Foreground="#F8FAFC"
+                             BorderBrush="#272A35"
+                             CornerRadius="6"
+                             FontSize="12"
+                             Padding="10,7" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="4">
+                    <TextBlock Text="Card Label" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" />
+                    <TextBox x:Name="MetaCardLabelBox"
+                             Watermark="e.g. In-Progress (blank = auto)"
+                             Background="#0D0F14"
+                             Foreground="#F8FAFC"
+                             BorderBrush="#272A35"
+                             CornerRadius="6"
+                             FontSize="12"
+                             Padding="10,7" />
+                  </StackPanel>
+                </Grid>
 
                 <StackPanel Spacing="4">
                   <TextBlock Text="Summary / Description" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" />
@@ -430,84 +503,6 @@
                           Padding="18,6"
                           Click="OnSaveMetadataClicked" />
                 </Grid>
-              </StackPanel>
-            </Border>
-
-            <!-- Unified Published Workspace Card (shown when game has Published/<repo>-golem/) -->
-            <Border x:Name="PublishedRepoPanel"
-                    IsVisible="False"
-                    Background="#101816"
-                    BorderBrush="#059669"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="18,14">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Grid.Column="0"
-                             Text="PUBLISHED ON GITHUB (UNIFIED WORKSPACE)"
-                             FontSize="11"
-                             FontWeight="Bold"
-                             LetterSpacing="0.8"
-                             Foreground="#34D399"
-                             VerticalAlignment="Center" />
-                  <TextBlock x:Name="PublishedRepoSyncStatusText"
-                             Grid.Column="1"
-                             Text=""
-                             FontSize="11.5"
-                             FontWeight="SemiBold"
-                             Foreground="#6EE7B7"
-                             VerticalAlignment="Center" />
-                </Grid>
-
-                <TextBlock x:Name="PublishedRepoUrlText"
-                           Text=""
-                           FontSize="12.5"
-                           FontWeight="SemiBold"
-                           Foreground="#F8FAFC"
-                           TextWrapping="Wrap" />
-
-                <TextBlock x:Name="PublishedFolderPathText"
-                           Text=""
-                           FontFamily="Cascadia Mono, Consolas, monospace"
-                           FontSize="11.5"
-                           Foreground="#CBD5E1"
-                           TextWrapping="Wrap" />
-
-                <TextBlock x:Name="PublishedForkNoteText"
-                           IsVisible="False"
-                           Text=""
-                           FontSize="11.5"
-                           Foreground="#FCD34D"
-                           TextWrapping="Wrap" />
-
-                <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
-                  <Button x:Name="ToggleFinishedBtn"
-                          Classes="secondaryPillBtn"
-                          Content="☆ Declare Finished"
-                          MinHeight="30"
-                          Margin="0,0,8,6"
-                          Click="OnTogglePublishedFinishedClicked" />
-                  <Button x:Name="OpenPublishedFolderBtn"
-                          Classes="secondaryPillBtn"
-                          Content="Open Published Folder"
-                          MinHeight="30"
-                          Margin="0,0,8,6"
-                          Click="OnOpenPublishedFolderClicked" />
-                  <Button x:Name="SyncPublishedWorkspaceBtn"
-                          Classes="primaryPillBtn"
-                          Background="#047857"
-                          BorderBrush="#10B981"
-                          Content="Sync Decomp + PC Port"
-                          MinHeight="30"
-                          Margin="0,0,8,6"
-                          Click="OnSyncPublishedWorkspaceClicked" />
-                  <Button x:Name="OpenPublishedGitHubBtn"
-                          Classes="secondaryPillBtn"
-                          Content="Open on GitHub ↗"
-                          MinHeight="30"
-                          Margin="0,0,8,6"
-                          Click="OnOpenPublishedGitHubClicked" />
-                </WrapPanel>
               </StackPanel>
             </Border>
             </StackPanel>

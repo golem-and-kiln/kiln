@@ -39,6 +39,8 @@ public partial class GameDetailWorkspaceView : UserControl
     private CancellationTokenSource? _pickerCts;
     private bool _loadingPicker;
     private int _heroLoadGen;
+    private int _codeSizeLoadGen;
+    private readonly Dictionary<string, (long Bytes, bool IsEstimated, string TooltipText)> _blackBoxCodeCache = new(StringComparer.OrdinalIgnoreCase);
     private string? _boundSourceLeakRoot;
     private string? _sourceLeakCurrentDir;
     private string? _sourceLeakSelectedFile;
@@ -81,7 +83,13 @@ public partial class GameDetailWorkspaceView : UserControl
     public GameHeaderActionKind CurrentHeaderActionKind => _headerActionKind;
     public string HeaderPrimaryActionLabel => HeaderPrimaryActionBtn?.Content?.ToString() ?? "";
     public bool IsHeaderPrimaryActionVisible => HeaderPrimaryActionBtn?.IsVisible == true;
+    public bool IsHeaderGitHubButtonVisible => OpenPublishedGitHubBtn?.IsVisible == true;
+    public string HeaderGitHubButtonLabel => OpenPublishedGitHubBtn?.Content?.ToString() ?? "";
     public bool IsPublishedBadgeVisible => PublishedGithubBadge?.IsVisible == true;
+    public bool IsHeaderProgressStripVisible => HeaderProgressStrip?.IsVisible == true;
+    public string HeaderProgressLabel => HeaderProgressLabelText?.Text ?? "";
+    public bool IsBlackBoxCodeVisible => BlackBoxCodePanel?.IsVisible == true;
+    public string BlackBoxCodeLabel => BlackBoxCodeSizeText?.Text ?? "";
     public bool IsSourceLeakPanelVisible => SourceLeakPanel?.IsVisible == true;
     public int SourceLeakVisibleItemCount => SourceLeakListPanel?.Children.Count ?? 0;
     public ContentControl PlatformViewHostControl => PlatformViewHost;
@@ -119,6 +127,8 @@ public partial class GameDetailWorkspaceView : UserControl
                 ActiveTabChanged?.Invoke(ActiveTab);
             }
         };
+        PortWorkspaceHost.ActionFeedbackRequested += ShowHeaderActionFeedback;
+        PortWorkspaceHost.HeaderProgressChanged += UpdateHeaderProgressStrip;
         PortWorkspaceHost.ModsPrepareRequested += () => PrepareModRequested?.Invoke(_game?.Snapshot);
         PortWorkspaceHost.ModsConnectRequested += () =>
         {
@@ -307,17 +317,15 @@ public partial class GameDetailWorkspaceView : UserControl
 
         int heroGen = ++_heroLoadGen;
         Bitmap? heroBmp = _game.HasHeroImage && _metadataService is not null
-            ? _metadataService.TryGetMemoryCachedBitmap(_game.HeroImagePath, decodeWidth: 1100)
+            ? _metadataService.TryGetMemoryCachedBitmap(_game.HeroImagePath, decodeWidth: 1920)
             : null;
         if (heroBmp is not null)
         {
-            HeroBannerImage.Source = heroBmp;
-            HeroBannerImage.IsVisible = true;
+            ApplyHeroBannerBitmap(heroBmp);
         }
         else
         {
-            HeroBannerImage.Source = null;
-            HeroBannerImage.IsVisible = false;
+            ApplyHeroBannerBitmap(null);
             if (_game.HasHeroImage && _metadataService is not null && !string.IsNullOrWhiteSpace(_game.HeroImagePath))
             {
                 _ = LoadHeroBannerAsync(_game.HeroImagePath, _metadataService, heroGen);
@@ -354,6 +362,15 @@ public partial class GameDetailWorkspaceView : UserControl
         }
 
         UpdateHeaderPrimaryActionButton();
+        if (OpenPublishedGitHubBtn is not null)
+        {
+            string? repoUrl = _game.PublishedRepo?.RepoUrl;
+            bool hasRepoUrl = !string.IsNullOrWhiteSpace(repoUrl);
+            OpenPublishedGitHubBtn.IsVisible = hasRepoUrl;
+            ToolTip.SetTip(OpenPublishedGitHubBtn, hasRepoUrl ? repoUrl : null);
+        }
+        UpdateBlackBoxCodeDisplay();
+        UpdateHeaderProgressStrip();
     }
 
     public static string? ResolveCommunityPortExePath(CommunityPortEntry? cp)
@@ -531,17 +548,31 @@ public partial class GameDetailWorkspaceView : UserControl
         }
     }
 
+    private void ApplyHeroBannerBitmap(Bitmap? bmp)
+    {
+        if (HeroBannerBackdrop is null || HeroBannerImage is null) return;
+        if (bmp is not null)
+        {
+            HeroBannerImage.Source = bmp;
+            HeroBannerBackdrop.IsVisible = true;
+        }
+        else
+        {
+            HeroBannerImage.Source = null;
+            HeroBannerBackdrop.IsVisible = false;
+        }
+    }
+
     private async Task LoadHeroBannerAsync(string heroPath, GameMetadataService metadataService, int gen)
     {
         try
         {
-            Bitmap? bmp = await metadataService.LoadCachedBitmapAsync(heroPath, decodeWidth: 1100).ConfigureAwait(false);
+            Bitmap? bmp = await metadataService.LoadCachedBitmapAsync(heroPath, decodeWidth: 1920).ConfigureAwait(false);
             if (bmp is null) return;
             Dispatcher.UIThread.Post(() =>
             {
                 if (_heroLoadGen != gen) return;
-                HeroBannerImage.Source = bmp;
-                HeroBannerImage.IsVisible = true;
+                ApplyHeroBannerBitmap(bmp);
             }, DispatcherPriority.Background);
         }
         catch
@@ -584,128 +615,13 @@ public partial class GameDetailWorkspaceView : UserControl
         MetaDeveloperBox.Text = meta?.Developer ?? "";
         MetaPublisherBox.Text = meta?.Publisher ?? "";
         MetaGenreBox.Text = meta?.Genre ?? "";
+        MetaCardLabelBox.Text = meta?.CustomCardLabel ?? "";
         MetaSummaryBox.Text = meta?.Summary ?? "";
         if (!sameGame)
         {
             MetadataSaveStatusText.Text = "";
         }
         OpenWikipediaBtn.IsVisible = !string.IsNullOrWhiteSpace(meta?.WikipediaUrl);
-        PopulatePublishedRepoPanel(sameGame);
-    }
-
-    private void PopulatePublishedRepoPanel(bool sameGame)
-    {
-        if (PublishedRepoPanel is null || _game is null) return;
-        PublishedRepoInfo? pub = _game.PublishedRepo;
-        if (pub is null || string.IsNullOrWhiteSpace(pub.RepoUrl))
-        {
-            PublishedRepoPanel.IsVisible = false;
-            return;
-        }
-
-        PublishedRepoPanel.IsVisible = true;
-        PublishedRepoUrlText.Text = pub.RepoUrl;
-        string decompState = pub.HasDecompFolder ? "decomp/ ready" : "decomp/ not staged";
-        string portState = pub.HasPcPortFolder ? "pc-port/ ready" : "pc-port/ not staged";
-        PublishedFolderPathText.Text = $"Unified workspace: {pub.LocalPublishedDir} ({decompState} · {portState})";
-
-        if (pub.IsFork && !string.IsNullOrWhiteSpace(pub.UpstreamUrl))
-        {
-            PublishedForkNoteText.Text = $"Forked from upstream: {pub.UpstreamUrl}";
-            PublishedForkNoteText.IsVisible = true;
-        }
-        else
-        {
-            PublishedForkNoteText.IsVisible = false;
-        }
-
-        if (!sameGame)
-        {
-            PublishedRepoSyncStatusText.Text = string.IsNullOrWhiteSpace(pub.LastSyncedUtc)
-                ? ""
-                : $"Synced {pub.LastSyncedUtc}";
-        }
-
-        if (ToggleFinishedBtn is not null)
-        {
-            bool finished = pub.IsPlayable;
-            ToggleFinishedBtn.Content = finished ? "★ Declared Finished" : "Declare Finished";
-            ToggleFinishedBtn.Background = ParseBrush(finished ? "#854D0E" : "#1A1F2E", "#1A1F2E");
-            ToggleFinishedBtn.BorderBrush = ParseBrush(finished ? "#FACC15" : "#CA8A04", "#CA8A04");
-            ToggleFinishedBtn.Foreground = ParseBrush(finished ? "#FEF9C3" : "#FDE047", "#FDE047");
-            ToolTip.SetTip(
-                ToggleFinishedBtn,
-                finished
-                    ? "Declared Finished (★). Click to switch back to Working (GitHub icon)."
-                    : "Declare this GitHub project Finished (replaces GitHub icon with filled gold star ★).");
-        }
-    }
-
-    private void OnTogglePublishedFinishedClicked(object? sender, RoutedEventArgs e)
-    {
-        if (_game?.PublishedRepo is not { } pub) return;
-        bool nextFinished = !pub.IsPlayable;
-        if (PublishedWorkspaceService.SetPublishedFinished(pub, nextFinished))
-        {
-            RenderHeader();
-            PopulatePublishedRepoPanel(sameGame: true);
-            PublishedRepoSyncStatusText.Foreground = ParseBrush(nextFinished ? "#FACC15" : "#6EE7B7", "#6EE7B7");
-            PublishedRepoSyncStatusText.Text = nextFinished
-                ? "★ Declared Finished (solid star)"
-                : "Marked as Working (GitHub icon)";
-            MetadataChanged?.Invoke();
-        }
-    }
-
-    private void OnOpenPublishedFolderClicked(object? sender, RoutedEventArgs e)
-    {
-        string? dir = _game?.PublishedRepo?.LocalPublishedDir;
-        if (!string.IsNullOrWhiteSpace(dir))
-        {
-            OpenFolderInExplorer(dir);
-        }
-    }
-
-    private async void OnSyncPublishedWorkspaceClicked(object? sender, RoutedEventArgs e)
-    {
-        if (_game?.PublishedRepo is not { } pub) return;
-        string hubRoot = _registry?.GolemRoot ?? ToolchainManagerService.ResolveGolemRoot();
-        SyncPublishedWorkspaceBtn.IsEnabled = false;
-        PublishedRepoSyncStatusText.Foreground = ParseBrush("#FCD34D", "#FCD34D");
-        PublishedRepoSyncStatusText.Text = "Staging clean decomp + PC port…";
-        try
-        {
-            PublishedStageResult res = await PublishedWorkspaceService.StageUnifiedWorkspaceAsync(
-                hubRoot,
-                _game,
-                pub.RepoName,
-                pub.RepoUrl,
-                pub.IsFork,
-                pub.UpstreamUrl);
-            if (res.Success)
-            {
-                PublishedRepoSyncStatusText.Foreground = ParseBrush("#6EE7B7", "#6EE7B7");
-                PublishedRepoSyncStatusText.Text = $"Staged {res.DecompFilesCopied} decomp + {res.PcPortFilesCopied} port files (audit OK) ✓";
-                _game.PublishedRepo = PublishedWorkspaceService.ScanPublishedRepos(hubRoot)
-                    .FirstOrDefault(r => string.Equals(r.RepoName, pub.RepoName, StringComparison.OrdinalIgnoreCase))
-                    ?? pub;
-                PopulatePublishedRepoPanel(sameGame: true);
-            }
-            else
-            {
-                PublishedRepoSyncStatusText.Foreground = ParseBrush("#F87171", "#F87171");
-                PublishedRepoSyncStatusText.Text = res.Error ?? "Staging audit failed";
-            }
-        }
-        catch (Exception ex)
-        {
-            PublishedRepoSyncStatusText.Foreground = ParseBrush("#F87171", "#F87171");
-            PublishedRepoSyncStatusText.Text = ex.Message;
-        }
-        finally
-        {
-            SyncPublishedWorkspaceBtn.IsEnabled = true;
-        }
     }
 
     private void OnOpenPublishedGitHubClicked(object? sender, RoutedEventArgs e)
@@ -732,6 +648,7 @@ public partial class GameDetailWorkspaceView : UserControl
             DecompEmptyStateBorder.IsVisible = false;
             SourceLeakPanel.IsVisible = true;
             BindSourceLeakExplorer(leakRef);
+            UpdateHeaderProgressStrip();
             return;
         }
 
@@ -759,6 +676,7 @@ public partial class GameDetailWorkspaceView : UserControl
                 ? $"This game references an external decomp folder ({externalDecomp}) rather than a Kiln semantic/ decomp project."
                 : "This entry does not have a Kiln semantic/ decomp workspace yet.";
         }
+        UpdateHeaderProgressStrip();
     }
 
     private void BindSourceLeakExplorer(ReferenceLibraryEntry leakRef)
@@ -1415,6 +1333,7 @@ public partial class GameDetailWorkspaceView : UserControl
                 PcPortEmptyActionsPanel.Children.Add(connectBtn);
             }
         }
+        UpdateHeaderProgressStrip();
     }
 
     private void UpdateTabVisuals()
@@ -1422,6 +1341,87 @@ public partial class GameDetailWorkspaceView : UserControl
         SetTabButtonState(TabInfoBtn, _activeTab == TabInfo, "#38BDF8");
         SetTabButtonState(TabDecompBtn, _activeTab == TabDecomp, "#10B981");
         SetTabButtonState(TabPcPortBtn, _activeTab == TabPcPort, "#3B82F6");
+        UpdateHeaderProgressStrip();
+    }
+
+    private void UpdateHeaderProgressStrip()
+    {
+        if (HeaderProgressStrip is null
+            || HeaderProgressLabelText is null
+            || HeaderProgressValueText is null
+            || HeaderProgressBarHost is null)
+        {
+            return;
+        }
+
+        if (_activeTab == TabDecomp && _game?.Snapshot is not null && !IsSourceLeakPanelVisible)
+        {
+            string? hubRoot = _registry?.GolemRoot;
+            DecompPaceTrackerService.RecordSample(hubRoot, _game.Snapshot);
+            DecompPaceStats? livePace = DecompPaceTrackerService.ComputeLivePace(hubRoot, _game.Snapshot);
+            DecompTimeProgress prog = DecompProgressEstimator.Compute(_game.Snapshot, livePace);
+            double overallPct = prog.Percent;
+            string colorHex = overallPct >= 90.0 ? "#10B981" : (overallPct >= 50.0 ? "#38BDF8" : "#F59E0B");
+            IBrush pctBrush = ParseBrush(colorHex, "#38BDF8");
+            HeaderProgressLabelText.Text = "SEMANTIC DECOMPILATION PROGRESS";
+            HeaderProgressValueText.Text = prog.IsComplete
+                ? $"{overallPct:0.0}% ({prog.CompleteStages} of {prog.TotalStages} stages complete)"
+                : (overallPct <= 0.0
+                    ? $"0.0% (~{DecompProgressEstimator.FormatDuration(prog.TotalMinutes)} est. · 0/{prog.TotalStages} stages)"
+                    : $"{overallPct:0.0}% (~{DecompProgressEstimator.FormatDuration(prog.EarnedMinutes)} / ~{DecompProgressEstimator.FormatDuration(prog.TotalMinutes)} est. · {prog.CompleteStages}/{prog.TotalStages} stages)");
+            HeaderProgressValueText.Foreground = pctBrush;
+            ToolTip.SetTip(HeaderProgressStrip, string.IsNullOrWhiteSpace(prog.BreakdownSummary) ? null : prog.BreakdownSummary);
+            HeaderProgressBarHost.Children.Clear();
+            HeaderProgressBarHost.Children.Add(BuildHeaderProgressBar(overallPct, pctBrush, 7));
+            HeaderProgressStrip.IsVisible = true;
+            return;
+        }
+
+        if (_activeTab == TabPcPort && _game?.Snapshot is not null && PortWorkspaceHost.IsVisible)
+        {
+            var summary = PortWorkspaceHost.GetHeaderProgressSummary();
+            if (summary.Visible)
+            {
+                IBrush brush = ParseBrush(summary.ColorHex, "#38BDF8");
+                HeaderProgressLabelText.Text = summary.Label;
+                HeaderProgressValueText.Text = summary.Value;
+                HeaderProgressValueText.Foreground = brush;
+                HeaderProgressBarHost.Children.Clear();
+                HeaderProgressBarHost.Children.Add(BuildHeaderProgressBar(summary.Percent, brush, 7));
+                HeaderProgressStrip.IsVisible = true;
+                return;
+            }
+        }
+
+        HeaderProgressStrip.IsVisible = false;
+    }
+
+    private static Border BuildHeaderProgressBar(double pct, IBrush fill, double height)
+    {
+        double clamped = Math.Clamp(pct, 0.0, 100.0);
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions($"{clamped:0.##}*,{Math.Max(0, 100.0 - clamped):0.##}*")
+        };
+        if (clamped > 0.0)
+        {
+            var fillBorder = new Border
+            {
+                Background = fill,
+                CornerRadius = new CornerRadius(height / 2.0)
+            };
+            Grid.SetColumn(fillBorder, 0);
+            grid.Children.Add(fillBorder);
+        }
+
+        return new Border
+        {
+            Background = ParseBrush("#252834", "#252834"),
+            CornerRadius = new CornerRadius(height / 2.0),
+            Height = height,
+            ClipToBounds = true,
+            Child = grid
+        };
     }
 
     private static void SetTabButtonState(Button? btn, bool active, string accentHex)
@@ -1455,6 +1455,7 @@ public partial class GameDetailWorkspaceView : UserControl
         rec.Developer = NullIfBlank(MetaDeveloperBox.Text);
         rec.Publisher = NullIfBlank(MetaPublisherBox.Text);
         rec.Genre = NullIfBlank(MetaGenreBox.Text);
+        rec.CustomCardLabel = NullIfBlank(MetaCardLabelBox.Text);
         rec.Summary = NullIfBlank(MetaSummaryBox.Text);
         rec.MetadataIsCustom = true;
 
@@ -1829,6 +1830,213 @@ public partial class GameDetailWorkspaceView : UserControl
             }
         }
         catch { }
+    }
+
+    private void UpdateBlackBoxCodeDisplay()
+    {
+        if (BlackBoxCodePanel is null || BlackBoxCodeSizeText is null || _game is null)
+        {
+            return;
+        }
+
+        int gen = ++_codeSizeLoadGen;
+        UnifiedGameEntry game = _game;
+        GameCanvasSnapshot? snap = game.Snapshot;
+
+        if (snap is { TotalCodeBytes: > 0, IsCodeSizeEstimated: false })
+        {
+            SetBlackBoxCodeDisplay(snap.TotalCodeBytes, isEstimated: false, BuildRichBlackBoxTooltip(snap.TotalCodeBytes, isEstimated: false, snap.CodeSizeEstimateNote ?? "Measured from decomp", snap.Appraisal));
+            return;
+        }
+
+        if (_blackBoxCodeCache.TryGetValue(game.GameKey, out (long Bytes, bool IsEstimated, string TooltipText) cached))
+        {
+            SetBlackBoxCodeDisplay(cached.Bytes, cached.IsEstimated, cached.TooltipText);
+            return;
+        }
+
+        if (game.ByteMatchReference is { IsMissing: false } bmRef)
+        {
+            (long Bytes, string SourceLabel)? refBytes = ReferenceAppraisalService.TryGetQuickCodeBytes(bmRef.Path);
+            if (refBytes is { Bytes: > 0 } rb)
+            {
+                string tip = BuildRichBlackBoxTooltip(rb.Bytes, isEstimated: false, rb.SourceLabel, snap?.Appraisal);
+                _blackBoxCodeCache[game.GameKey] = (rb.Bytes, false, tip);
+                SetBlackBoxCodeDisplay(rb.Bytes, isEstimated: false, tip);
+                return;
+            }
+        }
+
+        if (snap is { TotalCodeBytes: > 0 })
+        {
+            SetBlackBoxCodeDisplay(snap.TotalCodeBytes, isEstimated: true, BuildRichBlackBoxTooltip(snap.TotalCodeBytes, isEstimated: true, snap.CodeSizeEstimateNote ?? "Binary scan estimate", snap.Appraisal));
+            return;
+        }
+
+        BlackBoxCodePanel.IsVisible = false;
+        BlackBoxCodeSizeText.Text = "";
+        ToolTip.SetTip(BlackBoxCodePanel, null);
+
+        string gameKey = game.GameKey;
+        string platform = game.Platform;
+        string? romPath = snap?.RomFilePath;
+        List<ModProjectEntry> mods = game.Mods.ToList();
+        CommunityPortEntry? communityPort = game.CommunityPort;
+
+        _ = Task.Run(() =>
+        {
+            CodeSizeEstimate? est = null;
+            if (!string.IsNullOrWhiteSpace(romPath) && File.Exists(romPath))
+            {
+                est = BinaryCodeEstimatorService.EstimateForRom(platform, romPath);
+            }
+            if (est is null && mods.Count > 0)
+            {
+                foreach (ModProjectEntry mod in mods)
+                {
+                    string? exePath = ResolveModExePath(mod);
+                    if (string.IsNullOrWhiteSpace(exePath)) continue;
+                    if (string.Equals(mod.Platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase))
+                    {
+                        est = EstimateExeWithSiblingDlls(exePath);
+                    }
+                    else
+                    {
+                        est = BinaryCodeEstimatorService.EstimateForRom(platform, exePath);
+                    }
+                    if (est is { EstimatedCodeBytes: > 0 }) break;
+                }
+            }
+            if (est is null && communityPort is not null)
+            {
+                string? cpExe = ResolveCommunityPortExePath(communityPort);
+                if (!string.IsNullOrWhiteSpace(cpExe))
+                {
+                    est = EstimateExeWithSiblingDlls(cpExe);
+                }
+            }
+
+            if (est is not { EstimatedCodeBytes: > 0 }) return;
+            var estAppraisal = new DecompAppraisalMetrics
+            {
+                IsExamined = false,
+                GameCodeBytes = est.EstimatedCodeBytes,
+                SdkCodeBytes = est.EstimatedSdkBytes,
+                GameFunctions = est.EstimatedFunctionCount,
+                MiddlewareTags = est.DetectedMiddleware?.ToList() ?? []
+            };
+            string richTip = BuildRichBlackBoxTooltip(est.EstimatedCodeBytes, isEstimated: true, est.SourceLabel, estAppraisal);
+            var result = (Bytes: est.EstimatedCodeBytes, IsEstimated: true, TooltipText: richTip);
+            Dispatcher.UIThread.Post(() =>
+            {
+                _blackBoxCodeCache[gameKey] = result;
+                if (_codeSizeLoadGen == gen && _game is not null && string.Equals(_game.GameKey, gameKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    SetBlackBoxCodeDisplay(result.Bytes, isEstimated: true, result.TooltipText);
+                }
+            });
+        });
+    }
+
+    private void SetBlackBoxCodeDisplay(long bytes, bool isEstimated, string tooltipText)
+    {
+        if (BlackBoxCodePanel is null || BlackBoxCodeSizeText is null || bytes <= 0)
+        {
+            return;
+        }
+        string formatted = FormatCodeSize(bytes, isEstimated);
+        BlackBoxCodeSizeText.Text = formatted;
+        BlackBoxCodePanel.IsVisible = true;
+        ToolTip.SetTip(BlackBoxCodePanel, tooltipText);
+    }
+
+    private static string BuildRichBlackBoxTooltip(long bytes, bool isEstimated, string sourceNote, DecompAppraisalMetrics? ap)
+    {
+        string formatted = FormatCodeSize(bytes, isEstimated);
+        var parts = new List<string>
+        {
+            isEstimated
+                ? $"Estimated game code: {formatted} ({bytes:N0} B)"
+                : $"Measured game code: {formatted} ({bytes:N0} B)"
+        };
+
+        if (ap is not null)
+        {
+            if (ap.IsExamined && ap.GameFunctions > 0)
+            {
+                double avg = (double)bytes / ap.GameFunctions;
+                parts.Add($"{ap.GameFunctions:N0} game fns (avg {avg:0} B/fn)");
+            }
+            else if (ap.GameFunctions > 0)
+            {
+                parts.Add($"~{ap.GameFunctions:N0} fns est.");
+            }
+
+            if (ap.IsExamined && (ap.SdkFunctions > 0 || ap.SdkCodeBytes > 0))
+            {
+                string sdkText = ap.SdkCodeBytes > 0
+                    ? $"{ap.SdkFunctions:N0} SDK quarantined ({FormatCodeSize(ap.SdkCodeBytes, isEstimated: false)})"
+                    : $"{ap.SdkFunctions:N0} SDK quarantined";
+                parts.Add(sdkText);
+            }
+            else if (!ap.IsExamined && ap.SdkCodeBytes > 0)
+            {
+                parts.Add($"~{FormatCodeSize(ap.SdkCodeBytes, isEstimated: false)} SDK/middleware deducted");
+            }
+
+            if (ap.MiddlewareTags.Count > 0)
+            {
+                parts.Add($"Middleware: {string.Join(", ", ap.MiddlewareTags)}");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(sourceNote))
+        {
+            parts.Add(sourceNote);
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private static string? ResolveModExePath(ModProjectEntry mod)
+    {
+        if (string.IsNullOrWhiteSpace(mod.ExeRelativePath)) return null;
+        string rel = mod.ExeRelativePath.Trim().Replace('/', Path.DirectorySeparatorChar);
+        foreach (string? baseDir in new[] { mod.VanillaPath, mod.ModdedPath, mod.WorkspaceRoot })
+        {
+            if (string.IsNullOrWhiteSpace(baseDir) || !Directory.Exists(baseDir)) continue;
+            string cand = Path.GetFullPath(Path.Combine(baseDir, rel));
+            if (File.Exists(cand)) return cand;
+        }
+        return null;
+    }
+
+    private static CodeSizeEstimate? EstimateExeWithSiblingDlls(string mainExePath)
+    {
+        string? dir = Path.GetDirectoryName(mainExePath);
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return null;
+        var paths = new List<string> { mainExePath };
+        try
+        {
+            paths.AddRange(Directory.EnumerateFiles(dir, "*.dll", SearchOption.TopDirectoryOnly));
+        }
+        catch { }
+        return BinaryCodeEstimatorService.EstimatePcBinaries(dir, paths);
+    }
+
+    private static string FormatCodeSize(long bytes, bool isEstimated)
+    {
+        string s = bytes >= 1024L * 1024L * 1024L
+            ? $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB"
+            : bytes >= 10L * 1024L * 1024L
+                ? $"{bytes / (1024.0 * 1024.0):F1} MB"
+                : bytes >= 1024L * 1024L
+                    ? $"{bytes / (1024.0 * 1024.0):F2} MB"
+                    : bytes >= 1024L
+                        ? $"{bytes / 1024.0:F0} KB"
+                        : $"{bytes} B";
+        return isEstimated ? $"~{s}" : s;
     }
 
     private static string BuildMonogram(string title)

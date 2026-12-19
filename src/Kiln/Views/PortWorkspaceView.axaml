@@ -2,137 +2,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="using:DecompObserver.Views"
              x:Class="DecompObserver.Views.PortWorkspaceView">
-  <Grid RowDefinitions="Auto,Auto,*">
+  <Grid RowDefinitions="Auto,*">
 
-    <!-- Row 0: Port Summary Header -->
-    <Border x:Name="PortHeaderBorder"
-            Grid.Row="0"
-            Background="#13151D"
-            BorderBrush="#252834"
-            BorderThickness="1"
-            CornerRadius="8"
-            Padding="14,12"
-            Margin="0,0,0,10">
-      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
-        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-          <Border x:Name="HeaderBadgeBorder" Background="#1D4ED8" CornerRadius="4" MinWidth="64" Padding="7,2" VerticalAlignment="Center">
-            <TextBlock x:Name="HeaderBadgeText"
-                       Text="PC PORT"
-                       FontSize="10"
-                       FontWeight="ExtraBold"
-                       Foreground="#FFFFFF"
-                       LetterSpacing="0.5"
-                       HorizontalAlignment="Center" />
-          </Border>
-          <TextBlock x:Name="HeaderTitleText"
-                     Text="Select a game"
-                     FontSize="15"
-                     FontWeight="Bold"
-                     Foreground="#F8FAFC"
-                     TextTrimming="CharacterEllipsis"
-                     VerticalAlignment="Center" />
-          <Border x:Name="PortPctBadgeBorder"
-                  Background="#0B291E"
-                  BorderBrush="#10B981"
-                  BorderThickness="1"
-                  CornerRadius="5"
-                  Padding="8,2"
-                  VerticalAlignment="Center">
-            <TextBlock x:Name="PortPctBadgeText"
-                       Text="PC PORT"
-                       FontSize="10.5"
-                       FontWeight="Bold"
-                       Foreground="#6EE7B7" />
-          </Border>
-          <Border x:Name="PortVersionBadgeBorder"
-                  Background="#172554"
-                  BorderBrush="#3B82F6"
-                  BorderThickness="1"
-                  CornerRadius="5"
-                  Padding="8,2"
-                  VerticalAlignment="Center"
-                  IsVisible="False">
-            <TextBlock x:Name="PortVersionBadgeText"
-                       Text="v1.0.0"
-                       FontSize="10.5"
-                       FontWeight="Bold"
-                       Foreground="#93C5FD" />
-          </Border>
-          <Button x:Name="ModdedPillBtn"
-                  Background="Transparent"
-                  BorderThickness="0"
-                  Padding="0"
-                  MinHeight="0"
-                  VerticalAlignment="Center"
-                  Cursor="Hand"
-                  IsVisible="False"
-                  Click="OnModdedPillClicked">
-            <Border x:Name="ModsLayerBadgeBorder"
-                    Background="#241738"
-                    BorderBrush="#A855F7"
-                    BorderThickness="1"
-                    CornerRadius="5"
-                    Padding="8,2">
-              <TextBlock x:Name="ModsLayerBadgeText"
-                         Text="MODDED"
-                         FontSize="10.5"
-                         FontWeight="Bold"
-                         Foreground="#D8B4FE" />
-            </Border>
-          </Button>
-        </StackPanel>
-
-        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <TextBlock x:Name="AutoSaveStatusText"
-                     Text=""
-                     FontSize="11"
-                     FontWeight="SemiBold"
-                     Foreground="#6EE7B7"
-                     VerticalAlignment="Center" />
-          <Button x:Name="VerifyPortBtn"
-                  Classes="secondaryPillBtn"
-                  Content="Verify Port"
-                  Click="OnVerifyPortClicked" />
-          <Button x:Name="SendSavesToHandheldBtn"
-                  Classes="secondaryPillBtn"
-                  Content="Send Saves"
-                  Click="OnSendSavesToHandheldClicked" />
-          <Button x:Name="PushToHandheldBtn"
-                  Classes="secondaryPillBtn"
-                  Content="Push to Handheld"
-                  Click="OnPushToHandheldClicked" />
-          <Button x:Name="LaunchPortBtn"
-                  Classes="primaryPillBtn"
-                  MinWidth="136"
-                  Background="#065F46"
-                  BorderBrush="#10B981"
-                  Foreground="#6EE7B7"
-                  Content="Launch Port"
-                  Click="OnLaunchPortClicked" />
-        </StackPanel>
-
-        <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,8,0,4">
-          <TextBlock x:Name="WiringSummaryLabel"
-                     Grid.Column="0"
-                     Text="PC PORT CODEBASE WIRING"
-                     FontSize="10"
-                     FontWeight="Bold"
-                     Foreground="#94A3B8"
-                     LetterSpacing="0.4" />
-          <TextBlock x:Name="WiringSummaryValue"
-                     Grid.Column="1"
-                     Text="0.0% (0 of 12 hooks wired)"
-                     FontSize="11"
-                     FontWeight="Bold"
-                     Foreground="#38BDF8" />
-        </Grid>
-
-        <Grid x:Name="WiringBarHost" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,2,0,0" />
-      </Grid>
-    </Border>
-
-    <!-- Row 1: Hybrid Pre-Port Banner / PC Deploy Controls -->
-    <StackPanel x:Name="BannersPanel" Grid.Row="1" Spacing="8" Margin="0,0,0,10">
+    <!-- Row 0: Hybrid Pre-Port Banner / PC Deploy Controls -->
+    <StackPanel x:Name="BannersPanel" Grid.Row="0" Spacing="8" Margin="0,0,0,10">
       <Border x:Name="PcDeployPanel"
               Background="#0D1914"
               BorderBrush="#16A34A"
@@ -266,10 +139,10 @@
       </Border>
     </StackPanel>
 
-    <!-- Row 2: 7 Port Tabs (Single-Row Compact Headers) -->
+    <!-- Row 1: 7 Port Tabs (Single-Row Compact Headers) -->
     <TabControl x:Name="MainTabs"
-                Grid.Row="2"
-                Padding="0,6,0,0"
+                Grid.Row="1"
+                Padding="0,2,0,0"
                 SelectionChanged="OnMainTabSelectionChanged">
       <TabControl.Styles>
         <Style Selector="TabItem">

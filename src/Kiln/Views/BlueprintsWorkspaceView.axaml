@@ -10,62 +10,62 @@
   <Grid>
     <Grid RowDefinitions="Auto,*">
 
-      <!-- Row 0: Compact Filter & Search Bar aligned with Master-Detail panes -->
-      <Border Grid.Row="0"
-              Background="#13151D"
-              BorderBrush="#252834"
-              BorderThickness="1"
-              CornerRadius="8"
-              Padding="10,10"
-              Margin="0,0,0,10">
-        <Grid ColumnDefinitions="320,14,*" VerticalAlignment="Center">
-          <Grid Grid.Column="0" ColumnDefinitions="*,8,*" VerticalAlignment="Center">
-            <ComboBox x:Name="ConsoleFilterCombo"
-                      Grid.Column="0"
-                      HorizontalAlignment="Stretch"
-                      Height="34"
-                      MinHeight="34"
-                      FontSize="13.5"
-                      VerticalAlignment="Center"
-                      VerticalContentAlignment="Center"
-                      SelectionChanged="OnConsoleFilterChanged" />
-            <ComboBox x:Name="TypeFilterCombo"
-                      Grid.Column="2"
-                      HorizontalAlignment="Stretch"
-                      Height="34"
-                      MinHeight="34"
-                      FontSize="13.5"
-                      VerticalAlignment="Center"
-                      VerticalContentAlignment="Center"
-                      SelectionChanged="OnTypeFilterChanged" />
-          </Grid>
-
-          <Grid Grid.Column="2" VerticalAlignment="Center">
-            <TextBox x:Name="SearchBox"
-                     Width="300"
-                     Height="34"
-                     MinHeight="34"
-                     Padding="12,0"
-                     HorizontalAlignment="Center"
+      <!-- Row 0: Compact Filter & Search Bar (detached into MainWindow topbar on mount) -->
+      <Panel x:Name="BlueprintsToolbarPlaceholder" Grid.Row="0">
+        <StackPanel x:Name="BlueprintsToolbarPanel"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+          <TextBox x:Name="SearchBox"
+                   Width="240"
+                   MinWidth="160"
+                   Height="30"
+                   MinHeight="30"
+                   Padding="10,4"
+                   VerticalAlignment="Center"
+                   VerticalContentAlignment="Center"
+                   FontSize="12"
+                   Background="#13151D"
+                   Foreground="#F8FAFC"
+                   BorderBrush="#252834"
+                   CornerRadius="7"
+                   Watermark="Search blueprints, types, tags..."
+                   TextChanged="OnSearchTextChanged" />
+          <ComboBox x:Name="ConsoleFilterCombo"
+                    MinWidth="84"
+                    Height="30"
+                    MinHeight="30"
+                    FontSize="11.5"
+                    Background="#13151D"
+                    Foreground="#F8FAFC"
+                    BorderBrush="#252834"
+                    CornerRadius="7"
+                    VerticalAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    SelectionChanged="OnConsoleFilterChanged" />
+          <ComboBox x:Name="TypeFilterCombo"
+                    MinWidth="122"
+                    Height="30"
+                    MinHeight="30"
+                    FontSize="11.5"
+                    Background="#13151D"
+                    Foreground="#F8FAFC"
+                    BorderBrush="#252834"
+                    CornerRadius="7"
+                    VerticalAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    SelectionChanged="OnTypeFilterChanged" />
+          <TextBlock x:Name="StatusToastText"
+                     Text=""
+                     IsVisible="False"
+                     FontSize="11.5"
+                     FontWeight="SemiBold"
+                     Foreground="#6EE7B7"
                      VerticalAlignment="Center"
-                     VerticalContentAlignment="Center"
-                     FontSize="13.5"
-                     Background="#0D1017"
-                     Foreground="#F8FAFC"
-                     BorderBrush="#272A35"
-                     CornerRadius="6"
-                     Watermark="Search blueprints, types, tags..."
-                     TextChanged="OnSearchTextChanged" />
-            <TextBlock x:Name="StatusToastText"
-                       Text=""
-                       FontSize="12"
-                       FontWeight="SemiBold"
-                       Foreground="#6EE7B7"
-                       HorizontalAlignment="Right"
-                       VerticalAlignment="Center" />
-          </Grid>
-        </Grid>
-      </Border>
+                     Margin="4,0,0,0" />
+        </StackPanel>
+      </Panel>
 
       <!-- Row 1: Master-Detail Body -->
       <Grid Grid.Row="1" ColumnDefinitions="320,14,*">

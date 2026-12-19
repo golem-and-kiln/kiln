@@ -118,6 +118,56 @@ public sealed class PortBoilerplateReport
     public List<PortCapabilityItem> Capabilities { get; set; } = [];
 }
 
+public sealed class DecompAppraisalMetrics
+{
+    public bool IsExamined { get; set; }
+    public long GameCodeBytes { get; set; }
+    public long SdkCodeBytes { get; set; }
+    public long LiftedCodeBytes { get; set; }
+    public long GameFunctions { get; set; }
+    public long SdkFunctions { get; set; }
+    public long NamedFunctions { get; set; }
+    public long LiftedFunctions { get; set; }
+    public long ShadowVerifiedFunctions { get; set; }
+    public long TraceOnlyFunctions { get; set; }
+    public long StructsRecovered { get; set; }
+    public long StructsTotal { get; set; }
+    public long FieldsNamed { get; set; }
+    public long FieldsTotal { get; set; }
+    public long GlobalsNamed { get; set; }
+    public long GlobalsTotal { get; set; }
+    public int AuthoredFiles { get; set; }
+    public int LintFindings { get; set; }
+    public int PolishGatesPassed { get; set; }
+    public int PolishGatesTotal { get; set; }
+    public List<string> MiddlewareTags { get; set; } = [];
+
+    public DecompAppraisalMetrics Clone() => new()
+    {
+        IsExamined = IsExamined,
+        GameCodeBytes = GameCodeBytes,
+        SdkCodeBytes = SdkCodeBytes,
+        LiftedCodeBytes = LiftedCodeBytes,
+        GameFunctions = GameFunctions,
+        SdkFunctions = SdkFunctions,
+        NamedFunctions = NamedFunctions,
+        LiftedFunctions = LiftedFunctions,
+        ShadowVerifiedFunctions = ShadowVerifiedFunctions,
+        TraceOnlyFunctions = TraceOnlyFunctions,
+        StructsRecovered = StructsRecovered,
+        StructsTotal = StructsTotal,
+        FieldsNamed = FieldsNamed,
+        FieldsTotal = FieldsTotal,
+        GlobalsNamed = GlobalsNamed,
+        GlobalsTotal = GlobalsTotal,
+        AuthoredFiles = AuthoredFiles,
+        LintFindings = LintFindings,
+        PolishGatesPassed = PolishGatesPassed,
+        PolishGatesTotal = PolishGatesTotal,
+        MiddlewareTags = MiddlewareTags.ToList()
+    };
+}
+
 public sealed class GameCanvasSnapshot
 {
     public string PlatformId { get; set; } = "";
@@ -126,6 +176,7 @@ public sealed class GameCanvasSnapshot
     public long TotalCodeBytes { get; set; }
     public bool IsCodeSizeEstimated { get; set; }
     public string? CodeSizeEstimateNote { get; set; }
+    public DecompAppraisalMetrics? Appraisal { get; set; }
     public string StatusBadge { get; set; } = "";
     public string StatusAccentHex { get; set; } = "#3B82F6";
     public string DataSourceNote { get; set; } = "";

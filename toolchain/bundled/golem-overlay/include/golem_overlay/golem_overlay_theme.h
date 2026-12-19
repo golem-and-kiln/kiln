@@ -86,6 +86,34 @@ bool SegmentedControl(const char* id,
                       int item_count,
                       bool modified = false,
                       const char* help = nullptr);
+bool SliderFloat(const char* id,
+                 const char* label,
+                 float* value,
+                 float min_v,
+                 float max_v,
+                 float step,
+                 const char* fmt = "%.2f",
+                 bool modified = false,
+                 const char* help = nullptr,
+                 ImGuiSliderFlags flags = ImGuiSliderFlags_AlwaysClamp);
+bool SliderInt(const char* id,
+               const char* label,
+               int* value,
+               int min_v,
+               int max_v,
+               int step,
+               const char* fmt = "%d",
+               bool modified = false,
+               const char* help = nullptr);
+bool ComboRow(const char* id,
+              const char* label,
+              int* current_idx,
+              const char* const* items,
+              int item_count,
+              bool modified = false,
+              const char* help = nullptr);
+bool BeginDrawer(const char* id, const char* label, bool default_open = false, const char* help = nullptr);
+void EndDrawer();
 
 void DrawControllerVisualizer(const GolemPadLiveState& pad, float deadzone, GolemPlatform platform, const GolemPalette& pal);
 

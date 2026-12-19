@@ -12,7 +12,7 @@ Golem supports three paths to a finished, cleanly exported mod without altering 
 | **Path 2 — Official Mod SDK Port** | Community port already provides a mod loader/package spec (e.g. **Holyland** `.hlmod`, **N64Recomp** `.nrm`) | `community_sdk_mod` | Register port once via **`PC Ports` → `+ Community Port`** → click **`+ Mod`** → run **Appraise Port SDK** → stage files strictly under `Modded/<mod_root_in_game>/` → validate & export native package. |
 | **Path 3 — Bare-Bones Recomp / Port** | Community recomp/port exists with no formal mod loader (e.g. **Mercenaries-Recompiled**) | `community_recomp_mod` | Register via **`PC Ports` → `+ Community Port`** → click **`+ Mod`** → choose **Source Fork + Targeted RE** (lift only needed functions & rebuild) or **Binary / Proxy Override** (`MinHook` proxy DLL / loose file overrides). |
 
-> **Tip:** Registering a community port once under **`PC Ports`** lets you attach any matching Golem Decomp or `reference_library/` repo once as a read-only SDK and spawn multiple independent mods from that single port.
+> **Tip:** Registering a community port once under **`PC Ports`** lets you attach any matching Kiln Decomp or `reference_library/` repo once as a read-only SDK and spawn multiple independent mods from that single port.
 
 ---
 

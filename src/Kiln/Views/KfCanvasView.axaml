@@ -1,84 +1,17 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DecompObserver.Views.KfCanvasView">
-  <Grid RowDefinitions="Auto,Auto,*">
+  <Grid RowDefinitions="Auto,*">
 
-    <!-- Row 0: Decomp Header Card & Dynamic Prompt / Open Decomp CTA -->
-    <Border Grid.Row="0"
-            Background="#13151D"
-            BorderBrush="#252834"
-            BorderThickness="1"
-            CornerRadius="8"
-            Padding="14,12"
-            Margin="0,0,0,10">
-      <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto">
-        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-          <Border Background="#059669"
-                  CornerRadius="4"
-                  MinWidth="64"
-                  Padding="7,2"
-                  VerticalAlignment="Center">
-            <TextBlock Text="DECOMP"
-                       FontSize="10"
-                       FontWeight="ExtraBold"
-                       Foreground="#FFFFFF"
-                       LetterSpacing="0.5"
-                       HorizontalAlignment="Center" />
-          </Border>
-          <TextBlock x:Name="DecompTitleText"
-                     Text="Select a game"
-                     FontSize="15"
-                     FontWeight="Bold"
-                     Foreground="#F8FAFC"
-                     TextTrimming="CharacterEllipsis"
-                     VerticalAlignment="Center" />
-        </StackPanel>
-
-        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <TextBlock x:Name="DecompActionStatusText"
-                     Text=""
-                     FontSize="11"
-                     FontWeight="SemiBold"
-                     Foreground="#6EE7B7"
-                     VerticalAlignment="Center" />
-          <Button x:Name="DecompPrimaryActionBtn"
-                  Classes="primaryPillBtn"
-                  MinWidth="136"
-                  Background="#1D4ED8"
-                  BorderBrush="#3B82F6"
-                  Foreground="#FFFFFF"
-                  Content="Generate Prompt"
-                  Click="OnDecompPrimaryActionClicked" />
-        </StackPanel>
-
-        <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,8,0,4">
-          <TextBlock Grid.Column="0"
-                     Text="SEMANTIC DECOMPILATION PROGRESS"
-                     FontSize="10"
-                     FontWeight="Bold"
-                     Foreground="#94A3B8"
-                     LetterSpacing="0.4" />
-          <TextBlock x:Name="DecompProgressValueText"
-                     Grid.Column="1"
-                     Text="0.0% (0 of 6 stages complete)"
-                     FontSize="11"
-                     FontWeight="Bold"
-                     Foreground="#38BDF8" />
-        </Grid>
-
-        <Grid x:Name="DecompProgressBarHost" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,2,0,0" />
-      </Grid>
-    </Border>
-
-    <!-- Row 1: Clickable 6-Step Pipeline Prerequisite Row -->
+    <!-- Row 0: Clickable 6-Step Pipeline Prerequisite Row -->
     <Grid x:Name="PipelineStepsGrid"
-          Grid.Row="1"
+          Grid.Row="0"
           UseLayoutRounding="True"
           Margin="0,0,2,10" />
 
-    <!-- Row 2: Dynamic Selected-Step Detail Workspace -->
+    <!-- Row 1: Dynamic Selected-Step Detail Workspace -->
     <Border x:Name="StepDetailContainer"
-            Grid.Row="2"
+            Grid.Row="1"
             Background="Transparent"
             BorderBrush="Transparent"
             BorderThickness="0"

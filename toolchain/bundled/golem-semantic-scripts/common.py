@@ -29,7 +29,6 @@ def find_decomp_tools_root() -> Path:
     for cand_str in (
         "R:/Decompilation/utilities/decomp_tools",
         "/tmp/work/repos/decomp_tools",
-        "R:/AI Coding/Decompilation/utilities/decomp_tools",
     ):
         cand = Path(cand_str)
         if cand.is_dir():
@@ -82,7 +81,6 @@ def find_qemu_client() -> Path | None:
 
     for std_str in (
         "R:/Decompilation/utilities/ps2_qemu_toolchain/ps2_vm_client.py",
-        "R:/AI Coding/Decompilation/utilities/ps2_qemu_toolchain/ps2_vm_client.py",
     ):
         std = Path(std_str)
         if std.is_file():
@@ -101,8 +99,6 @@ def find_cpp_executable() -> str | None:
         for cand in (
             Path("R:/Decompilation/PC Games/utilities/bin/mingw64/bin/gcc.exe"),
             Path("R:/Decompilation/PC Games/utilities/bin/psx_tools/win-build/gcc-win/bin/gcc.exe"),
-            Path("R:/AI Coding/Decompilation/PC Games/utilities/bin/mingw64/bin/gcc.exe"),
-            Path("R:/AI Coding/Decompilation/PC Games/utilities/bin/psx_tools/win-build/gcc-win/bin/gcc.exe"),
         ):
             if cand.is_file():
                 return str(cand)

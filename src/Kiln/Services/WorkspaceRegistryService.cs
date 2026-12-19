@@ -85,9 +85,11 @@ public sealed class WorkspaceRegistryService
     private long _cachedConfigWriteTicks;
     private long _cachedConfigLength = -1;
 
+    private const int CurrentProjectCacheVersion = 2;
+
     private sealed class ProjectScanCacheEntry
     {
-        public int CacheVersion { get; set; } = 1;
+        public int CacheVersion { get; set; } = CurrentProjectCacheVersion;
         public string Key { get; set; } = "";
         public string Fingerprint { get; set; } = "";
         public GameCanvasSnapshot Snapshot { get; set; } = new();
@@ -1573,6 +1575,10 @@ public sealed class WorkspaceRegistryService
             {
                 entry.EstimatedCodeBytes = est.EstimatedCodeBytes;
                 entry.EstimatedCodeSource = est.SourceLabel;
+                entry.EstimatedCodeVersion = BinaryCodeEstimatorService.EstimatorVersion;
+                entry.EstimatedSdkBytes = est.EstimatedSdkBytes;
+                entry.EstimatedFunctionCount = est.EstimatedFunctionCount;
+                entry.DetectedMiddleware = est.DetectedMiddleware is { Count: > 0 } ? est.DetectedMiddleware.ToList() : [];
             }
             entry.SemanticDir = semDir;
             entry.PcPortDir = portDir;
@@ -1658,6 +1664,10 @@ public sealed class WorkspaceRegistryService
             {
                 entry.EstimatedCodeBytes = est.EstimatedCodeBytes;
                 entry.EstimatedCodeSource = est.SourceLabel;
+                entry.EstimatedCodeVersion = BinaryCodeEstimatorService.EstimatorVersion;
+                entry.EstimatedSdkBytes = est.EstimatedSdkBytes;
+                entry.EstimatedFunctionCount = est.EstimatedFunctionCount;
+                entry.DetectedMiddleware = est.DetectedMiddleware is { Count: > 0 } ? est.DetectedMiddleware.ToList() : [];
             }
 
             if (existing is null) cfg.ConnectedRoms.Add(entry);
@@ -1743,6 +1753,10 @@ public sealed class WorkspaceRegistryService
         {
             entry.EstimatedCodeBytes = intake.EstimatedCodeBytes.Value;
             entry.EstimatedCodeSource = intake.EstimatedCodeSource;
+            entry.EstimatedCodeVersion = BinaryCodeEstimatorService.EstimatorVersion;
+            entry.EstimatedSdkBytes = intake.EstimatedSdkBytes ?? 0;
+            entry.EstimatedFunctionCount = intake.EstimatedFunctionCount ?? 0;
+            entry.DetectedMiddleware = intake.DetectedMiddleware?.ToList() ?? [];
         }
         entry.SemanticDir = semDir;
         entry.PcPortDir = portDir;
@@ -1887,6 +1901,10 @@ public sealed class WorkspaceRegistryService
             {
                 entry.EstimatedCodeBytes = est.EstimatedCodeBytes;
                 entry.EstimatedCodeSource = est.SourceLabel;
+                entry.EstimatedCodeVersion = BinaryCodeEstimatorService.EstimatorVersion;
+                entry.EstimatedSdkBytes = est.EstimatedSdkBytes;
+                entry.EstimatedFunctionCount = est.EstimatedFunctionCount;
+                entry.DetectedMiddleware = est.DetectedMiddleware is { Count: > 0 } ? est.DetectedMiddleware.ToList() : [];
             }
 
             if (existing is null) cfg.ConnectedRoms.Add(entry);
@@ -1929,19 +1947,24 @@ public sealed class WorkspaceRegistryService
                     ? rom.SemanticDir
                     : Path.Combine(SemanticRoot, SanitizeFolderName(rom.RomName));
                 PcIntakeManifest? intake = PcGameDeployService.TryReadIntakeManifest(semDirPc);
-                if (intake is not null && intake.EstimatedCodeBytes is > 0)
+                if (intake is not null && intake.EstimatedCodeBytes is > 0 && intake.EstimatedFunctionCount is > 0)
                 {
-                    if (rom.EstimatedCodeBytes <= 0)
+                    if (rom.EstimatedCodeBytes <= 0 || rom.EstimatedCodeVersion < BinaryCodeEstimatorService.EstimatorVersion)
                     {
                         rom.EstimatedCodeBytes = intake.EstimatedCodeBytes.Value;
                         rom.EstimatedCodeSource = intake.EstimatedCodeSource ?? "PE .text (est. non-SDK)";
+                        rom.EstimatedCodeVersion = BinaryCodeEstimatorService.EstimatorVersion;
+                        rom.EstimatedSdkBytes = intake.EstimatedSdkBytes ?? 0;
+                        rom.EstimatedFunctionCount = intake.EstimatedFunctionCount ?? 0;
+                        rom.DetectedMiddleware = intake.DetectedMiddleware?.ToList() ?? [];
                         updated++;
                     }
                     continue;
                 }
             }
 
-            if (rom.EstimatedCodeBytes > 0 || !IsRomEntryPresent(rom))
+            if ((rom.EstimatedCodeBytes > 0 && rom.EstimatedCodeVersion >= BinaryCodeEstimatorService.EstimatorVersion)
+                || !IsRomEntryPresent(rom))
             {
                 continue;
             }
@@ -1953,6 +1976,10 @@ public sealed class WorkspaceRegistryService
             {
                 rom.EstimatedCodeBytes = est.EstimatedCodeBytes;
                 rom.EstimatedCodeSource = est.SourceLabel;
+                rom.EstimatedCodeVersion = BinaryCodeEstimatorService.EstimatorVersion;
+                rom.EstimatedSdkBytes = est.EstimatedSdkBytes;
+                rom.EstimatedFunctionCount = est.EstimatedFunctionCount;
+                rom.DetectedMiddleware = est.DetectedMiddleware is { Count: > 0 } ? est.DetectedMiddleware.ToList() : [];
                 updated++;
             }
         }
@@ -2258,6 +2285,18 @@ public sealed class WorkspaceRegistryService
                 snap.IsCodeSizeEstimated = true;
                 snap.CodeSizeEstimateNote = rom.EstimatedCodeSource ?? "Binary scan estimate";
             }
+            if (snap.Appraisal is null && rom.EstimatedCodeBytes > 0)
+            {
+                snap.Appraisal = new DecompAppraisalMetrics
+                {
+                    IsExamined = false,
+                    GameCodeBytes = rom.EstimatedCodeBytes,
+                    SdkCodeBytes = rom.EstimatedSdkBytes,
+                    GameFunctions = rom.EstimatedFunctionCount,
+                    MiddlewareTags = rom.DetectedMiddleware?.ToList() ?? []
+                };
+            }
+            DecompPaceTrackerService.RecordSample(GolemRoot, snap);
             snap.ProjectSource = disconnected
                 ? "Disconnected"
                 : plat == PlatformIds.Pc
@@ -2341,6 +2380,7 @@ public sealed class WorkspaceRegistryService
             snap.GameDir ??= rootPath;
             snap.ManifestPath = manifestPath;
             snap.ProjectSource = source;
+            DecompPaceTrackerService.RecordSample(GolemRoot, snap);
 
             SlotStatusSummary status = EvaluateSlotStatus(rootPath, resolvedSlots, manifestPath);
             byPlatformList[provider.Id].Add(snap);
@@ -2541,7 +2581,7 @@ public sealed class WorkspaceRegistryService
                 {
                     foreach (ProjectScanCacheEntry item in items)
                     {
-                        if (item.CacheVersion == 1 && !string.IsNullOrWhiteSpace(item.Key) && item.Snapshot is not null)
+                        if (item.CacheVersion == CurrentProjectCacheVersion && !string.IsNullOrWhiteSpace(item.Key) && item.Snapshot is not null)
                         {
                             loaded[item.Key] = item;
                         }
@@ -2587,7 +2627,7 @@ public sealed class WorkspaceRegistryService
             Dictionary<string, ProjectScanCacheEntry> cache = EnsureProjectCacheLoadedUnsafe();
             cache[key] = new ProjectScanCacheEntry
             {
-                CacheVersion = 1,
+                CacheVersion = CurrentProjectCacheVersion,
                 Key = key,
                 Fingerprint = fingerprint,
                 Snapshot = cachedCopy
@@ -2762,6 +2802,7 @@ public sealed class WorkspaceRegistryService
         TotalCodeBytes = src.TotalCodeBytes,
         IsCodeSizeEstimated = src.IsCodeSizeEstimated,
         CodeSizeEstimateNote = src.CodeSizeEstimateNote,
+        Appraisal = src.Appraisal?.Clone(),
         StatusBadge = src.StatusBadge,
         StatusAccentHex = src.StatusAccentHex,
         DataSourceNote = src.DataSourceNote,

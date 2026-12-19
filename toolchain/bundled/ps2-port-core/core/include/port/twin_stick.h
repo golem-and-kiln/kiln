@@ -44,6 +44,10 @@ typedef struct {
     float top_speed, top_turn, top_look;
 } SpeedLimits;
 
+#define PORT_STICK_SENS_DEFAULT 1.0f
+#define PORT_STICK_SENS_MIN 0.25f
+#define PORT_STICK_SENS_MAX 4.0f
+
 /* 1 while twin-stick controls apply: the setting is on and no pad script plays or is recorded */
 int port_twin_stick_on(void);
 int port_twin_stick_setting(void);
@@ -51,6 +55,9 @@ void port_twin_stick_set(int on);
 int port_twin_stick_invert_x(void);
 int port_twin_stick_invert_y(void);
 void port_twin_stick_set_invert(int invert_x, int invert_y);
+float port_twin_stick_sensitivity(void);
+void port_twin_stick_set_sensitivity(float sensitivity);
+void port_twin_stick_step_sensitivity(int dir);
 
 /* (Player_Update) The held buttons with the sticks' own (the d-pad and L2 / R2 bits Input_ReadPort
    added from them: what `held` has that `pad_held`, the pad's report, has not) put back as twin-stick

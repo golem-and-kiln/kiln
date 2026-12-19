@@ -27,3 +27,5 @@ void GolemOverlay_MarkCustomFocusDrawn();
 bool GolemOverlay_WasCustomFocusDrawnThisFrame();
 void GolemOverlay_NotifyFocusedItemConsumesLeft();
 bool GolemOverlay_FocusedItemConsumedLeftThisFrame();
+void GolemOverlay_RequestFirstContentFocus();
+bool GolemOverlay_ConsumeFirstContentFocus();

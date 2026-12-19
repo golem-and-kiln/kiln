@@ -695,7 +695,7 @@ public static class CommunityPortService
                         : (r.Snapshot.SemanticDir ?? "");
                     if (!string.IsNullOrWhiteSpace(path))
                     {
-                        return (path, $"{r.Snapshot.Title} (Golem Decomp)");
+                        return (path, $"{r.Snapshot.Title} (Kiln Decomp)");
                     }
                 }
             }

@@ -3,33 +3,35 @@
              x:Class="DecompObserver.Views.BugReportsWorkspaceView">
   <Grid RowDefinitions="Auto,*">
 
-    <!-- Row 0: Single Compact Bar (Game filter left, Reports Folder right) -->
-    <Border Grid.Row="0"
-            Background="#13151D"
-            BorderBrush="#252834"
-            BorderThickness="1"
-            CornerRadius="8"
-            Padding="14,10"
-            Margin="0,0,0,10">
-      <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock Text="Game:" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center" />
-          <ComboBox x:Name="GameFilterCombo" Width="230" SelectionChanged="OnFilterChanged" />
-        </StackPanel>
-
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <TextBlock x:Name="StatusToastText"
-                     Text=""
-                     FontSize="11.5"
-                     FontWeight="SemiBold"
-                     Foreground="#6EE7B7"
-                     VerticalAlignment="Center" />
-          <Button Classes="secondaryPillBtn"
-                  Content="Reports Folder"
-                  Click="OnOpenReportsFolderClicked" />
-        </StackPanel>
-      </Grid>
-    </Border>
+    <!-- Row 0: Single Compact Bar (detached into MainWindow topbar on mount) -->
+    <Panel x:Name="BugReportsToolbarPlaceholder" Grid.Row="0">
+      <StackPanel x:Name="BugReportsToolbarPanel"
+                  Orientation="Horizontal"
+                  Spacing="8"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center">
+        <TextBlock Text="Game:" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center" />
+        <ComboBox x:Name="GameFilterCombo"
+                  Width="230"
+                  Height="30"
+                  MinHeight="30"
+                  FontSize="11.5"
+                  Background="#13151D"
+                  Foreground="#F8FAFC"
+                  BorderBrush="#252834"
+                  CornerRadius="7"
+                  VerticalAlignment="Center"
+                  VerticalContentAlignment="Center"
+                  SelectionChanged="OnFilterChanged" />
+        <TextBlock x:Name="StatusToastText"
+                   Text=""
+                   IsVisible="False"
+                   FontSize="11.5"
+                   FontWeight="SemiBold"
+                   Foreground="#6EE7B7"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+    </Panel>
 
     <!-- Row 1: Master-Detail Body -->
     <Grid x:Name="MainSplitGrid" Grid.Row="1" ColumnDefinitions="320,14,*">
@@ -42,7 +44,7 @@
               BorderThickness="1"
               CornerRadius="8"
               Padding="10">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="BugListScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel x:Name="BugListPanel" Spacing="7" />
         </ScrollViewer>
       </Border>
@@ -63,7 +65,7 @@
                      VerticalAlignment="Center"
                      TextAlignment="Center" />
 
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer x:Name="BugDetailScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="BugDetailPanel" Spacing="12" IsVisible="False">
               <!-- Clean 2-Row Detail Header -->
               <Border Background="#0D1017" BorderBrush="#252834" BorderThickness="1" CornerRadius="7" Padding="12,10">

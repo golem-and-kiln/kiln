@@ -8,7 +8,7 @@ namespace DecompObserver.Services;
 
 public sealed class GolemStartupCache
 {
-    public int SchemaVersion { get; set; } = 2;
+    public int SchemaVersion { get; set; } = 3;
     public string SavedAtUtc { get; set; } = "";
     public string HubRoot { get; set; } = "";
     public List<ResolvedProjectRecord> Records { get; set; } = [];
@@ -19,7 +19,7 @@ public sealed class GolemStartupCache
 
 public static class StartupCacheService
 {
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
 
     private static readonly JsonSerializerOptions CacheJsonOptions = new()
     {
@@ -260,6 +260,7 @@ public static class StartupCacheService
                 TotalCodeBytes = snap.TotalCodeBytes,
                 IsCodeSizeEstimated = snap.IsCodeSizeEstimated,
                 CodeSizeEstimateNote = snap.CodeSizeEstimateNote,
+                Appraisal = snap.Appraisal?.Clone(),
                 StatusBadge = snap.StatusBadge,
                 StatusAccentHex = snap.StatusAccentHex,
                 DataSourceNote = snap.DataSourceNote,

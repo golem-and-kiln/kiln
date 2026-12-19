@@ -9,71 +9,68 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*">
 
-    <!-- Row 0: Console, Shelf Filter & Search Bar -->
-    <Border Grid.Row="0"
-            Background="#13151D"
-            BorderBrush="#252834"
-            BorderThickness="1"
-            CornerRadius="8"
-            Padding="10,10"
-            Margin="0,0,0,10">
-      <Grid ColumnDefinitions="320,14,*" VerticalAlignment="Center">
-        <Grid Grid.Column="0" ColumnDefinitions="115,8,*" VerticalAlignment="Center">
-          <ComboBox x:Name="PlatformFilterCombo"
-                    Grid.Column="0"
-                    HorizontalAlignment="Stretch"
-                    Height="34"
-                    MinHeight="34"
-                    FontSize="13.5"
-                    VerticalAlignment="Center"
-                    VerticalContentAlignment="Center"
-                    SelectionChanged="OnPlatformFilterChanged" />
-          <ComboBox x:Name="ShelfFilterCombo"
-                    Grid.Column="2"
-                    HorizontalAlignment="Stretch"
-                    Height="34"
-                    MinHeight="34"
-                    FontSize="13.5"
-                    VerticalAlignment="Center"
-                    VerticalContentAlignment="Center"
-                    SelectionChanged="OnShelfFilterChanged" />
-        </Grid>
-
-        <Grid Grid.Column="2" VerticalAlignment="Center">
-          <TextBox x:Name="SearchBox"
-                   Width="340"
-                   Height="34"
-                   MinHeight="34"
-                   Padding="12,0"
-                   HorizontalAlignment="Center"
+    <!-- Row 0: Console, Shelf Filter & Search Bar (detached into MainWindow topbar on mount) -->
+    <Panel x:Name="GddsToolbarPlaceholder" Grid.Row="0">
+      <StackPanel x:Name="GddsToolbarPanel"
+                  Orientation="Horizontal"
+                  Spacing="6"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center">
+        <TextBox x:Name="SearchBox"
+                 Width="245"
+                 MinWidth="160"
+                 Height="30"
+                 MinHeight="30"
+                 Padding="10,4"
+                 VerticalAlignment="Center"
+                 VerticalContentAlignment="Center"
+                 FontSize="12"
+                 Background="#13151D"
+                 Foreground="#F8FAFC"
+                 BorderBrush="#252834"
+                 CornerRadius="7"
+                 Watermark="Search call numbers, titles, symptoms..."
+                 TextChanged="OnSearchTextChanged" />
+        <ComboBox x:Name="PlatformFilterCombo"
+                  MinWidth="82"
+                  Height="30"
+                  MinHeight="30"
+                  FontSize="11.5"
+                  Background="#13151D"
+                  Foreground="#F8FAFC"
+                  BorderBrush="#252834"
+                  CornerRadius="7"
+                  VerticalAlignment="Center"
+                  VerticalContentAlignment="Center"
+                  SelectionChanged="OnPlatformFilterChanged" />
+        <ComboBox x:Name="ShelfFilterCombo"
+                  MinWidth="148"
+                  Height="30"
+                  MinHeight="30"
+                  FontSize="11.5"
+                  Background="#13151D"
+                  Foreground="#F8FAFC"
+                  BorderBrush="#252834"
+                  CornerRadius="7"
+                  VerticalAlignment="Center"
+                  VerticalContentAlignment="Center"
+                  SelectionChanged="OnShelfFilterChanged" />
+        <TextBlock x:Name="CountStatusText"
+                   Text="0 books"
+                   FontSize="11.5"
+                   Foreground="#64748B"
                    VerticalAlignment="Center"
-                   VerticalContentAlignment="Center"
-                   FontSize="13.5"
-                   Background="#0D1017"
-                   Foreground="#F8FAFC"
-                   BorderBrush="#272A35"
-                   CornerRadius="6"
-                   Watermark="Search call numbers, titles, symptoms..."
-                   TextChanged="OnSearchTextChanged" />
-          <StackPanel Orientation="Horizontal"
-                      Spacing="10"
-                      HorizontalAlignment="Right"
-                      VerticalAlignment="Center">
-            <TextBlock x:Name="StatusToastText"
-                       Text=""
-                       FontSize="12"
-                       FontWeight="SemiBold"
-                       Foreground="#6EE7B7"
-                       VerticalAlignment="Center" />
-            <TextBlock x:Name="CountStatusText"
-                       Text="0 books"
-                       FontSize="12"
-                       Foreground="#64748B"
-                       VerticalAlignment="Center" />
-          </StackPanel>
-        </Grid>
-      </Grid>
-    </Border>
+                   Margin="4,0,0,0" />
+        <TextBlock x:Name="StatusToastText"
+                   Text=""
+                   IsVisible="False"
+                   FontSize="11.5"
+                   FontWeight="SemiBold"
+                   Foreground="#6EE7B7"
+                   VerticalAlignment="Center"
+                   Margin="4,0,0,0" />
+      </StackPanel>
+    </Panel>
 
     <!-- Row 1: Master-Detail Body -->
     <Grid Grid.Row="1" ColumnDefinitions="320,14,*">

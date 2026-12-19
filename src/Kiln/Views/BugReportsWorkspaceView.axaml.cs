@@ -23,14 +23,25 @@ public partial class BugReportsWorkspaceView : UserControl
     private bool _noteExpanded;
     private bool _canExpandNote;
     private bool _updatingUi;
+    private bool _hasUserExplicitSelection;
     private string? _lastReportsSignature;
     private Bitmap? _loadedScreenshotBitmap;
     private readonly DispatcherTimer _toastClearTimer;
     private readonly DispatcherTimer _copiedPopupTimer;
 
     public int OpenReportCount { get; private set; }
+    public string? SelectedReportId => GetSelectedReport()?.Id;
     public event Action? ReportsChanged;
     public event Action<string, string>? OpenGameRequested;
+
+    internal bool SelectReportForTest(string reportId)
+    {
+        PortBugReportItem? match = _visibleReports.FirstOrDefault(r =>
+            string.Equals(r.Id, reportId, StringComparison.OrdinalIgnoreCase));
+        if (match is null) return false;
+        HandleTicketLeftClick(KeyOf(match), KeyModifiers.None);
+        return true;
+    }
 
     public BugReportsWorkspaceView()
     {
@@ -41,6 +52,7 @@ public partial class BugReportsWorkspaceView : UserControl
         {
             _toastClearTimer.Stop();
             StatusToastText.Text = "";
+            StatusToastText.IsVisible = false;
         };
 
         _copiedPopupTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
@@ -59,6 +71,16 @@ public partial class BugReportsWorkspaceView : UserControl
         _updatingUi = false;
     }
 
+    public Control? TakeTopbarToolbar()
+    {
+        if (BugReportsToolbarPanel is null || BugReportsToolbarPlaceholder is null) return null;
+        BugReportsToolbarPlaceholder.Children.Remove(BugReportsToolbarPanel);
+        BugReportsToolbarPlaceholder.IsVisible = false;
+        return BugReportsToolbarPanel;
+    }
+
+    public void OpenReportsFolder() => OnOpenReportsFolderClicked(this, new RoutedEventArgs());
+
     public void UpdateOpenCountOnly(IReadOnlyList<PortBugReportItem> preScannedReports)
     {
         OpenReportCount = preScannedReports.Count(r => r.Status is "open" or "pinned");
@@ -67,20 +89,32 @@ public partial class BugReportsWorkspaceView : UserControl
     public void Bind(
         IReadOnlyList<ResolvedProjectRecord> projects,
         IReadOnlyList<PortBugReportItem>? preScannedReports = null,
-        bool skipIfUnchanged = false)
+        bool skipIfUnchanged = false,
+        bool selectNewest = false)
     {
         _projects = projects.ToList();
-        RefreshAll(preserveSelection: true, preScannedReports: preScannedReports, skipIfUnchanged: skipIfUnchanged);
+        if (selectNewest)
+        {
+            _hasUserExplicitSelection = false;
+        }
+        RefreshAll(
+            preserveSelection: !selectNewest,
+            preScannedReports: preScannedReports,
+            skipIfUnchanged: skipIfUnchanged && !selectNewest,
+            resetGameFilter: selectNewest,
+            resetScroll: selectNewest);
     }
 
     private void RefreshAll(
         bool preserveSelection,
         IReadOnlyList<PortBugReportItem>? preScannedReports = null,
-        bool skipIfUnchanged = false)
+        bool skipIfUnchanged = false,
+        bool resetGameFilter = false,
+        bool resetScroll = false)
     {
         List<PortBugReportItem> scanned = preScannedReports?.ToList() ?? PortBugReportService.ScanAllProjects(_projects);
         string sig = BuildReportsSignature(scanned);
-        if (skipIfUnchanged && string.Equals(sig, _lastReportsSignature, StringComparison.Ordinal))
+        if (skipIfUnchanged && !resetGameFilter && string.Equals(sig, _lastReportsSignature, StringComparison.Ordinal))
         {
             OpenReportCount = scanned.Count(r => r.Status is "open" or "pinned");
             return;
@@ -93,7 +127,9 @@ public partial class BugReportsWorkspaceView : UserControl
             _allReports = scanned;
             OpenReportCount = _allReports.Count(r => r.Status is "open" or "pinned");
 
-            string prevGameFilter = GameFilterCombo.SelectedItem?.ToString() ?? "All Games";
+            string prevGameFilter = resetGameFilter
+                ? "All Games"
+                : (GameFilterCombo.SelectedItem?.ToString() ?? "All Games");
             var gameOptions = new List<string> { "All Games" };
             gameOptions.AddRange(_allReports
                 .Select(r => r.GameTitle)
@@ -105,7 +141,7 @@ public partial class BugReportsWorkspaceView : UserControl
             int restoredIdx = gameOptions.FindIndex(g => string.Equals(g, prevGameFilter, StringComparison.OrdinalIgnoreCase));
             GameFilterCombo.SelectedIndex = restoredIdx >= 0 ? restoredIdx : 0;
 
-            ApplyFiltersAndRender(preserveSelection);
+            ApplyFiltersAndRender(preserveSelection, resetScroll: resetScroll);
         }
         finally
         {
@@ -135,7 +171,17 @@ public partial class BugReportsWorkspaceView : UserControl
         return sb.ToString();
     }
 
-    private void ApplyFiltersAndRender(bool preserveSelection)
+    private static PortBugReportItem? PickNewestReport(IReadOnlyList<PortBugReportItem> visible)
+    {
+        if (visible.Count == 0) return null;
+        PortBugReportItem? newestActive = visible
+            .Where(r => !string.Equals(r.Status, "archived", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(r => r.SortUtc)
+            .FirstOrDefault();
+        return newestActive ?? visible.OrderByDescending(r => r.SortUtc).FirstOrDefault();
+    }
+
+    private void ApplyFiltersAndRender(bool preserveSelection, bool resetScroll = false)
     {
         string gameFilter = GameFilterCombo.SelectedItem?.ToString() ?? "All Games";
 
@@ -150,8 +196,9 @@ public partial class BugReportsWorkspaceView : UserControl
 
         var visibleKeys = new HashSet<string>(visible.Select(KeyOf), StringComparer.OrdinalIgnoreCase);
         string? oldKey = _selectedReportKey;
+        bool effectivePreserve = preserveSelection && _hasUserExplicitSelection;
 
-        if (preserveSelection)
+        if (effectivePreserve)
         {
             _selectedReportKeys.RemoveWhere(k => !visibleKeys.Contains(k));
         }
@@ -160,9 +207,10 @@ public partial class BugReportsWorkspaceView : UserControl
             _selectedReportKeys.Clear();
         }
 
-        if (_selectedReportKeys.Count == 0 && visible.Count > 0)
+        PortBugReportItem? newest = PickNewestReport(visible);
+        if (_selectedReportKeys.Count == 0 && newest is not null)
         {
-            string firstKey = KeyOf(visible[0]);
+            string firstKey = KeyOf(newest);
             _selectedReportKeys.Add(firstKey);
             _selectedReportKey = firstKey;
             _selectionAnchorKey = firstKey;
@@ -191,12 +239,35 @@ public partial class BugReportsWorkspaceView : UserControl
         }
 
         BugListPanel.Children.Clear();
+        Border? selectedRow = null;
         foreach (PortBugReportItem item in visible)
         {
-            BugListPanel.Children.Add(BuildBugListRow(item));
+            Border row = BuildBugListRow(item);
+            if (string.Equals(KeyOf(item), _selectedReportKey, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedRow = row;
+            }
+            BugListPanel.Children.Add(row);
         }
 
         RenderSelectedBugReport(visible);
+
+        if (resetScroll)
+        {
+            if (BugDetailScrollViewer is not null)
+            {
+                BugDetailScrollViewer.Offset = new Vector(0, 0);
+            }
+            if (BugListScrollViewer is not null)
+            {
+                BugListScrollViewer.Offset = new Vector(0, 0);
+                if (selectedRow is not null && BugListPanel.Children.IndexOf(selectedRow) > 0)
+                {
+                    Border targetRow = selectedRow;
+                    Dispatcher.UIThread.Post(() => targetRow.BringIntoView(), DispatcherPriority.Loaded);
+                }
+            }
+        }
     }
 
     private Border BuildBugListRow(PortBugReportItem item)
@@ -443,6 +514,7 @@ public partial class BugReportsWorkspaceView : UserControl
 
     private void HandleTicketLeftClick(string clickedKey, KeyModifiers modifiers)
     {
+        _hasUserExplicitSelection = true;
         bool hasShift = modifiers.HasFlag(KeyModifiers.Shift);
         bool hasCtrl = modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Meta);
         string? prevPrimary = _selectedReportKey;
@@ -772,8 +844,9 @@ public partial class BugReportsWorkspaceView : UserControl
             return;
         }
 
+        _hasUserExplicitSelection = false;
         _selectedReportKeys.Clear();
-        RefreshAll(preserveSelection: false);
+        RefreshAll(preserveSelection: false, resetScroll: true);
         ReportsChanged?.Invoke();
         ShowCopiedPopup(selected.Count > 1
             ? $"Bug report copied! ({selected.Count} archived)"
@@ -797,6 +870,7 @@ public partial class BugReportsWorkspaceView : UserControl
     private void ShowToast(string msg)
     {
         StatusToastText.Text = msg;
+        StatusToastText.IsVisible = !string.IsNullOrWhiteSpace(msg);
         _toastClearTimer.Stop();
         _toastClearTimer.Start();
     }

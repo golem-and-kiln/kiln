@@ -79,6 +79,7 @@ public partial class GddsWorkspaceView : UserControl
         {
             _toastTimer.Stop();
             StatusToastText.Text = "";
+            StatusToastText.IsVisible = false;
         };
 
         _updatingUi = true;
@@ -87,6 +88,14 @@ public partial class GddsWorkspaceView : UserControl
         ShelfFilterCombo.ItemsSource = ShelfChoices;
         ShelfFilterCombo.SelectedIndex = 0;
         _updatingUi = false;
+    }
+
+    public Control? TakeTopbarToolbar()
+    {
+        if (GddsToolbarPanel is null || GddsToolbarPlaceholder is null) return null;
+        GddsToolbarPlaceholder.Children.Remove(GddsToolbarPanel);
+        GddsToolbarPlaceholder.IsVisible = false;
+        return GddsToolbarPanel;
     }
 
     public void Bind(string golemRoot, bool skipIfUnchanged = false)
@@ -873,6 +882,7 @@ public partial class GddsWorkspaceView : UserControl
     private void ShowToast(string message)
     {
         StatusToastText.Text = message;
+        StatusToastText.IsVisible = !string.IsNullOrWhiteSpace(message);
         _toastTimer.Stop();
         _toastTimer.Start();
     }

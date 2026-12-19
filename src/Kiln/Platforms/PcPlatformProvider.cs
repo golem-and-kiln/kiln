@@ -53,7 +53,7 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
         foreach (string gameDir in Directory.GetDirectories(gamesDir).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
         {
             string title = Path.GetFileName(gameDir);
-            manifestMeta.TryGetValue(title.ToLowerInvariant(), out var meta);
+            manifestMeta.TryGetValue(NormalizeManifestKey(title), out var meta);
             GameCanvasSnapshot snap = ScanSinglePcGame(title, gameDir, meta);
             snap.GameDir = gameDir;
             snap.DecompDir ??= Directory.Exists(Path.Combine(gameDir, "decompiled")) ? Path.Combine(gameDir, "decompiled") : gameDir;
@@ -67,7 +67,10 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
     {
         string? decompOverride = ResolveOverrideDir(gameDir, slotOverrides?.Decomp);
         string? progressOverride = ResolveOverrideFile(gameDir, slotOverrides?.Progress);
-        GameCanvasSnapshot snap = ScanSinglePcGame(title, gameDir, null, decompOverride, progressOverride, slotOverrides);
+        string manifestPath = Path.Combine(ToolchainManagerService.ResolveGolemRoot(), "vault", "pc", "CORPUS_MANIFEST.json");
+        var manifestMeta = LoadManifestMeta(manifestPath);
+        manifestMeta.TryGetValue(NormalizeManifestKey(title), out var meta);
+        GameCanvasSnapshot snap = ScanSinglePcGame(title, gameDir, meta, decompOverride, progressOverride, slotOverrides);
         snap.GameDir = gameDir;
         snap.DecompDir ??= decompOverride
             ?? (Directory.Exists(Path.Combine(gameDir, "decompiled")) ? Path.Combine(gameDir, "decompiled") : gameDir);
@@ -89,19 +92,13 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
             resolvedDecomp = Directory.Exists(decompiledSub) ? decompiledSub : Path.Combine(gameDir, "decomp");
         }
         string decompRoot = resolvedDecomp;
-        string rosettaPath = Path.Combine(decompRoot, "rosetta_pe_telemetry.json");
-        if (File.Exists(rosettaPath) && !File.Exists(Path.Combine(decompRoot, "ghidra_dump", "macro", "observer_telemetry.json")))
-        {
-            return BuildFarCryRosettaSnapshot(title, gameDir, rosettaPath, meta);
-        }
-
         string defaultSummaryPath = Path.Combine(decompRoot, "docs", "progress", "summary.json");
         string? summaryPath = progressOverride is not null
             && progressOverride.EndsWith("summary.json", StringComparison.OrdinalIgnoreCase)
             && File.Exists(progressOverride)
             ? progressOverride
             : (File.Exists(defaultSummaryPath) ? defaultSummaryPath : null);
-        if (summaryPath is not null)
+        if (summaryPath is not null && IsUsablePcSummary(summaryPath))
         {
             return BuildPcSemanticSummarySnapshot(title, gameDir, decompRoot, summaryPath, meta, slotOverrides);
         }
@@ -291,17 +288,36 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
             new() { Label = "Gotos", Count = gotos }
         };
 
+        string? installDir = PcGameDeployService.TryReadIntakeManifest(gameDir)?.InstallDir;
+
+        long resolvedTelBytes = engineBytes > 0
+            ? engineBytes
+            : (totalBytes > 0 ? totalBytes : (units.Sum(u => u.SizeBytes) > 0 ? units.Sum(u => u.SizeBytes) : totalBinFuncs * 128L));
         return new GameCanvasSnapshot
         {
             PlatformId = Id,
             Title = title,
             Subtitle = $"{binaryName} · {engineLabel} · {compLabel}",
-            TotalCodeBytes = engineBytes > 0
-                ? engineBytes
-                : (totalBytes > 0 ? totalBytes : (units.Sum(u => u.SizeBytes) > 0 ? units.Sum(u => u.SizeBytes) : totalBinFuncs * 128L)),
+            TotalCodeBytes = resolvedTelBytes,
+            Appraisal = new DecompAppraisalMetrics
+            {
+                IsExamined = totalBinFuncs > 0,
+                GameCodeBytes = resolvedTelBytes,
+                SdkCodeBytes = quarantineBytes,
+                GameFunctions = engineFuncs,
+                SdkFunctions = quarantineFuncs,
+                NamedFunctions = verifiedFuncs,
+                StructsRecovered = structsCov.done,
+                StructsTotal = structsCov.total,
+                FieldsNamed = fieldsCov.done,
+                FieldsTotal = fieldsCov.total,
+                AuthoredFiles = l5Files,
+                LintFindings = l5Findings
+            },
             StatusBadge = badge,
             StatusAccentHex = badgeHex,
             DataSourceNote = "PC Ghidra/TU Telemetry",
+            PcInstallDir = installDir,
             DropdownPctLabel = $"{verifiedPct:0.0}% Decomp · {modPct:0.0}% Mod",
             DropdownPctHex = StageColor(verifiedPct),
             PrimaryPctLabel = $"{verifiedPct:0.0}% Decomp",
@@ -460,179 +476,6 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
         };
     }
 
-    private GameCanvasSnapshot BuildFarCryRosettaSnapshot(string title, string gameDir, string rosettaPath, ManifestMeta? meta)
-    {
-        int dllCount = 0, totalFuncs = 0, alignedFuncs = 0, caves = 0;
-        double alignedPct = 0;
-        var units = new List<UnitRow>();
-
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(rosettaPath));
-            var r = doc.RootElement;
-            dllCount = GetInt(r, "core_dll_count");
-            totalFuncs = GetInt(r, "total_binary_functions");
-            alignedFuncs = GetInt(r, "total_aligned_functions");
-            caves = GetInt(r, "total_code_caves_16b");
-            if (r.TryGetProperty("overall_aligned_pct", out var ap) && ap.TryGetDouble(out double d))
-            {
-                alignedPct = d;
-            }
-            if (r.TryGetProperty("core_modules", out var mods) && mods.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var mod in mods.EnumerateArray())
-                {
-                    string modName = GetStr(mod, "module");
-                    long sizeB = GetLong(mod, "size_bytes");
-                    int modTotalFns = GetInt(mod, "total_functions");
-                    int modAligned = GetInt(mod, "aligned_functions");
-                    double mp = modTotalFns > 0 ? Pct(modAligned, modTotalFns) : 0;
-                    units.Add(new UnitRow
-                    {
-                        Name = GetStr(mod, "binary", modName),
-                        Category = "game",
-                        SizeBytes = sizeB,
-                        SizeLabel = FormatBytes(sizeB),
-                        CodePct = mp,
-                        CodeLabel = $"{mp:0.0}%",
-                        FuncsLabel = modTotalFns > 0 ? $"{mp:0.0}%" : "0.0%",
-                        NamedLabel = $"{(GetInt(mod, "iat_imports_count") > 0 ? 100.0 : 0.0):0.0}%",
-                        StatusLabel = "Rosetta",
-                        IsComplete = false
-                    });
-                }
-            }
-        }
-        catch { }
-
-        string refSrcDir = Path.Combine(gameDir, "reference_src");
-        int refCount = Directory.Exists(refSrcDir)
-            ? Directory.EnumerateFiles(refSrcDir, "*.*", SearchOption.AllDirectories)
-                .Count(f => f.EndsWith(".c", StringComparison.OrdinalIgnoreCase)
-                         || f.EndsWith(".cpp", StringComparison.OrdinalIgnoreCase)
-                         || f.EndsWith(".h", StringComparison.OrdinalIgnoreCase))
-            : 0;
-        double mapPct = Math.Min(alignedPct, 99.9);
-        double verifiedPct = 0.0;
-        double modPct = caves > 0 ? Math.Min(alignedPct, 99.9) : 0.0;
-
-        return new GameCanvasSnapshot
-        {
-            PlatformId = Id,
-            Title = title,
-            Subtitle = $"{dllCount} Win32 DLLs · CryEngine 1.34 Rosetta Reference",
-            TotalCodeBytes = units.Sum(u => u.SizeBytes),
-            StatusBadge = $"REF SILO · {mapPct:0.0}% ANCHORED",
-            StatusAccentHex = "#38BDF8",
-            DataSourceNote = "rosetta_pe_telemetry.json",
-            DropdownPctLabel = $"{verifiedPct:0.0}% Decomp · {modPct:0.0}% Mod",
-            DropdownPctHex = StageColor(verifiedPct),
-            PrimaryPctLabel = $"{verifiedPct:0.0}% Decomp",
-            PrimaryPctHex = StageColor(verifiedPct),
-            SecondaryPctLabel = $"{modPct:0.0}% Mod",
-            SecondaryPctHex = StageColor(modPct),
-            PlatformStrip =
-            [
-                new() { Label = "MODULES", Value = $"{dllCount} core DLLs", AccentHex = "#6EE7B7" },
-                new() { Label = "ENGINE", Value = meta?.Engine ?? "CryEngine 1.34", AccentHex = "#CBD5E1" },
-                new() { Label = "REF SRC", Value = $"{refCount:N0} CryEngine C++/H", AccentHex = "#93C5FD" },
-                new() { Label = "MODE", Value = "Rosetta Reference", AccentHex = "#CBD5E1" }
-            ],
-            PipelineSteps =
-            [
-                Step("0", "Blackbox & Ref", 100.0, "100%", $"{dllCount} DLLs · {refCount:N0} src",
-                    detailKind: "intake",
-                    summaryHeadline: $"{dllCount} Win32 DLLs · {refCount:N0} CryEngine 1.34 reference source files",
-                    summaryNote: "Rosetta reference silo pairing retail Bin32 DLLs against untouched CryEngine 1.34 source.",
-                    metrics:
-                    [
-                        Metric("Core Win32 DLLs", $"{dllCount:N0}", $"{units.Count:N0} modules audited", 100.0, "#6EE7B7"),
-                        Metric("Total DLL Functions", $"{totalFuncs:N0}", $"{alignedFuncs:N0} anchored to ref src", 100.0, "#93C5FD"),
-                        Metric("Reference C++/H Files", $"{refCount:N0}", meta?.Engine ?? "CryEngine 1.34", 100.0, "#CBD5E1")
-                    ]),
-                Step("1", "Symbols & Ref", mapPct, $"{mapPct:0.0}%", $"{alignedFuncs:N0}/{totalFuncs:N0} anchored",
-                    detailKind: "symbols",
-                    summaryHeadline: $"{alignedFuncs:N0} / {totalFuncs:N0} functions anchored ({mapPct:0.0}%)",
-                    summaryNote: "Functions anchored between retail Win32 DLLs and CryEngine 1.34 reference C++.",
-                    metrics:
-                    [
-                        Metric("Functions Anchored", $"{mapPct:0.0}%", $"{alignedFuncs:N0} of {totalFuncs:N0} functions", mapPct),
-                        Metric("Ref C++/H Indexed", $"{refCount:N0}", "CryEngine 1.34 Rosetta tree", null, "#38BDF8")
-                    ]),
-                Step("2", "Types & Structs", 100.0, "100%", "CryEngine 1.34 headers",
-                    detailKind: "types",
-                    summaryHeadline: $"100% CryEngine 1.34 headers present ({refCount:N0} C++/H files)",
-                    summaryNote: "Measures clean typing across structs & globals discovered so far — this denominator grows as new subsystems are mapped in Stage 1.",
-                    metrics:
-                    [
-                        Metric("Reference Headers", "100.0%", $"{refCount:N0} C++/H files in reference_src/", 100.0)
-                    ]),
-                Step("3", "Clean C++", 0.0, "0.0%", "Ref-only silo",
-                    detailKind: "clean_c",
-                    summaryHeadline: "Reference-only Rosetta silo (no rebuild target)",
-                    summaryNote: "Far Cry serves as the Layer-5 CryEngine Rosetta Stone for downstream analysis.",
-                    metrics:
-                    [
-                        Metric("DLLs Rebuilt", "0", $"of {dllCount:N0} core DLLs", 0.0)
-                    ]),
-                Step("4", "Build Verify", 0.0, "0.0%", $"0/{dllCount} DLLs rebuilt",
-                    detailKind: "verify",
-                    summaryHeadline: $"0 / {dllCount} DLLs rebuilt (Rosetta reference silo)",
-                    summaryNote: "Reference silo only; core DLLs are audited for mod anchors and injection caves.",
-                    metrics:
-                    [
-                        Metric("Core DLLs Audited", $"{units.Count:N0}/{dllCount:N0}", "rosetta_pe_telemetry.json", HonestPct(units.Count, Math.Max(dllCount, 1)))
-                    ]),
-                Step("5", "Mod Ready", modPct, $"{modPct:0.0}%", $"{caves:N0} caves",
-                    detailKind: "port",
-                    summaryHeadline: $"{modPct:0.0}% anchored · {caves:N0} 16B injection caves",
-                    summaryNote: "Mod readiness across audited Far Cry Win32 DLLs.",
-                    metrics:
-                    [
-                        Metric("Mod Anchor Coverage", $"{modPct:0.0}%", $"{alignedFuncs:N0} / {totalFuncs:N0} functions", modPct),
-                        Metric("16B Injection Caves", $"{caves:N0}", $"{units.Count:N0} / {dllCount:N0} DLLs audited", null, "#10B981")
-                    ])
-            ],
-            HeroCards =
-            [
-                new()
-                {
-                    Title = "Symbols & Anchors",
-                    Value = $"{mapPct:0.0}%",
-                    Subtitle = $"{alignedFuncs:N0} / {totalFuncs:N0} functions anchored",
-                    SecondarySubtitle = $"{refCount:N0} CryEngine C++/H files indexed",
-                    Percent = mapPct,
-                    AccentHex = StageColor(mapPct)
-                },
-                new()
-                {
-                    Title = "Decomp Progress",
-                    Value = $"{verifiedPct:0.0}%",
-                    Subtitle = "Reference-only Rosetta silo",
-                    SecondarySubtitle = $"0 / {dllCount} DLLs rebuilt",
-                    Percent = verifiedPct,
-                    AccentHex = StageColor(verifiedPct)
-                },
-                new()
-                {
-                    Title = "Mod Readiness",
-                    Value = $"{modPct:0.0}%",
-                    Subtitle = $"{caves:N0} 16B injection caves",
-                    SecondarySubtitle = $"{units.Count} / {dllCount} core DLLs audited",
-                    Percent = modPct,
-                    AccentHex = StageColor(modPct)
-                }
-            ],
-            Categories = [],
-            ReadabilityRows =
-            [
-                new() { Label = "Core DLLs audited", ValueLabel = $"{HonestPct(units.Count, Math.Max(dllCount, 1)):0.0}%", Detail = $"{units.Count} of {dllCount}", Percent = HonestPct(units.Count, Math.Max(dllCount, 1)) }
-            ],
-            DebtPills = [new() { Label = "Ref-only silo", Count = 0 }],
-            Units = units
-        };
-    }
-
     private static void TryReadModReadinessMeta(string path, out double hookablePct, out int caveCount)
     {
         hookablePct = 0;
@@ -660,6 +503,46 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
         catch { }
     }
 
+    private static bool IsUsablePcSummary(string summaryPath)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(summaryPath));
+            var root = doc.RootElement;
+            string platform = GetStr(root, "platform");
+            if (!string.IsNullOrWhiteSpace(platform) && !string.Equals(platform, "pc", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            long totalFuncs = 0;
+            long totalCode = 0;
+            if (root.TryGetProperty("measures", out var m))
+            {
+                totalFuncs = GetLong(m, "total_functions");
+                totalCode = GetLong(m, "total_code");
+            }
+
+            int authoredFiles = 0;
+            if (root.TryGetProperty("authored_c", out var ac))
+            {
+                authoredFiles = GetInt(ac, "files");
+            }
+
+            return totalFuncs > 0 || totalCode > 0 || authoredFiles > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string NormalizeManifestKey(string title)
+    {
+        string stripped = title.Replace(":", "", StringComparison.Ordinal).Trim();
+        return Regex.Replace(stripped, @"\s+", " ").ToLowerInvariant();
+    }
+
     private static Dictionary<string, ManifestMeta> LoadManifestMeta(string manifestPath)
     {
         var map = new Dictionary<string, ManifestMeta>(StringComparer.OrdinalIgnoreCase);
@@ -674,7 +557,7 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
                     string t = GetStr(p, "title");
                     if (!string.IsNullOrEmpty(t))
                     {
-                        map[t.ToLowerInvariant()] = new ManifestMeta(
+                        map[NormalizeManifestKey(t)] = new ManifestMeta(
                             GetStr(p, "engine", "Custom Engine"),
                             GetStr(p, "architecture", "x86 Win32"),
                             GetStr(p, "compiler", "MSVC"));
@@ -790,7 +673,10 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
 
         long estCodeBytes = intake.EstimatedCodeBytes ?? 0;
         string? estCodeSource = intake.EstimatedCodeSource;
-        if (estCodeBytes <= 0)
+        long estSdkBytes = intake.EstimatedSdkBytes ?? 0;
+        int estFuncCount = intake.EstimatedFunctionCount ?? 0;
+        List<string> estMiddleware = intake.DetectedMiddleware?.ToList() ?? [];
+        if (estCodeBytes <= 0 || estFuncCount <= 0)
         {
             string intakeDir = Path.Combine(semanticDir, "intake");
             CodeSizeEstimate? est = BinaryCodeEstimatorService.EstimatePcBinaries(
@@ -800,6 +686,9 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
             {
                 estCodeBytes = est.EstimatedCodeBytes;
                 estCodeSource = est.SourceLabel;
+                estSdkBytes = est.EstimatedSdkBytes;
+                estFuncCount = est.EstimatedFunctionCount;
+                estMiddleware = est.DetectedMiddleware?.ToList() ?? [];
             }
         }
 
@@ -811,6 +700,16 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
             TotalCodeBytes = estCodeBytes > 0 ? estCodeBytes : totalSnapBytes,
             IsCodeSizeEstimated = estCodeBytes > 0,
             CodeSizeEstimateNote = estCodeBytes > 0 ? (estCodeSource ?? "PE .text (est. non-SDK)") : null,
+            Appraisal = estCodeBytes > 0
+                ? new DecompAppraisalMetrics
+                {
+                    IsExamined = false,
+                    GameCodeBytes = estCodeBytes,
+                    SdkCodeBytes = estSdkBytes,
+                    GameFunctions = estFuncCount,
+                    MiddlewareTags = estMiddleware
+                }
+                : null,
             StatusBadge = deployStatus.IsDeployed ? "DEPLOYED" : "LINKED PC GAME",
             StatusAccentHex = deployStatus.IsDeployed ? "#10B981" : "#22C55E",
             DataSourceNote = $"Intake snapshot: {Path.Combine(semanticDir, "intake", PcGameDeployService.IntakeManifestFileName)}",
@@ -935,6 +834,8 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
         long fieldUses = 0, namedFieldUses = 0;
         int fnPtrCasts = 0, gotos = 0, plainCasts = 0, rawCases = 0, placeholderParams = 0;
         int i686Pass = 0, cconvMismatches = 0, crossTuAbiMismatches = 0;
+        long shadowVerifiedFuncs = 0, traceOnlyFuncs = 0;
+        int polishPassed = 0, polishTotal = 0;
         var units = new List<UnitRow>();
         PipelineStep? stage5Step = null;
 
@@ -945,6 +846,7 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
             binaryName = GetStr(root, "elf", binaryName);
             generated = GetStr(root, "generated", generated);
             stage5Step = BuildStage5DecompReadyStep(root, gameDir, title);
+            (polishPassed, polishTotal) = ReadPolishGates(root);
             gameTotalFuncs = ResolveStudioTotalFuncs(root, 0);
 
             if (root.TryGetProperty("categories", out var catArr) && catArr.ValueKind == JsonValueKind.Array)
@@ -970,6 +872,8 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
                 namedFuncs = GetLong(m, "named_functions");
                 totalFuncs = GetLong(m, "total_functions");
                 oracleOverrides = GetLong(m, "oracle_verified_functions");
+                shadowVerifiedFuncs = GetLong(m, "oracle_shadow_functions");
+                traceOnlyFuncs = GetLong(m, "oracle_trace_only_functions");
                 shadowCalls = GetLong(m, "oracle_shadow_calls");
                 shadowMismatches = GetLong(m, "oracle_shadow_mismatches");
                 completeUnits = GetLong(m, "complete_units");
@@ -1103,6 +1007,29 @@ public sealed class PcPlatformProvider : ConsoleBoilerplateProvider
             Title = title,
             Subtitle = $"{binaryName} · {engineLabel} · {compLabel} Origin → Semantic C99",
             TotalCodeBytes = totalCode > 0 ? totalCode : authoredBytes,
+            Appraisal = new DecompAppraisalMetrics
+            {
+                IsExamined = true,
+                GameCodeBytes = totalCode > 0 ? totalCode : authoredBytes,
+                SdkCodeBytes = sdkCodeBytes,
+                LiftedCodeBytes = matchedCode,
+                GameFunctions = studioTotalFuncs,
+                SdkFunctions = quarantineFuncs,
+                NamedFunctions = namedFuncs,
+                LiftedFunctions = matchedFuncs,
+                ShadowVerifiedFunctions = shadowVerifiedFuncs,
+                TraceOnlyFunctions = traceOnlyFuncs,
+                StructsRecovered = recStructs,
+                StructsTotal = totStructs,
+                FieldsNamed = namedFields,
+                FieldsTotal = totFields,
+                GlobalsNamed = namedGlobals,
+                GlobalsTotal = totGlobals,
+                AuthoredFiles = authoredFiles,
+                LintFindings = lintFindings,
+                PolishGatesPassed = polishPassed,
+                PolishGatesTotal = polishTotal
+            },
             StatusBadge = $"{verifiedPct:0.0}% DECOMP · {stage5Pct:0.0}% READY",
             StatusAccentHex = (verifiedPct >= 100.0 && stage5Pct >= 100.0) ? "#10B981" : (verifiedPct > 0 || namedPct > 0 ? "#22C55E" : "#64748B"),
             DataSourceNote = $"{Path.GetRelativePath(gameDir, summaryPath)} ({generated})",

@@ -518,6 +518,7 @@ public sealed class GameMetadataService
         Summary = src.Summary,
         Notes = src.Notes,
         WikipediaUrl = src.WikipediaUrl,
+        CustomCardLabel = src.CustomCardLabel,
         LastScrapedUtc = src.LastScrapedUtc
     };
 }

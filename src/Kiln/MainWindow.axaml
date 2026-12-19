@@ -3,7 +3,7 @@
         xmlns:views="using:DecompObserver.Views"
         x:Class="DecompObserver.MainWindow"
         Title="Kiln"
-        Width="1220"
+        Width="1145"
         Height="740"
         MinWidth="1040"
         MinHeight="640"
@@ -378,14 +378,14 @@
                 BorderBrush="#242730"
                 BorderThickness="0,0,0,1"
                 PointerPressed="OnTitleBarPointerPressed">
-          <Grid ColumnDefinitions="*,Auto" Margin="14,0,12,0">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="14,0,12,0">
 
             <!-- Left: Back Button + Pulse Dot + Title + Sync Pill -->
             <Grid Grid.Column="0"
                   ColumnDefinitions="Auto,Auto,*,Auto"
                   HorizontalAlignment="Left"
                   VerticalAlignment="Center"
-                  Margin="0,0,12,0">
+                  Margin="0,0,8,0">
               <Button x:Name="TopbarBackBtn"
                       Grid.Column="0"
                       Classes="chromeBtn"
@@ -436,8 +436,22 @@
               </Border>
             </Grid>
 
+            <!-- Center: Active Workspace Search / Sort / Filter Toolbar -->
+            <Panel x:Name="TopbarCenterHost"
+                   Grid.Column="1"
+                   HorizontalAlignment="Stretch"
+                   VerticalAlignment="Center"
+                   Margin="4,0,10,0">
+              <Panel.Styles>
+                <Style Selector="ComboBoxItem">
+                  <Setter Property="FontSize" Value="12" />
+                  <Setter Property="Padding" Value="8,5" />
+                </Style>
+              </Panel.Styles>
+            </Panel>
+
             <!-- Right: Contextual Actions / Prompt Button + Window Chrome Buttons -->
-            <StackPanel Grid.Column="1"
+            <StackPanel Grid.Column="2"
                         Orientation="Horizontal"
                         Spacing="2"
                         HorizontalAlignment="Right"
@@ -487,6 +501,21 @@
                         FontSize="11.5"
                         Click="OnTopBlueprintsNewClicked" />
               </StackPanel>
+              <StackPanel x:Name="BugReportsTopActionsPanel"
+                          Orientation="Horizontal"
+                          Spacing="7"
+                          Margin="0,0,10,0"
+                          IsVisible="False"
+                          VerticalAlignment="Center">
+                <Button x:Name="TopBugReportsFolderBtn"
+                        Classes="secondaryPillBtn"
+                        Content="Reports Folder"
+                        MinHeight="30"
+                        Height="30"
+                        Padding="11,4"
+                        FontSize="11.5"
+                        Click="OnTopBugReportsFolderClicked" />
+              </StackPanel>
               <Button x:Name="GameMoreOptionsBtn"
                       Classes="secondaryPillBtn"
                       IsVisible="False"
@@ -514,24 +543,26 @@
           </Grid>
         </Border>
 
-        <!-- Row 1: Active Workspace Host -->
-        <Grid Grid.Row="1" Margin="16,12,16,12">
-          <views:LibraryHomeWorkspaceView x:Name="LibraryHomeWorkspaceHost" IsVisible="False" />
+        <!-- Row 1: Active Workspace Host (GameDetail renders full-bleed for edge-to-edge hero banner) -->
+        <Panel Grid.Row="1">
           <views:GameDetailWorkspaceView x:Name="GameDetailWorkspaceHost" IsVisible="False" />
-          <views:ReferenceLibraryWorkspaceView x:Name="ReferenceLibraryWorkspaceHost" IsVisible="False" />
-          <views:ReferenceDetailWorkspaceView x:Name="ReferenceDetailWorkspaceHost" IsVisible="False" />
-          <views:BlueprintsWorkspaceView x:Name="BlueprintsWorkspaceHost" IsVisible="False" />
-          <views:BugReportsWorkspaceView x:Name="BugReportsWorkspaceHost" IsVisible="False" />
-          <views:HandheldWorkspaceView x:Name="HandheldWorkspaceHost" IsVisible="False" />
-          <views:SettingsWorkspaceView x:Name="SettingsWorkspaceHost" IsVisible="False" />
-          <views:AppSettingsWorkspaceView x:Name="AppSettingsWorkspaceHost" IsVisible="False" />
-          <views:GddsWorkspaceView x:Name="GddsWorkspaceHost" IsVisible="False" />
-          <views:HelpWorkspaceView x:Name="HelpWorkspaceHost" IsVisible="False" />
-          <!-- Modal Overlay Hosts (kept last in Z-order for Add Game / Community Port / Mod dialogs) -->
-          <views:HomeWorkspaceView x:Name="HomeWorkspaceHost" IsVisible="False" />
-          <views:ModsWorkspaceView x:Name="ModsWorkspaceHost" IsVisible="False" />
-          <views:WorkspaceWorkspaceView x:Name="WorkspaceWorkspaceHost" IsVisible="False" />
-        </Grid>
+          <Grid Margin="16,12,16,12">
+            <views:LibraryHomeWorkspaceView x:Name="LibraryHomeWorkspaceHost" IsVisible="False" />
+            <views:ReferenceLibraryWorkspaceView x:Name="ReferenceLibraryWorkspaceHost" IsVisible="False" />
+            <views:ReferenceDetailWorkspaceView x:Name="ReferenceDetailWorkspaceHost" IsVisible="False" />
+            <views:BlueprintsWorkspaceView x:Name="BlueprintsWorkspaceHost" IsVisible="False" />
+            <views:BugReportsWorkspaceView x:Name="BugReportsWorkspaceHost" IsVisible="False" />
+            <views:HandheldWorkspaceView x:Name="HandheldWorkspaceHost" IsVisible="False" />
+            <views:SettingsWorkspaceView x:Name="SettingsWorkspaceHost" IsVisible="False" />
+            <views:AppSettingsWorkspaceView x:Name="AppSettingsWorkspaceHost" IsVisible="False" />
+            <views:GddsWorkspaceView x:Name="GddsWorkspaceHost" IsVisible="False" />
+            <views:HelpWorkspaceView x:Name="HelpWorkspaceHost" IsVisible="False" />
+            <!-- Modal Overlay Hosts (kept last in Z-order for Add Game / Community Port / Mod dialogs) -->
+            <views:HomeWorkspaceView x:Name="HomeWorkspaceHost" IsVisible="False" />
+            <views:ModsWorkspaceView x:Name="ModsWorkspaceHost" IsVisible="False" />
+            <views:WorkspaceWorkspaceView x:Name="WorkspaceWorkspaceHost" IsVisible="False" />
+          </Grid>
+        </Panel>
 
       </Grid>
 

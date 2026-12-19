@@ -155,7 +155,7 @@ public static class SmartGameIntakeService
             };
         }
 
-        // 4. Existing non-PC Golem Decomp project (golem.project.json or strong semantic/decomp layout)
+        // 4. Existing non-PC Kiln Decomp project (golem.project.json or strong semantic/decomp layout)
         FolderInspectionResult decompInsp = WorkspaceRegistryService.InspectFolder(resolvedFolder);
         bool isDecompProject = !string.IsNullOrWhiteSpace(decompInsp.ExistingManifestPath)
             || (string.Equals(decompInsp.PlatformConfidence, "high", StringComparison.OrdinalIgnoreCase)

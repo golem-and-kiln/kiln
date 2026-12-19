@@ -894,8 +894,8 @@ void display_page() {
                 changed();
             }
         }
-        GolemUI::EndDrawer();
     }
+    GolemUI::EndDrawer();
 }
 
 void graphics_page() {

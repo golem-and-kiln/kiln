@@ -194,6 +194,92 @@ public abstract class ConsoleBoilerplateProvider : IPlatformProvider
         return fallbackTotalFuncs;
     }
 
+    protected static (long CodeBytes, long Funcs) ExtractCategoryMeasures(JsonElement root, params string[] categoryIds)
+    {
+        if (!root.TryGetProperty("categories", out var catArr) || catArr.ValueKind != JsonValueKind.Array)
+        {
+            return (0L, 0L);
+        }
+        long code = 0L;
+        long funcs = 0L;
+        foreach (var c in catArr.EnumerateArray())
+        {
+            if (c.ValueKind != JsonValueKind.Object
+                || !c.TryGetProperty("id", out var idEl)
+                || idEl.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+            string id = idEl.GetString() ?? "";
+            if (!categoryIds.Any(cid => string.Equals(id, cid, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            if (c.TryGetProperty("measures", out var cm) && cm.ValueKind == JsonValueKind.Object)
+            {
+                code += ReadLong(cm, "total_code");
+                funcs += ReadLong(cm, "total_functions");
+            }
+        }
+        return (code, funcs);
+    }
+
+    protected static (int Passed, int Total) ReadPolishGates(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("polish", out var p)
+            && p.ValueKind == JsonValueKind.Object)
+        {
+            int passed = (int)ReadLong(p, "gates_passed");
+            int total = (int)ReadLong(p, "gates_total");
+            return (passed, total);
+        }
+        return (0, 0);
+    }
+
+    protected static List<string> ParseMiddlewareTagsFromElfSummary(string? decompDir)
+    {
+        var tags = new List<string>();
+        if (string.IsNullOrWhiteSpace(decompDir)) return tags;
+        string elfSummaryPath = Path.Combine(decompDir, "docs", "elf_summary.json");
+        if (!File.Exists(elfSummaryPath)) return tags;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(elfSummaryPath));
+            if (!doc.RootElement.TryGetProperty("detected_sdk_markers", out var arr) || arr.ValueKind != JsonValueKind.Array)
+            {
+                return tags;
+            }
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void AddTag(string label)
+            {
+                if (seen.Add(label)) tags.Add(label);
+            }
+            foreach (var item in arr.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                string m = (item.GetString() ?? "").Trim();
+                if (m.Length == 0) continue;
+                if (m.Equals("Rw", StringComparison.OrdinalIgnoreCase) || m.Equals("Rp", StringComparison.OrdinalIgnoreCase) || m.Contains("RenderWare", StringComparison.OrdinalIgnoreCase))
+                    AddTag("RenderWare");
+                else if (m.StartsWith("adx", StringComparison.OrdinalIgnoreCase) || m.Equals("cri", StringComparison.OrdinalIgnoreCase))
+                    AddTag("CRI ADX");
+                else if (m.StartsWith("hk", StringComparison.OrdinalIgnoreCase) || m.Contains("havok", StringComparison.OrdinalIgnoreCase))
+                    AddTag("Havok");
+                else if (m.Contains("lua", StringComparison.OrdinalIgnoreCase))
+                    AddTag("Lua");
+                else if (m.Contains("bink", StringComparison.OrdinalIgnoreCase))
+                    AddTag("Bink");
+                else if (m.Contains("fmod", StringComparison.OrdinalIgnoreCase))
+                    AddTag("FMOD");
+                else if (m.Contains("scream", StringComparison.OrdinalIgnoreCase))
+                    AddTag("SCREAM Audio");
+            }
+        }
+        catch { }
+        return tags;
+    }
+
     protected static string FormatBytes(long bytes)
     {
         if (bytes <= 0) return "0 B";
