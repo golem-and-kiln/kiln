@@ -1687,25 +1687,28 @@ public sealed class HandheldStorageManager
             {
                 string safeId = SyncPathHelper.SanitizeSegment(gameId);
 
+                // Delete the game release directory first — this is required for removal to succeed.
                 DeleteDirectorySafe(Path.Combine(ReleasesDir, safeId));
-                DeleteDirectorySafe(Path.Combine(ProtonPrefixDir, safeId));
-                DeleteDirectorySafe(Path.Combine(LogsDir, safeId));
-                DeleteDirectorySafe(Path.Combine(BugBundlesDir, safeId));
-                DeleteFileSafe(Path.Combine(ControlsDir, $"{safeId}.json"));
-                DeleteFileSafe(Path.Combine(MetadataDir, $"{safeId}.json"));
+
+                // Secondary cleanup is best-effort so a lingering log handle or Wine symlink never causes a false failure.
+                try { DeleteDirectorySafe(Path.Combine(ProtonPrefixDir, safeId)); } catch { }
+                try { DeleteDirectorySafe(Path.Combine(LogsDir, safeId)); } catch { }
+                try { DeleteDirectorySafe(Path.Combine(BugBundlesDir, safeId)); } catch { }
+                try { DeleteFileSafe(Path.Combine(ControlsDir, $"{safeId}.json")); } catch { }
+                try { DeleteFileSafe(Path.Combine(MetadataDir, $"{safeId}.json")); } catch { }
 
                 string settingsGameDir = Path.Combine(SettingsDir, safeId);
                 if (keepSaves)
                 {
                     // Preserve save_origin.json & save_revision.json plus all Saves/SavesStaging/SavesBackup folders.
-                    DeleteFileSafe(Path.Combine(settingsGameDir, "settings.json"));
+                    try { DeleteFileSafe(Path.Combine(settingsGameDir, "settings.json")); } catch { }
                 }
                 else
                 {
-                    DeleteDirectorySafe(Path.Combine(SavesDir, safeId));
-                    DeleteDirectorySafe(Path.Combine(SavesStagingDir, safeId));
-                    DeleteDirectorySafe(Path.Combine(SavesBackupDir, safeId));
-                    DeleteDirectorySafe(settingsGameDir);
+                    try { DeleteDirectorySafe(Path.Combine(SavesDir, safeId)); } catch { }
+                    try { DeleteDirectorySafe(Path.Combine(SavesStagingDir, safeId)); } catch { }
+                    try { DeleteDirectorySafe(Path.Combine(SavesBackupDir, safeId)); } catch { }
+                    try { DeleteDirectorySafe(settingsGameDir); } catch { }
                 }
 
                 if (Settings.PreferProtonByGame is not null)
@@ -1756,23 +1759,105 @@ public sealed class HandheldStorageManager
         File.Delete(path);
     }
 
-    private static void DeleteDirectorySafe(string dir)
+    private static bool IsSymlinkOrReparsePoint(string path)
     {
-        if (!Directory.Exists(dir)) return;
-        foreach (string entry in Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories))
+        try
         {
+            FileAttributes attrs = File.GetAttributes(path);
+            if ((attrs & FileAttributes.ReparsePoint) != 0)
+            {
+                return true;
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            if (new FileInfo(path).LinkTarget is not null)
+            {
+                return true;
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            if (new DirectoryInfo(path).LinkTarget is not null)
+            {
+                return true;
+            }
+        }
+        catch
+        {
+        }
+
+        return false;
+    }
+
+    private static void UnlinkSymlinkSafe(string path)
+    {
+        try { File.Delete(path); return; } catch { }
+        try { Directory.Delete(path, recursive: false); } catch { }
+    }
+
+    internal static void DeleteDirectorySafe(string dir)
+    {
+        if (!Directory.Exists(dir) && !File.Exists(dir)) return;
+
+        // If the root itself is a symlink/reparse point, unlink only the link itself.
+        if (IsSymlinkOrReparsePoint(dir))
+        {
+            UnlinkSymlinkSafe(dir);
+            return;
+        }
+
+        var stack = new Stack<string>();
+        stack.Push(dir);
+
+        while (stack.Count > 0)
+        {
+            string current = stack.Pop();
+            IEnumerable<string> entries;
             try
             {
-                FileAttributes attrs = File.GetAttributes(entry);
-                if ((attrs & FileAttributes.ReadOnly) != 0)
-                {
-                    File.SetAttributes(entry, attrs & ~FileAttributes.ReadOnly);
-                }
+                entries = Directory.EnumerateFileSystemEntries(current, "*", SearchOption.TopDirectoryOnly).ToList();
             }
             catch
             {
+                continue;
+            }
+
+            foreach (string entry in entries)
+            {
+                if (IsSymlinkOrReparsePoint(entry))
+                {
+                    // NEVER traverse Wine/Proton symlinks (e.g., dosdevices/z: -> /). Unlink the link itself only.
+                    UnlinkSymlinkSafe(entry);
+                    continue;
+                }
+
+                try
+                {
+                    FileAttributes attrs = File.GetAttributes(entry);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                    {
+                        File.SetAttributes(entry, attrs & ~FileAttributes.ReadOnly);
+                    }
+                    if ((attrs & FileAttributes.Directory) != 0)
+                    {
+                        stack.Push(entry);
+                    }
+                }
+                catch
+                {
+                }
             }
         }
+
         Directory.Delete(dir, recursive: true);
     }
 
