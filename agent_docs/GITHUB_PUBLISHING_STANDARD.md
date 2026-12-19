@@ -105,7 +105,7 @@ Place `golem_catalog.json` at the repo root (`UTF-8`, no BOM):
 
 ## 3. Canonical `README.md` Template
 
-Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, Explorer's Guide callout, subsystem breakdown table, and legal notice used across `enbps2`, `evergraceps2`, and `mrfhps2`:
+Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, subsystem breakdown table, and legal notice used across `enbps2`, `evergraceps2`, and `mrfhps2`:
 
 ```markdown
 <div align="center">
@@ -126,8 +126,6 @@ Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, E
 > **Not a Vanilla Recomp:** This is a **heavily modded PC port** built to the personal standards of [SheeshFr](https://github.com/sheeshfr), the author of all these projects. **Do not come looking for a vanilla experience.** If this game doesn't have a vanilla recomp yet and you want one, I am not going to make a vanilla PC port for you — use **[Kiln](https://github.com/Golem-and-Kiln/kiln)** to make it yourself.
 
 ---
-
-> **Start Here:** New to the decompilation? Read the **[Explorer's Guide (`kiln_decomp/docs/GUIDE.md`)](kiln_decomp/docs/GUIDE.md)** to jump straight to gameplay, combat, menu, audio, or save code.
 
 ## Kiln Decomp Progress
 

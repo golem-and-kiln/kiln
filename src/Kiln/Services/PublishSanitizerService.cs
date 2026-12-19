@@ -1195,8 +1195,6 @@ public static partial class PublishSanitizerService
 
         sb.AppendLine($"Clean-room semantic C99 decompilation, recovered type definitions, symbol maps, and hardware documentation for **{opts.GameTitle}**.");
         sb.AppendLine();
-        sb.AppendLine("> **Start Here:** New to this codebase? Read the plain-English **[Explorer's Guide (`docs/GUIDE.md`)](docs/GUIDE.md)** to jump straight to gameplay, combat, menu, audio, or save code.");
-        sb.AppendLine();
 
         if (hasSummary)
         {
