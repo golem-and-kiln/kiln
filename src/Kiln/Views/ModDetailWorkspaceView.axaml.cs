@@ -89,7 +89,6 @@ public partial class ModDetailWorkspaceView : UserControl
 
         RenderHeader();
         RenderCommunityContractBanner();
-        RenderStalenessBanner(cfg.ModSnapshotStalenessDays);
         RenderFilesTab();
         RenderScopeTab();
         RenderTunablesTab();
@@ -311,18 +310,6 @@ public partial class ModDetailWorkspaceView : UserControl
         {
             SetStatus(ex.Message, isError: true);
         }
-    }
-
-    private void RenderStalenessBanner(int thresholdDays)
-    {
-        if (_project is null)
-        {
-            StalenessBannerBorder.IsVisible = false;
-            return;
-        }
-        ModStalenessInfo stale = ModWorkspaceService.CheckStaleness(_project, _diff, thresholdDays);
-        StalenessBannerBorder.IsVisible = stale.IsStale;
-        StalenessBannerText.Text = stale.Message;
     }
 
     private void RenderFilesTab()
@@ -980,15 +967,6 @@ public partial class ModDetailWorkspaceView : UserControl
         ModalInputNoteBox.IsVisible = false;
         ModalConfirmBtn.Content = "Restore Snapshot";
         ModalOverlay.IsVisible = true;
-    }
-
-    private void OnDismissStalenessClicked(object? sender, RoutedEventArgs e)
-    {
-        if (_project is null) return;
-        _project.StalenessDismissedUtc = DateTime.UtcNow.ToString("O");
-        _project.StalenessDismissedFingerprint = ModWorkspaceService.BuildStalenessFingerprint(_diff);
-        ModWorkspaceService.SaveModProject(_registry, _project);
-        StalenessBannerBorder.IsVisible = false;
     }
 
     private void OnModalCancelClicked(object? sender, RoutedEventArgs e)

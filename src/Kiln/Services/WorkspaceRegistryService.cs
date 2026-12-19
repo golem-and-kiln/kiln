@@ -756,15 +756,14 @@ public sealed class WorkspaceRegistryService
         SaveConfig(cfg);
     }
 
-    public int GetModSnapshotStalenessDays()
-        => Math.Clamp(LoadConfigReadOnly().ModSnapshotStalenessDays, 1, 365);
+    public bool GetHideFinishedGames()
+        => LoadConfigReadOnly().HideFinishedGames;
 
-    public void SetModSnapshotStalenessDays(int days)
+    public void SetHideFinishedGames(bool hide)
     {
-        int clamped = Math.Clamp(days, 1, 365);
         GolemWorkspaceConfig cfg = LoadConfig();
-        if (cfg.ModSnapshotStalenessDays == clamped) return;
-        cfg.ModSnapshotStalenessDays = clamped;
+        if (cfg.HideFinishedGames == hide) return;
+        cfg.HideFinishedGames = hide;
         SaveConfig(cfg);
     }
 

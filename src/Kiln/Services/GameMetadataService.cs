@@ -16,6 +16,7 @@ public sealed class GameMetadataService
     private readonly object _bitmapLock = new();
     private readonly Dictionary<string, Bitmap> _bitmapCache = new(StringComparer.OrdinalIgnoreCase);
     private GameMetadataStore? _cachedStore;
+    private DateTime _cachedStoreWriteUtc = DateTime.MinValue;
 
     public string GolemRoot { get; }
     public string MetadataFilePath { get; }
@@ -38,7 +39,11 @@ public sealed class GameMetadataService
     {
         lock (_storeLock)
         {
-            if (_cachedStore is not null && !forceReload)
+            DateTime diskWriteUtc = File.Exists(MetadataFilePath)
+                ? File.GetLastWriteTimeUtc(MetadataFilePath)
+                : DateTime.MinValue;
+
+            if (_cachedStore is not null && !forceReload && diskWriteUtc == _cachedStoreWriteUtc)
             {
                 return _cachedStore;
             }
@@ -77,6 +82,7 @@ public sealed class GameMetadataService
 
             loaded.Games = normalized;
             _cachedStore = loaded;
+            _cachedStoreWriteUtc = diskWriteUtc;
             return _cachedStore;
         }
     }
@@ -126,7 +132,29 @@ public sealed class GameMetadataService
         string candidate = Path.IsPathRooted(trimmed)
             ? trimmed
             : Path.Combine(MediaRoot, trimmed);
-        return File.Exists(candidate) ? candidate : null;
+        if (File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        if (!Path.IsPathRooted(trimmed))
+        {
+            string stem = Path.GetFileNameWithoutExtension(trimmed);
+            if (!string.IsNullOrWhiteSpace(stem)
+                && (stem.EndsWith("_cover", StringComparison.OrdinalIgnoreCase)
+                    || stem.EndsWith("_hero", StringComparison.OrdinalIgnoreCase)))
+            {
+                foreach (string ext in SupportedImageExts)
+                {
+                    string sibling = Path.Combine(MediaRoot, stem + ext);
+                    if (File.Exists(sibling))
+                    {
+                        return sibling;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     public GameMetadataRecord ImportCustomCover(string gameKey, string sourceFilePath)
@@ -490,6 +518,9 @@ public sealed class GameMetadataService
         string tmp = MetadataFilePath + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(store, JsonOptions) + "\n");
         File.Move(tmp, MetadataFilePath, overwrite: true);
+        _cachedStoreWriteUtc = File.Exists(MetadataFilePath)
+            ? File.GetLastWriteTimeUtc(MetadataFilePath)
+            : DateTime.MinValue;
     }
 
     private static string NormalizeImageExt(string? ext)

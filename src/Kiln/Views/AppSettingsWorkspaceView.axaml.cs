@@ -15,7 +15,6 @@ public partial class AppSettingsWorkspaceView : UserControl
     public const string SectionToolchain = "toolchain";
     public const string SectionLibrary = "library";
     public const string SectionScanning = "scanning";
-    public const string SectionSnapshots = "snapshots";
     public const string SectionBugReports = "bugreports";
     public const string SectionGolemPlay = "golemplay";
     public const string SectionAbout = "about";
@@ -39,7 +38,7 @@ public partial class AppSettingsWorkspaceView : UserControl
 
     public bool IsRecursiveSearchEnabled => RecursiveSearchToggle?.IsChecked == true;
     public bool IsDownloadToolsAsNeededEnabled => DownloadToolsAsNeededCheckBox?.IsChecked == true;
-    public int SnapshotReminderDays => _registry.GetModSnapshotStalenessDays();
+    public bool IsHideFinishedGamesEnabled => HideFinishedGamesCheckBox?.IsChecked == true;
     public string ActiveSectionId => _activeSectionId;
     public bool HasSteamGridDbApiKey => !string.IsNullOrWhiteSpace(_registry.GetSteamGridDbApiKey());
     public bool IsScrapeMissingButtonVisible => ScrapeMissingBtn?.IsVisible == true;
@@ -72,13 +71,13 @@ public partial class AppSettingsWorkspaceView : UserControl
             {
                 DownloadToolsAsNeededCheckBox.IsChecked = _registry.GetDownloadToolsAsNeeded();
             }
+            if (HideFinishedGamesCheckBox is not null)
+            {
+                HideFinishedGamesCheckBox.IsChecked = _registry.GetHideFinishedGames();
+            }
             if (RecursiveSearchToggle is not null)
             {
                 RecursiveSearchToggle.IsChecked = _registry.GetSearchFoldersRecursively();
-            }
-            if (SnapshotReminderDaysBox is not null)
-            {
-                SnapshotReminderDaysBox.Text = _registry.GetModSnapshotStalenessDays().ToString(CultureInfo.InvariantCulture);
             }
             if (WorkspaceRootPathText is not null)
             {
@@ -112,6 +111,18 @@ public partial class AppSettingsWorkspaceView : UserControl
         }
     }
 
+    public void SetHideFinishedGames(bool enabled)
+    {
+        if (HideFinishedGamesCheckBox is not null)
+        {
+            HideFinishedGamesCheckBox.IsChecked = enabled;
+        }
+        else
+        {
+            _registry.SetHideFinishedGames(enabled);
+        }
+    }
+
     public void SetRecursiveSearch(bool enabled)
     {
         if (RecursiveSearchToggle is not null)
@@ -122,18 +133,6 @@ public partial class AppSettingsWorkspaceView : UserControl
         {
             _registry.SetSearchFoldersRecursively(enabled);
         }
-    }
-
-    public void SetSnapshotReminderDays(int days)
-    {
-        _registry.SetModSnapshotStalenessDays(days);
-        int saved = _registry.GetModSnapshotStalenessDays();
-        if (SnapshotReminderDaysBox is not null)
-        {
-            SnapshotReminderDaysBox.Text = saved.ToString(CultureInfo.InvariantCulture);
-        }
-        ShowSavedBadge();
-        SettingsChanged?.Invoke();
     }
 
     public void SetSteamGridDbApiKey(string? apiKey)
@@ -155,7 +154,6 @@ public partial class AppSettingsWorkspaceView : UserControl
         {
             SectionLibrary => SectionLibrary,
             SectionScanning => SectionScanning,
-            SectionSnapshots => SectionSnapshots,
             SectionBugReports => SectionBugReports,
             SectionGolemPlay => SectionGolemPlay,
             SectionAbout => SectionAbout,
@@ -167,7 +165,6 @@ public partial class AppSettingsWorkspaceView : UserControl
         {
             SectionLibrary => LibrarySection,
             SectionScanning => ScanningSection,
-            SectionSnapshots => SnapshotsSection,
             SectionBugReports => BugReportsSection,
             SectionGolemPlay => GolemPlaySection,
             SectionAbout => AboutSection,
@@ -192,7 +189,6 @@ public partial class AppSettingsWorkspaceView : UserControl
         UpdateTocButtonState(TocToolchainBtn, TocToolchainIcon, sectionId == SectionToolchain);
         UpdateTocButtonState(TocLibraryBtn, TocLibraryIcon, sectionId == SectionLibrary);
         UpdateTocButtonState(TocScanningBtn, TocScanningIcon, sectionId == SectionScanning);
-        UpdateTocButtonState(TocSnapshotsBtn, TocSnapshotsIcon, sectionId == SectionSnapshots);
         UpdateTocButtonState(TocBugReportsBtn, TocBugReportsIcon, sectionId == SectionBugReports);
         UpdateTocButtonState(TocGolemPlayBtn, TocGolemPlayIcon, sectionId == SectionGolemPlay);
         UpdateTocButtonState(TocAboutBtn, TocAboutIcon, sectionId == SectionAbout);
@@ -241,7 +237,6 @@ public partial class AppSettingsWorkspaceView : UserControl
                      (SectionToolchain, ToolchainSection),
                      (SectionLibrary, LibrarySection),
                      (SectionScanning, ScanningSection),
-                     (SectionSnapshots, SnapshotsSection),
                      (SectionBugReports, BugReportsSection),
                      (SectionGolemPlay, GolemPlaySection),
                      (SectionAbout, AboutSection)
@@ -265,6 +260,15 @@ public partial class AppSettingsWorkspaceView : UserControl
         SettingsChanged?.Invoke();
     }
 
+    private void OnHideFinishedGamesChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool enabled = HideFinishedGamesCheckBox?.IsChecked == true;
+        _registry.SetHideFinishedGames(enabled);
+        ShowSavedBadge();
+        SettingsChanged?.Invoke();
+    }
+
     private void OnRecursiveSearchToggleChanged(object? sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -272,23 +276,6 @@ public partial class AppSettingsWorkspaceView : UserControl
         _registry.SetSearchFoldersRecursively(enabled);
         ShowSavedBadge();
         SettingsChanged?.Invoke();
-    }
-
-    private void OnSaveSnapshotReminderDaysClicked(object? sender, RoutedEventArgs e)
-    {
-        if (SnapshotReminderDaysBox is not null
-            && int.TryParse(SnapshotReminderDaysBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int days)
-            && days >= 1)
-        {
-            SetSnapshotReminderDays(days);
-        }
-        else if (SettingsSavedText is not null)
-        {
-            SettingsSavedText.Foreground = Brush.Parse("#F87171");
-            SettingsSavedText.Text = "Enter 1–365 days";
-            _savedClearTimer.Stop();
-            _savedClearTimer.Start();
-        }
     }
 
     private void OnOpenToolchainClicked(object? sender, RoutedEventArgs e)

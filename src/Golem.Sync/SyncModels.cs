@@ -116,6 +116,7 @@ public sealed class GameMetadataPayload
     public string? WikipediaSlug { get; set; }
     public int? SteamGridDbGameId { get; set; }
     public string? CoverUrl { get; set; }
+    public string? HeroUrl { get; set; }
 }
 
 public sealed class CatalogMetadataManifest
@@ -137,6 +138,7 @@ public sealed class CatalogMetadataManifest
     public string? WikipediaSlug { get; set; }
     public int? SteamGridDbGameId { get; set; }
     public string? CoverUrl { get; set; }
+    public string? HeroUrl { get; set; }
     public bool? IsFinished { get; set; }
     public bool? IsPlayable { get; set; }
     public string? PcSourceFormat { get; set; } // "iso" | "folder" | "both" (PC games only)

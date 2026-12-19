@@ -92,8 +92,6 @@ public sealed class ModProjectEntry
 
     public string? LastSnapshotId { get; set; }
     public string? LastSnapshotUtc { get; set; }
-    public string? StalenessDismissedUtc { get; set; }
-    public string? StalenessDismissedFingerprint { get; set; }
     public string? AddedAtUtc { get; set; }
     public string? UpdatedAtUtc { get; set; }
 
@@ -295,14 +293,6 @@ public sealed class ModSnapshotConsolidateResult
     public int DeletedBlobs { get; set; }
     public long ReclaimedBytes { get; set; }
     public ModSnapshotManifest? NewSnapshot { get; set; }
-    public string Message { get; set; } = "";
-}
-
-public sealed class ModStalenessInfo
-{
-    public bool IsStale { get; set; }
-    public int DaysSinceLastSnapshot { get; set; }
-    public int ChangedCount { get; set; }
     public string Message { get; set; } = "";
 }
 

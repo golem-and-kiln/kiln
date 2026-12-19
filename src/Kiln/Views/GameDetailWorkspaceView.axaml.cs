@@ -39,6 +39,8 @@ public partial class GameDetailWorkspaceView : UserControl
     private CancellationTokenSource? _pickerCts;
     private bool _loadingPicker;
     private int _heroLoadGen;
+    private string? _displayedHeroPath;
+    private long _displayedHeroWriteTicks;
     private int _codeSizeLoadGen;
     private readonly Dictionary<string, (long Bytes, bool IsEstimated, string TooltipText)> _blackBoxCodeCache = new(StringComparer.OrdinalIgnoreCase);
     private string? _boundSourceLeakRoot;
@@ -315,20 +317,36 @@ public partial class GameDetailWorkspaceView : UserControl
             MiniCoverFallbackText.Text = BuildMonogram(_game.DisplayTitle);
         }
 
-        int heroGen = ++_heroLoadGen;
-        Bitmap? heroBmp = _game.HasHeroImage && _metadataService is not null
-            ? _metadataService.TryGetMemoryCachedBitmap(_game.HeroImagePath, decodeWidth: 1920)
-            : null;
-        if (heroBmp is not null)
+        string? heroPath = _game.HasHeroImage ? _game.HeroImagePath : null;
+        long heroTicks = 0;
+        if (!string.IsNullOrWhiteSpace(heroPath))
         {
-            ApplyHeroBannerBitmap(heroBmp);
+            try { heroTicks = File.GetLastWriteTimeUtc(heroPath).Ticks; } catch { }
         }
-        else
+
+        bool sameDisplayedHero = !string.IsNullOrWhiteSpace(heroPath)
+            && HeroBannerImage.Source is not null
+            && HeroBannerBackdrop.IsVisible
+            && string.Equals(_displayedHeroPath, heroPath, StringComparison.OrdinalIgnoreCase)
+            && _displayedHeroWriteTicks == heroTicks;
+
+        if (!sameDisplayedHero)
         {
-            ApplyHeroBannerBitmap(null);
-            if (_game.HasHeroImage && _metadataService is not null && !string.IsNullOrWhiteSpace(_game.HeroImagePath))
+            int heroGen = ++_heroLoadGen;
+            Bitmap? heroBmp = !string.IsNullOrWhiteSpace(heroPath) && _metadataService is not null
+                ? _metadataService.TryGetMemoryCachedBitmap(heroPath, decodeWidth: 1920)
+                : null;
+            if (heroBmp is not null)
             {
-                _ = LoadHeroBannerAsync(_game.HeroImagePath, _metadataService, heroGen);
+                ApplyHeroBannerBitmap(heroBmp, heroPath, heroTicks);
+            }
+            else
+            {
+                ApplyHeroBannerBitmap(null);
+                if (!string.IsNullOrWhiteSpace(heroPath) && _metadataService is not null)
+                {
+                    _ = LoadHeroBannerAsync(heroPath, heroTicks, _metadataService, heroGen);
+                }
             }
         }
 
@@ -548,22 +566,26 @@ public partial class GameDetailWorkspaceView : UserControl
         }
     }
 
-    private void ApplyHeroBannerBitmap(Bitmap? bmp)
+    private void ApplyHeroBannerBitmap(Bitmap? bmp, string? path = null, long writeTicks = 0)
     {
         if (HeroBannerBackdrop is null || HeroBannerImage is null) return;
         if (bmp is not null)
         {
             HeroBannerImage.Source = bmp;
             HeroBannerBackdrop.IsVisible = true;
+            _displayedHeroPath = path;
+            _displayedHeroWriteTicks = writeTicks;
         }
         else
         {
             HeroBannerImage.Source = null;
             HeroBannerBackdrop.IsVisible = false;
+            _displayedHeroPath = null;
+            _displayedHeroWriteTicks = 0;
         }
     }
 
-    private async Task LoadHeroBannerAsync(string heroPath, GameMetadataService metadataService, int gen)
+    private async Task LoadHeroBannerAsync(string heroPath, long heroTicks, GameMetadataService metadataService, int gen)
     {
         try
         {
@@ -572,7 +594,7 @@ public partial class GameDetailWorkspaceView : UserControl
             Dispatcher.UIThread.Post(() =>
             {
                 if (_heroLoadGen != gen) return;
-                ApplyHeroBannerBitmap(bmp);
+                ApplyHeroBannerBitmap(bmp, heroPath, heroTicks);
             }, DispatcherPriority.Background);
         }
         catch

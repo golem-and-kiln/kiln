@@ -31,6 +31,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
     private string _searchQuery = "";
     private string _sortMode = "progress";
     private bool _sortAscending = false;
+    private bool _hideFinishedGames;
     private string _consoleFilter = "";
     private bool _updatingConsoleCombo;
     private List<ConsoleFilterOption> _consoleChoices = [];
@@ -54,6 +55,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
     public bool IsEmptyStateVisible => EmptyStateBorder?.IsVisible == true;
     public string ActiveSortMode => _sortMode;
     public bool IsSortAscending => _sortAscending;
+    public bool IsHideFinishedGamesEnabled => _hideFinishedGames;
     public string ActiveConsoleFilter => _consoleFilter;
     public IReadOnlyList<string> GetRenderedTitles() => _renderedTitles;
 
@@ -79,11 +81,13 @@ public partial class LibraryHomeWorkspaceView : UserControl
         (string TargetScope, IReadOnlyList<ToolchainToolDef> Missing)? precomputedMissingDeps = null,
         bool downloadToolsAsNeeded = true,
         bool forceRebuild = false,
-        bool synchronousImageDecode = false)
+        bool synchronousImageDecode = false,
+        bool hideFinishedGames = false)
     {
         _catalog = catalog.ToList();
         _metadataService = metadataService;
         _synchronousImageDecode = synchronousImageDecode;
+        _hideFinishedGames = hideFinishedGames;
 
         RefreshConsoleFilterOptions();
         UpdateMissingDepsBanner(precomputedMissingDeps, downloadToolsAsNeeded);
@@ -100,6 +104,13 @@ public partial class LibraryHomeWorkspaceView : UserControl
 
     public void ForceRefreshCards()
     {
+        _lastRenderSignature = null;
+        RenderCards();
+    }
+
+    public void SetHideFinishedGames(bool hide)
+    {
+        _hideFinishedGames = hide;
         _lastRenderSignature = null;
         RenderCards();
     }
@@ -257,7 +268,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
     private string BuildRenderSignature()
     {
         var sb = new System.Text.StringBuilder(512);
-        sb.Append(_searchQuery).Append('|').Append(_consoleFilter).Append('|').Append(_sortMode).Append('|').Append(_sortAscending ? '1' : '0').Append('|').Append(_catalog.Count);
+        sb.Append(_searchQuery).Append('|').Append(_consoleFilter).Append('|').Append(_sortMode).Append('|').Append(_sortAscending ? '1' : '0').Append('|').Append(_hideFinishedGames ? '1' : '0').Append('|').Append(_catalog.Count);
         foreach (UnifiedGameEntry g in _catalog)
         {
             long coverTicks = g.HasCoverImage && !string.IsNullOrWhiteSpace(g.CoverImagePath)
@@ -384,6 +395,10 @@ public partial class LibraryHomeWorkspaceView : UserControl
         LibraryGridScroll.IsVisible = true;
 
         IEnumerable<UnifiedGameEntry> filtered = _catalog;
+        if (_hideFinishedGames)
+        {
+            filtered = filtered.Where(g => !g.IsPlayableOnGitHub);
+        }
         if (!string.IsNullOrWhiteSpace(_consoleFilter))
         {
             filtered = filtered.Where(g => string.Equals(g.Platform, _consoleFilter, StringComparison.OrdinalIgnoreCase));

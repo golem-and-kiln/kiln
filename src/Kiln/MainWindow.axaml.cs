@@ -633,6 +633,7 @@ public partial class MainWindow : Window
         };
         AppSettingsWorkspaceHost.SettingsChanged += () =>
         {
+            LibraryHomeWorkspaceHost.SetHideFinishedGames(_workspaceRegistry.GetHideFinishedGames());
             BindActiveWorkspace();
             WriteAiContextIfInteractive();
         };
@@ -1053,7 +1054,8 @@ public partial class MainWindow : Window
             _cachedMissingDeps,
             cfg.DownloadToolsAsNeeded,
             forceRebuild: forceCardRebuild,
-            synchronousImageDecode: _isHeadlessOrTest);
+            synchronousImageDecode: _isHeadlessOrTest,
+            hideFinishedGames: cfg.HideFinishedGames);
 
         if (refreshDetailHost && _selectedUnifiedGame is not null)
         {
@@ -3491,28 +3493,78 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Settings DownloadToolsAsNeeded checkbox did not persist true.");
             }
 
-            AppSettingsWorkspaceHost.SelectSection(Views.AppSettingsWorkspaceView.SectionScanning);
-            if (!string.Equals(AppSettingsWorkspaceHost.ActiveSectionId, Views.AppSettingsWorkspaceView.SectionScanning, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("Settings TOC section switch to 'scanning' failed.");
-            }
-            AppSettingsWorkspaceHost.SelectSection(Views.AppSettingsWorkspaceView.SectionSnapshots);
-            if (!string.Equals(AppSettingsWorkspaceHost.ActiveSectionId, Views.AppSettingsWorkspaceView.SectionSnapshots, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("Settings TOC section switch to 'snapshots' failed.");
-            }
-            int origSnapshotDays = _workspaceRegistry.GetModSnapshotStalenessDays();
+            bool origHideFinished = _workspaceRegistry.GetHideFinishedGames();
             try
             {
-                AppSettingsWorkspaceHost.SetSnapshotReminderDays(7);
-                if (AppSettingsWorkspaceHost.SnapshotReminderDays != 7 || _workspaceRegistry.GetModSnapshotStalenessDays() != 7)
+                AppSettingsWorkspaceHost.SetHideFinishedGames(true);
+                UpdateLayout();
+                if (!AppSettingsWorkspaceHost.IsHideFinishedGamesEnabled || !_workspaceRegistry.GetHideFinishedGames())
                 {
-                    throw new InvalidOperationException("Settings Snapshots reminder days did not persist.");
+                    throw new InvalidOperationException("Settings HideFinishedGames checkbox did not persist true.");
+                }
+                int expectedVisible = _unifiedGames.Count(g => !g.IsPlayableOnGitHub);
+                if (LibraryHomeWorkspaceHost.RenderedCardCount != expectedVisible)
+                {
+                    throw new InvalidOperationException($"HideFinishedGames=true should render {expectedVisible} non-finished card(s), got {LibraryHomeWorkspaceHost.RenderedCardCount}.");
+                }
+                AppSettingsWorkspaceHost.SetHideFinishedGames(false);
+                UpdateLayout();
+                if (AppSettingsWorkspaceHost.IsHideFinishedGamesEnabled || _workspaceRegistry.GetHideFinishedGames())
+                {
+                    throw new InvalidOperationException("Settings HideFinishedGames checkbox did not persist false.");
+                }
+                if (LibraryHomeWorkspaceHost.RenderedCardCount != _unifiedGames.Count)
+                {
+                    throw new InvalidOperationException($"HideFinishedGames=false should render {_unifiedGames.Count} card(s), got {LibraryHomeWorkspaceHost.RenderedCardCount}.");
                 }
             }
             finally
             {
-                AppSettingsWorkspaceHost.SetSnapshotReminderDays(origSnapshotDays);
+                AppSettingsWorkspaceHost.SetHideFinishedGames(origHideFinished);
+            }
+
+            // Verify GameMetadataService hot-reloads external edits and falls back across image extensions
+            string tempMetaRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"kiln_meta_hotreload_{Guid.NewGuid():N}");
+            try
+            {
+                string tempUserData = System.IO.Path.Combine(tempMetaRoot, "userdata");
+                string tempMedia = System.IO.Path.Combine(tempUserData, "media");
+                Directory.CreateDirectory(tempMedia);
+                var tempMetaSvc = new GameMetadataService(tempMetaRoot);
+                File.WriteAllText(
+                    tempMetaSvc.MetadataFilePath,
+                    """{"SchemaVersion":1,"Games":{"test-game":{"GameKey":"test-game","HeroFileName":"test-game_hero.png"}}}""");
+                GameMetadataRecord? firstMeta = tempMetaSvc.Get("test-game");
+                if (!string.Equals(firstMeta?.HeroFileName, "test-game_hero.png", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("GameMetadataService initial load failed.");
+                }
+                string fallbackHeroPath = System.IO.Path.Combine(tempMedia, "test-game_hero.jpg");
+                File.WriteAllBytes(fallbackHeroPath, [0xFF, 0xD8, 0xFF, 0xE0]);
+                if (!string.Equals(tempMetaSvc.ResolveMediaPath("test-game_hero.png"), fallbackHeroPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("GameMetadataService ResolveMediaPath sibling extension fallback failed.");
+                }
+                System.Threading.Thread.Sleep(25);
+                File.WriteAllText(
+                    tempMetaSvc.MetadataFilePath,
+                    """{"SchemaVersion":1,"Games":{"test-game":{"GameKey":"test-game","HeroFileName":"test-game_hero.jpg"}}}""");
+                File.SetLastWriteTimeUtc(tempMetaSvc.MetadataFilePath, DateTime.UtcNow.AddSeconds(2));
+                GameMetadataRecord? reloadedMeta = tempMetaSvc.Get("test-game");
+                if (!string.Equals(reloadedMeta?.HeroFileName, "test-game_hero.jpg", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("GameMetadataService did not hot-reload external game_metadata.json edit.");
+                }
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempMetaRoot)) Directory.Delete(tempMetaRoot, recursive: true); } catch { }
+            }
+
+            AppSettingsWorkspaceHost.SelectSection(Views.AppSettingsWorkspaceView.SectionScanning);
+            if (!string.Equals(AppSettingsWorkspaceHost.ActiveSectionId, Views.AppSettingsWorkspaceView.SectionScanning, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Settings TOC section switch to 'scanning' failed.");
             }
             AppSettingsWorkspaceHost.SelectSection(Views.AppSettingsWorkspaceView.SectionBugReports);
             if (!string.Equals(AppSettingsWorkspaceHost.ActiveSectionId, Views.AppSettingsWorkspaceView.SectionBugReports, StringComparison.Ordinal)

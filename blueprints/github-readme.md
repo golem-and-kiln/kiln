@@ -68,7 +68,7 @@ Once `.github/cover.jpg` has been made, use a GitHub-safe centered 2-column `<ta
 >
 > -[SheeshFr](https://github.com/sheeshfr)
 
----
+<p align="center"><img src=".github/hero.jpg" alt="<Game Title> Banner" width="100%" /></p>
 
 ## Kiln Decomp Progress
 
@@ -104,6 +104,7 @@ This repository contains **no copyrighted game assets, retail ROMs/ISOs, retail 
    - `Kiln\userdata\media\<game-key>_cover.jpg` (+ `CoverFileName` / `CoverIsCustom: true` in `game_metadata.json`, clearing stale thumbs).
    - `Golem\GolemData\artwork\<game-id>\cover.jpg` (+ `cover_source.txt` containing the exact `coverUrl`).
 5. Replace any `<h1>` text title with the centered 2-column `<table>` placing `<img src=".github/cover.jpg" alt="<Title>" width="240" />` on the left and the 2×2 badges, `Vibe coded by SheeshFr`, Golem logo, and **`Play it on Golem`** on the right.
+6. **Hero Banner (`.github/hero.jpg`):** Follow [miniature-game-artwork.md](miniature-game-artwork.md) to create a panoramic (`~2:1` to `3.1:1`) miniature remake of an actual in-game screenshot with zero UI/HUD/text, save to `.github/hero.jpg`, add `"heroUrl"` in `golem_catalog.json`, and place `<p align="center"><img src=".github/hero.jpg" alt="<Game Title> Banner" width="100%" /></p>` directly between the `-SheeshFr` author quote block and `## Kiln Decomp Progress` (**no `---` divider** between the banner and `## Kiln Decomp Progress`).
 
 ### 2. 2×2 Progress & Status Badges
 Status labels stay 100% aligned across Kiln, GitHub topics/badges/releases, and Golem:

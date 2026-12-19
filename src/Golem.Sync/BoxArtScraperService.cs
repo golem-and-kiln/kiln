@@ -409,6 +409,16 @@ public static class BoxArtScraperService
         return candidates;
     }
 
+    public static async Task<(byte[] Bytes, string Extension, string SourceLabel)?> TryFetchExplicitArtworkAsync(
+        string? explicitUrl,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(explicitUrl)) return null;
+        var img = await TryDownloadImageAsync(explicitUrl.Trim(), ct).ConfigureAwait(false);
+        if (img is null) return null;
+        return (img.Value.Bytes, img.Value.Extension, "Catalog Manifest");
+    }
+
     public static async Task<(byte[] Bytes, string Extension, string SourceLabel)?> TryFetchCoverAsync(
         string platform,
         string displayTitle,

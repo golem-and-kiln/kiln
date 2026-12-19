@@ -1753,8 +1753,6 @@ public static class ModWorkspaceService
 
         project.LastSnapshotId = id;
         project.LastSnapshotUtc = nowUtc;
-        project.StalenessDismissedUtc = null;
-        project.StalenessDismissedFingerprint = null;
         SaveModProject(registry, project);
 
         return manifest;
@@ -1978,70 +1976,6 @@ public static class ModWorkspaceService
         }
 
         return (deleted, reclaimed);
-    }
-
-    public static string BuildStalenessFingerprint(ModDiffSummary diff)
-        => $"{diff.AddedCount}|{diff.ModifiedCount}|{diff.DeletedCount}|{diff.TotalChangedBytes}|{diff.LatestEditUtc?.Ticks ?? 0}";
-
-    public static ModStalenessInfo CheckStaleness(
-        ModProjectEntry project,
-        ModDiffSummary diff,
-        int thresholdDays)
-    {
-        if (thresholdDays <= 0) thresholdDays = 3;
-        if (diff.IsVanillaMissing || diff.IsModdedMissing || diff.TotalChangedCount == 0)
-        {
-            return new ModStalenessInfo();
-        }
-
-        if (!string.IsNullOrWhiteSpace(project.StalenessDismissedFingerprint))
-        {
-            if (string.Equals(project.StalenessDismissedFingerprint, BuildStalenessFingerprint(diff), StringComparison.Ordinal))
-            {
-                return new ModStalenessInfo();
-            }
-        }
-        else if (DateTime.TryParse(project.StalenessDismissedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dismissedUtc)
-            && (diff.LatestEditUtc is null || diff.LatestEditUtc <= dismissedUtc))
-        {
-            return new ModStalenessInfo();
-        }
-
-        DateTime referenceTime = DateTime.UtcNow;
-        bool hasRef = false;
-        if (DateTime.TryParse(project.LastSnapshotUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime snapUtc))
-        {
-            referenceTime = snapUtc;
-            hasRef = true;
-        }
-        else if (DateTime.TryParse(project.AddedAtUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime addedUtc))
-        {
-            referenceTime = addedUtc;
-            hasRef = true;
-        }
-
-        if (!hasRef)
-        {
-            return new ModStalenessInfo();
-        }
-
-        double days = (DateTime.UtcNow - referenceTime).TotalDays;
-        if (days < thresholdDays)
-        {
-            return new ModStalenessInfo();
-        }
-
-        int wholeDays = Math.Max(thresholdDays, (int)Math.Floor(days));
-        string msg = string.IsNullOrWhiteSpace(project.LastSnapshotUtc)
-            ? $"{diff.TotalChangedCount} modified file(s) with no snapshot yet ({wholeDays}+ days idle)."
-            : $"{diff.TotalChangedCount} modified file(s) since your last snapshot ({wholeDays} day(s) ago).";
-        return new ModStalenessInfo
-        {
-            IsStale = true,
-            DaysSinceLastSnapshot = wholeDays,
-            ChangedCount = diff.TotalChangedCount,
-            Message = msg
-        };
     }
 
     #endregion
@@ -3284,43 +3218,6 @@ public static class ModWorkspaceService
             if (afterDisable[0].Enabled || !afterDisable[1].Enabled)
             {
                 throw new InvalidOperationException("SetSiloedModEnabled did not persist disabled_folders in settings.json.");
-            }
-
-            // Test 10: Dismissing staleness stays suppressed across arbitrary days until a change occurs
-            DateTime oldTime = DateTime.UtcNow.AddDays(-30);
-            var staleDiff = new ModDiffSummary
-            {
-                AddedCount = 2,
-                ModifiedCount = 1,
-                DeletedCount = 0,
-                TotalChangedCount = 3,
-                TotalChangedBytes = 4096,
-                LatestEditUtc = oldTime.AddDays(-1)
-            };
-            var staleProj = new ModProjectEntry
-            {
-                Id = "staleness_test",
-                Title = "Staleness Test",
-                AddedAtUtc = oldTime.ToString("O"),
-                StalenessDismissedUtc = oldTime.ToString("O"),
-                StalenessDismissedFingerprint = BuildStalenessFingerprint(staleDiff)
-            };
-            if (CheckStaleness(staleProj, staleDiff, thresholdDays: 3).IsStale)
-            {
-                throw new InvalidOperationException("CheckStaleness should remain dismissed indefinitely while diff is unchanged.");
-            }
-            var changedDiff = new ModDiffSummary
-            {
-                AddedCount = 3,
-                ModifiedCount = 1,
-                DeletedCount = 0,
-                TotalChangedCount = 4,
-                TotalChangedBytes = 5120,
-                LatestEditUtc = DateTime.UtcNow
-            };
-            if (!CheckStaleness(staleProj, changedDiff, thresholdDays: 3).IsStale)
-            {
-                throw new InvalidOperationException("CheckStaleness should re-trigger once a new change occurs after dismiss.");
             }
         }
         finally

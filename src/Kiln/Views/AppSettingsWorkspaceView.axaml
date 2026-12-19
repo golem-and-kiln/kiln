@@ -57,20 +57,6 @@
           </StackPanel>
         </Button>
 
-        <Button x:Name="TocSnapshotsBtn"
-                Classes="settingsTocBtn"
-                Tag="snapshots"
-                Click="OnTocSectionClicked">
-          <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-            <PathIcon x:Name="TocSnapshotsIcon"
-                      Width="14"
-                      Height="14"
-                      Foreground="#71717A"
-                      Data="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z" />
-            <TextBlock Text="Snapshots" VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
-
         <Button x:Name="TocBugReportsBtn"
                 Classes="settingsTocBtn"
                 Tag="bugreports"
@@ -235,6 +221,29 @@
                   Padding="20,4">
             <StackPanel>
               <Grid ColumnDefinitions="*,Auto" Margin="0,14">
+                <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,20,0" VerticalAlignment="Center">
+                  <TextBlock Text="Hide finished games"
+                             FontSize="13.5"
+                             FontWeight="SemiBold"
+                             Foreground="#F4F4F5" />
+                  <TextBlock Text="Hide games marked as Finished (gold star) from your Home library grid so you can focus on active ports."
+                             FontSize="11.5"
+                             Foreground="#94A3B8"
+                             LineHeight="17"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+                <CheckBox x:Name="HideFinishedGamesCheckBox"
+                          Grid.Column="1"
+                          IsChecked="False"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Right"
+                          Cursor="Hand"
+                          IsCheckedChanged="OnHideFinishedGamesChanged" />
+              </Grid>
+
+              <Border Height="1" Background="#222634" />
+
+              <Grid ColumnDefinitions="*,Auto" Margin="0,14">
                 <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,18,0" VerticalAlignment="Center">
                   <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <TextBlock Text="SteamGridDB API Key"
@@ -375,67 +384,7 @@
           </Border>
         </StackPanel>
 
-        <!-- Section 3: Snapshots -->
-        <StackPanel x:Name="SnapshotsSection" Spacing="10">
-          <StackPanel Orientation="Horizontal" Spacing="9" Margin="4,0,4,0">
-            <PathIcon Width="17"
-                      Height="17"
-                      Foreground="#3B82F6"
-                      Data="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z" />
-            <TextBlock Text="Snapshots"
-                       FontSize="15.5"
-                       FontWeight="Bold"
-                       Foreground="#F8FAFC"
-                       VerticalAlignment="Center" />
-          </StackPanel>
-
-          <Border Background="#13151D"
-                  BorderBrush="#252834"
-                  BorderThickness="1"
-                  CornerRadius="12"
-                  Padding="20,4">
-            <Grid ColumnDefinitions="*,Auto" Margin="0,14">
-              <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,20,0" VerticalAlignment="Center">
-                <TextBlock Text="Remind after (days)"
-                           FontSize="13.5"
-                           FontWeight="SemiBold"
-                           Foreground="#F4F4F5" />
-                <TextBlock Text="Remind you to log a fresh mod snapshot after this many days of unsaved changes (1–365 days)."
-                           FontSize="11.5"
-                           Foreground="#94A3B8"
-                           LineHeight="17"
-                           TextWrapping="Wrap" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBox x:Name="SnapshotReminderDaysBox"
-                         Width="58"
-                         Text="3"
-                         Background="#0D0F14"
-                         Foreground="#F8FAFC"
-                         BorderBrush="#272A35"
-                         CornerRadius="6"
-                         FontSize="12"
-                         Padding="8,5"
-                         MinHeight="30"
-                         VerticalAlignment="Center" />
-                <TextBlock Text="days"
-                           FontSize="12"
-                           Foreground="#94A3B8"
-                           VerticalAlignment="Center" />
-                <Button x:Name="SaveSnapshotReminderDaysBtn"
-                        Classes="secondaryPillBtn"
-                        Content="Save"
-                        MinHeight="30"
-                        Padding="12,5"
-                        FontSize="11.5"
-                        VerticalAlignment="Center"
-                        Click="OnSaveSnapshotReminderDaysClicked" />
-              </StackPanel>
-            </Grid>
-          </Border>
-        </StackPanel>
-
-        <!-- Section 4: Bug Reports Archive -->
+        <!-- Section 3: Bug Reports Archive -->
         <StackPanel x:Name="BugReportsSection" Spacing="10">
           <StackPanel Orientation="Horizontal" Spacing="9" Margin="4,0,4,0">
             <PathIcon Width="17"

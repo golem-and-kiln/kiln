@@ -19,9 +19,9 @@ public sealed class GolemWorkspaceConfig
     public List<CommunityPortEntry> CommunityPorts { get; set; } = [];
     public List<ModProjectEntry> ModProjects { get; set; } = [];
     public string? LastModParentFolder { get; set; }
-    public int ModSnapshotStalenessDays { get; set; } = 3;
     public string? LlmNotes { get; set; }
     public bool PinCustomToolchainFirst { get; set; } = false;
+    public bool HideFinishedGames { get; set; } = false;
     public List<CustomToolchainItem> CustomToolchainItems { get; set; } = [];
     public string? SteamGridDbApiKey { get; set; }
     public HandheldSyncSettings HandheldSync { get; set; } = new();

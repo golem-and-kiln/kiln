@@ -2,58 +2,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DecompObserver.Views.ModDetailWorkspaceView">
   <Panel>
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
 
-      <!-- Row 0: Staleness Reminder Banner -->
-      <Border x:Name="StalenessBannerBorder"
-              Grid.Row="0"
-              IsVisible="False"
-              Background="#2B1E0A"
-              BorderBrush="#D97706"
-              BorderThickness="1"
-              CornerRadius="8"
-              Margin="0,0,0,10"
-              Padding="14,9">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock x:Name="StalenessBannerText"
-                     Grid.Column="0"
-                     Text=""
-                     FontSize="12"
-                     FontWeight="SemiBold"
-                     Foreground="#FDE68A"
-                     TextWrapping="Wrap"
-                     VerticalAlignment="Center"
-                     Margin="0,0,12,0" />
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-            <Button Classes="primaryPillBtn"
-                    Background="#92400E"
-                    BorderBrush="#F59E0B"
-                    Content="Log Snapshot"
-                    MinHeight="28"
-                    Padding="10,3"
-                    FontSize="11"
-                    Click="OnLogSnapshotClicked" />
-            <Button Classes="secondaryPillBtn"
-                    BorderBrush="#D97706"
-                    Foreground="#FDE68A"
-                    Content="Replace Old &amp; Snapshot"
-                    MinHeight="28"
-                    Padding="10,3"
-                    FontSize="11"
-                    Click="OnConsolidateSnapshotsClicked" />
-            <Button Classes="secondaryPillBtn"
-                    Content="Dismiss"
-                    MinHeight="28"
-                    Padding="10,3"
-                    FontSize="11"
-                    ToolTip.Tip="Dismiss until you make another change"
-                    Click="OnDismissStalenessClicked" />
-          </StackPanel>
-        </Grid>
-      </Border>
-
-      <!-- Row 1: Header Card -->
-      <Border Grid.Row="1"
+      <!-- Row 0: Header Card -->
+      <Border Grid.Row="0"
               Background="#13151D"
               BorderBrush="#252834"
               BorderThickness="1"
@@ -131,7 +83,7 @@
 
       <!-- Row 2: Community Port SDK / Recomp Workflow Banner -->
       <Border x:Name="CommunityContractBanner"
-              Grid.Row="2"
+              Grid.Row="1"
               IsVisible="False"
               Background="#0E1A22"
               BorderBrush="#1E3A4A"
@@ -182,7 +134,7 @@
       </Border>
 
       <!-- Row 3: Sub-Tab Strip -->
-      <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
           <Button x:Name="TabFilesBtn"
                   Classes="platformTabBtn"
@@ -219,7 +171,7 @@
       </Grid>
 
       <!-- Row 4: Tab Panels -->
-      <Panel Grid.Row="4">
+      <Panel Grid.Row="3">
 
         <!-- Tab 1: Changed Files, Favorites & Inline Text Editor -->
         <Grid x:Name="FilesTabPanel" ColumnDefinitions="360,*">
