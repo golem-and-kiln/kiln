@@ -518,15 +518,16 @@ void DrawFocusHighlightRect(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float rounding
     if (!dl) return;
     GolemOverlay_MarkCustomFocusDrawn();
     const float s = std::max(0.5f, scale);
-    const float r_inner = rounding + 1.0f * s;
-    const float r_outer = rounding + 3.0f * s;
+    const float border_t = std::max(2.0f, 2.6f * s);
+    const float half_t = border_t * 0.5f;
+    ImVec2 b0(p0.x + half_t, p0.y + half_t);
+    ImVec2 b1(p1.x - half_t, p1.y - half_t);
+    float b_rnd = std::max(0.0f, rounding - half_t);
     dl->AddRectFilled(p0, p1, IM_COL32(56, 189, 248, 28), rounding);
-    dl->AddRect(ImVec2(p0.x - 3.0f * s, p0.y - 3.0f * s),
-                ImVec2(p1.x + 3.0f * s, p1.y + 3.0f * s),
-                IM_COL32(56, 189, 248, 95), r_outer, 0, std::max(2.0f, 3.5f * s));
-    dl->AddRect(ImVec2(p0.x - 1.0f * s, p0.y - 1.0f * s),
-                ImVec2(p1.x + 1.0f * s, p1.y + 1.0f * s),
-                IM_COL32(56, 189, 248, 255), r_inner, 0, std::max(1.5f, 2.4f * s));
+    dl->AddRect(ImVec2(p0.x - 0.5f * s, p0.y - 0.5f * s),
+                ImVec2(p1.x + 0.5f * s, p1.y + 0.5f * s),
+                IM_COL32(56, 189, 248, 68), rounding + 0.5f * s, 0, std::max(1.5f, 2.2f * s));
+    dl->AddRect(b0, b1, IM_COL32(56, 189, 248, 255), b_rnd, 0, border_t);
 }
 
 bool BeginCard(const char* id, const char* title, const char* subtitle, GolemIcon icon) {
