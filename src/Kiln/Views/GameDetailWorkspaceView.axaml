@@ -461,7 +461,7 @@
                   <StackPanel Grid.Column="2" Spacing="4">
                     <TextBlock Text="Card Label" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" />
                     <TextBox x:Name="MetaCardLabelBox"
-                             Watermark="e.g. In-Progress (blank = auto)"
+                             Watermark="e.g. Playable (blank = auto)"
                              Background="#0D0F14"
                              Foreground="#F8FAFC"
                              BorderBrush="#272A35"

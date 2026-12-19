@@ -6,6 +6,7 @@ using Avalonia;
 using DecompObserver.Models;
 using DecompObserver.Platforms;
 using DecompObserver.Services;
+using Golem.Sync;
 
 namespace DecompObserver;
 
@@ -66,6 +67,7 @@ public static class Program
         string? linkToolIdArg = null;
         string? linkToolPathArg = null;
         string? exportDecompArg = null;
+        string? packReleaseArg = null;
         string? titleArg = null;
         string? outFileArg = null;
         bool noManifestArg = false;
@@ -146,6 +148,9 @@ public static class Program
                 case "--export-decomp" when i + 1 < args.Length:
                     exportDecompArg = args[++i];
                     break;
+                case "--pack-release" when i + 1 < args.Length:
+                    packReleaseArg = args[++i];
+                    break;
                 case "--title" when i + 1 < args.Length:
                     titleArg = args[++i];
                     break;
@@ -204,6 +209,7 @@ public static class Program
             || !string.IsNullOrWhiteSpace(addRootArg)
             || !string.IsNullOrWhiteSpace(linkToolIdArg)
             || !string.IsNullOrWhiteSpace(exportDecompArg)
+            || !string.IsNullOrWhiteSpace(packReleaseArg)
             || ensureToolchainRequested
             || !string.IsNullOrWhiteSpace(installToolArg)
             || modStatusArg
@@ -234,7 +240,8 @@ public static class Program
                 ensureToolchainArg,
                 installToolArg,
                 includeOptionalArg,
-                forceArg);
+                forceArg,
+                packReleaseArg);
         }
 
         if (!string.IsNullOrWhiteSpace(renderPngArg) || !string.IsNullOrWhiteSpace(renderPortPngArg) || selfTestArg)
@@ -352,7 +359,8 @@ public static class Program
         string? ensureToolchainArg = null,
         string? installToolArg = null,
         bool includeOptional = false,
-        bool force = false)
+        bool force = false,
+        string? packReleaseGame = null)
     {
         var jsonOpts = new JsonSerializerOptions { WriteIndented = true };
         try
@@ -551,6 +559,98 @@ public static class Program
                     audit_passed = exportResult.Audit.Passed
                 };
             }
+            else if (!string.IsNullOrWhiteSpace(packReleaseGame))
+            {
+                var (_, records) = registry.ResolveAllProjects(hubRoot, providers);
+                string wantedSlug = PublishSanitizerService.GetGameSlug(packReleaseGame);
+                ResolvedProjectRecord? targetRec = records.FirstOrDefault(r =>
+                    string.Equals(r.Snapshot.Title, packReleaseGame, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(PublishSanitizerService.GetGameSlug(r.Snapshot.Title), wantedSlug, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(GameLibraryService.BuildGameKey(r.Snapshot.Title), packReleaseGame, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(GameLibraryService.BuildGameKey(r.Snapshot.Title), wantedSlug, StringComparison.OrdinalIgnoreCase));
+                if (targetRec is null)
+                {
+                    throw new InvalidOperationException($"Project not found for '{packReleaseGame}'.");
+                }
+
+                string? portDir = targetRec.Slots.Port;
+                if (string.IsNullOrWhiteSpace(portDir) || !Directory.Exists(portDir))
+                {
+                    string candPort = Path.Combine(hubRoot, "pc port", targetRec.Snapshot.Title);
+                    if (Directory.Exists(candPort)) portDir = candPort;
+                }
+                if (string.IsNullOrWhiteSpace(portDir) || !Directory.Exists(portDir))
+                {
+                    throw new InvalidOperationException($"PC port folder not found for '{targetRec.Snapshot.Title}'.");
+                }
+
+                PortTargetDiscovery targets = ReleaseBundlePacker.DiscoverPortTargets(portDir);
+                if (!targets.HasAnyBinary)
+                {
+                    throw new InvalidOperationException($"No runnable Windows or Linux build found in '{portDir}'.");
+                }
+
+                PortVersionInfo portVer = PortVersionService.EnsureAutoVersioned(portDir, targets);
+                string version = PortVersionService.FormatDisplay(portVer.Version);
+                string gameKey = GameLibraryService.BuildGameKey(targetRec.Snapshot.Title);
+                var metaService = new GameMetadataService(registry);
+                GameMetadataRecord? metaRec = metaService.Get(gameKey);
+                GameMetadataPayload? metaPayload = metaRec is null
+                    ? null
+                    : new GameMetadataPayload
+                    {
+                        DisplayTitle = metaRec.DisplayTitle ?? GameLibraryService.CleanDisplayTitle(targetRec.Snapshot.Title),
+                        PlatformLabel = metaRec.PlatformLabel ?? targetRec.Platform.ToUpperInvariant(),
+                        ReleaseDate = metaRec.ReleaseDate,
+                        ReleaseYear = metaRec.ReleaseYear,
+                        Developer = metaRec.Developer,
+                        Publisher = metaRec.Publisher,
+                        Genre = metaRec.Genre,
+                        Summary = metaRec.Summary,
+                        Notes = metaRec.Notes
+                    };
+                string? coverPath = metaService.ResolveMediaPath(metaRec?.CoverFileName);
+                string? heroPath = metaService.ResolveMediaPath(metaRec?.HeroFileName);
+                bool isNativePc = string.Equals(targetRec.Platform, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase);
+                string? romPath = !isNativePc ? targetRec.Slots.RetailMedia : null;
+
+                string destZip = !string.IsNullOrWhiteSpace(outFile)
+                    ? Path.GetFullPath(outFile)
+                    : Path.Combine(portDir, "releases", $"{SyncPathHelper.SlugifyGameId(targetRec.Snapshot.Title)}-{version}-win-x64.zip");
+
+                (_, ReleaseManifest packedManifest) = ReleaseBundlePacker.PackRcBundleAsync(
+                    targetRec.Snapshot.Title,
+                    targetRec.Platform,
+                    portDir,
+                    romPath,
+                    version,
+                    Environment.MachineName,
+                    destZip,
+                    includeMods: true,
+                    metadata: metaPayload,
+                    coverImagePath: coverPath,
+                    heroImagePath: heroPath,
+                    nativeExePath: targets.WindowsExePath,
+                    portVersion: portVer.Version,
+                    versionNotes: portVer.Notes,
+                    nativeGameRoot: targets.NativeGameRoot).GetAwaiter().GetResult();
+
+                long sizeBytes = File.Exists(destZip) ? new FileInfo(destZip).Length : 0;
+                payload = new
+                {
+                    ok = true,
+                    action = "pack-release",
+                    game = targetRec.Snapshot.Title,
+                    platform = targetRec.Platform,
+                    version,
+                    port_version = portVer.Version,
+                    zip_path = destZip,
+                    has_windows = !string.IsNullOrWhiteSpace(packedManifest.WindowsRelativeExe),
+                    has_linux = !string.IsNullOrWhiteSpace(packedManifest.LinuxRelativeExe),
+                    file_count = packedManifest.TotalFileCount,
+                    size_bytes = sizeBytes
+                };
+            }
             else if (modStatus)
             {
                 GolemWorkspaceConfig cfg = registry.LoadConfig();
@@ -640,7 +740,7 @@ public static class Program
             }
 
             string json = JsonSerializer.Serialize(payload, jsonOpts) + "\n";
-            if (!string.IsNullOrWhiteSpace(outFile))
+            if (!string.IsNullOrWhiteSpace(outFile) && string.IsNullOrWhiteSpace(packReleaseGame))
             {
                 string fullOut = Path.GetFullPath(outFile);
                 Directory.CreateDirectory(Path.GetDirectoryName(fullOut)!);
@@ -652,7 +752,7 @@ public static class Program
         catch (Exception ex)
         {
             string errJson = JsonSerializer.Serialize(new { ok = false, error = ex.Message }, jsonOpts) + "\n";
-            if (!string.IsNullOrWhiteSpace(outFile))
+            if (!string.IsNullOrWhiteSpace(outFile) && string.IsNullOrWhiteSpace(packReleaseGame))
             {
                 try
                 {

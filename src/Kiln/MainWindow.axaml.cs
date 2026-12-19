@@ -703,6 +703,13 @@ public partial class MainWindow : Window
         };
         LibraryHomeWorkspaceHost.SetFinishedRequested += (entry, isFinished) =>
         {
+            if (isFinished && Views.LibraryHomeWorkspaceView.IsCustomPlayableLabel(entry.CustomCardLabel))
+            {
+                GameMetadataRecord rec = _metadataService.GetOrCreate(entry.GameKey);
+                rec.CustomCardLabel = null;
+                _metadataService.SaveRecord(rec);
+                entry.Metadata = rec;
+            }
             if (PublishedWorkspaceService.SetPublishedFinished(entry.PublishedRepo, isFinished))
             {
                 PublishedWorkspaceService.RefreshPublishedStatusBadges(entry);
@@ -724,7 +731,7 @@ public partial class MainWindow : Window
             entry.Metadata = rec;
             if (PublishedWorkspaceService.IsUnifiedDecompPortRepo(entry.PublishedRepo))
             {
-                bool isPlayable = Views.LibraryHomeWorkspaceView.IsCustomInProgressLabel(rec.CustomCardLabel)
+                bool isPlayable = Views.LibraryHomeWorkspaceView.IsCustomPlayableLabel(rec.CustomCardLabel)
                     || entry.IsPlayableOnGitHub;
                 PublishedWorkspaceService.SetPublishedBadgeFlags(
                     entry.PublishedRepo,
@@ -2697,16 +2704,16 @@ public partial class MainWindow : Window
             if (LibraryHomeWorkspaceHost.ActiveSortMode != "progress" || LibraryHomeWorkspaceHost.IsSortAscending)
                 throw new InvalidOperationException("LibraryHomeWorkspaceHost progress sort should default descending.");
 
-            // Verify Progress descending order: Finished ★ (5) -> In-Progress (4) -> Mod Ready (3) -> Decomp 100% (2) -> Partial (1) -> 0% (0)
+            // Verify Progress descending order: Finished ★ (5) -> Playable (4) -> Mod Ready (3) -> Decomp 100% (2) -> Partial (1) -> 0% (0)
             var progressOrderedEntries = LibraryHomeWorkspaceHost.GetRenderedTitles()
                 .Select(t => _unifiedGames.First(g => string.Equals(g.DisplayTitle, t, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
-            int lastInProgressIdx = progressOrderedEntries.FindLastIndex(g => !g.IsPlayableOnGitHub && Views.LibraryHomeWorkspaceView.IsCustomInProgressLabel(g.CustomCardLabel));
+            int lastPlayableIdx = progressOrderedEntries.FindLastIndex(g => !g.IsPlayableOnGitHub && Views.LibraryHomeWorkspaceView.IsCustomPlayableLabel(g.CustomCardLabel));
             int firstModReadyIdx = progressOrderedEntries.FindIndex(g => !g.IsPlayableOnGitHub && !g.HasCustomCardLabel && Views.LibraryHomeWorkspaceView.IsModReadyCard(g));
-            if (lastInProgressIdx >= 0 && firstModReadyIdx >= 0 && lastInProgressIdx > firstModReadyIdx)
+            if (lastPlayableIdx >= 0 && firstModReadyIdx >= 0 && lastPlayableIdx > firstModReadyIdx)
             {
                 throw new InvalidOperationException(
-                    $"Expected all In-Progress cards before Mod Ready cards under default Progress ↓ (lastInProgress={lastInProgressIdx}, firstModReady={firstModReadyIdx}).");
+                    $"Expected all Playable cards before Mod Ready cards under default Progress ↓ (lastPlayable={lastPlayableIdx}, firstModReady={firstModReadyIdx}).");
             }
             int maxTierSeen = int.MaxValue;
             double prevProgressScore = double.MaxValue;
@@ -2933,25 +2940,25 @@ public partial class MainWindow : Window
                 }
             }
 
-            foreach (string inProgKey in new[] { "007-the-world-is-not-enough", "castlevania-legacy-of-darkness-u", "silent-hill", "king-s-field-iv" })
+            foreach (string playableKey in new[] { "007-the-world-is-not-enough", "castlevania-legacy-of-darkness-u", "silent-hill", "king-s-field-iv" })
             {
-                UnifiedGameEntry? inProgEntry = _unifiedGames.FirstOrDefault(g =>
-                    string.Equals(g.GameKey, inProgKey, StringComparison.OrdinalIgnoreCase));
-                if (inProgEntry is null || !string.Equals(inProgEntry.CustomCardLabel, "In-Progress", StringComparison.Ordinal))
+                UnifiedGameEntry? playableEntry = _unifiedGames.FirstOrDefault(g =>
+                    string.Equals(g.GameKey, playableKey, StringComparison.OrdinalIgnoreCase));
+                if (playableEntry is null || !Views.LibraryHomeWorkspaceView.IsCustomPlayableLabel(playableEntry.CustomCardLabel))
                 {
                     continue;
                 }
-                Button? inProgBtn = FindHomeCardBtn(inProgEntry.DisplayTitle);
-                List<string> inProgTexts = GetHomeCardTexts(inProgBtn);
-                bool hasCustomTextBlock = inProgBtn is not null && inProgBtn
+                Button? playableBtn = FindHomeCardBtn(playableEntry.DisplayTitle);
+                List<string> playableTexts = GetHomeCardTexts(playableBtn);
+                bool hasCustomTextBlock = playableBtn is not null && playableBtn
                     .GetVisualDescendants()
                     .OfType<TextBlock>()
                     .Any(tb => string.Equals(tb.Name, "CustomCardLabelText", StringComparison.Ordinal)
-                               && string.Equals(tb.Text, "In-Progress", StringComparison.Ordinal));
-                if (!hasCustomTextBlock || inProgTexts.Contains("Mod Ready", StringComparer.Ordinal))
+                               && string.Equals(tb.Text, "Playable", StringComparison.Ordinal));
+                if (!hasCustomTextBlock || playableTexts.Contains("Mod Ready", StringComparer.Ordinal))
                 {
                     throw new InvalidOperationException(
-                        $"Home card '{inProgEntry.DisplayTitle}' expected custom 'In-Progress' label without 'Mod Ready': [{string.Join(", ", inProgTexts)}].");
+                        $"Home card '{playableEntry.DisplayTitle}' expected custom 'Playable' label without 'Mod Ready': [{string.Join(", ", playableTexts)}].");
                 }
             }
 

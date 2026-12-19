@@ -489,7 +489,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
     internal static int GetProgressSortTier(UnifiedGameEntry entry)
     {
         if (entry.IsPlayableOnGitHub) return 5;
-        if (IsCustomInProgressLabel(entry.CustomCardLabel)) return 4;
+        if (IsCustomPlayableLabel(entry.CustomCardLabel)) return 4;
         if (IsModReadyCard(entry) || entry.HasCustomCardLabel) return 3;
         if (IsDecompFinishedForCard(entry) || entry.IsPublishedOnGitHub) return 2;
         if (entry.DecompPercent > 0.0 || entry.PcPortPercent > 0.0) return 1;
@@ -517,9 +517,10 @@ public partial class LibraryHomeWorkspaceView : UserControl
     internal static bool IsModReadyCard(UnifiedGameEntry entry)
         => IsDecompFinishedForCard(entry) && IsPcPortFinishedForCard(entry);
 
-    internal static bool IsCustomInProgressLabel(string? label)
+    internal static bool IsCustomPlayableLabel(string? label)
         => !string.IsNullOrWhiteSpace(label)
-            && string.Equals(label.Trim(), "In-Progress", StringComparison.OrdinalIgnoreCase);
+            && (string.Equals(label.Trim(), "Playable", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(label.Trim(), "In-Progress", StringComparison.OrdinalIgnoreCase));
 
     // Descending order of operations:
     // 3 = Kiln Complete (100% Kiln decompiled)
@@ -554,8 +555,9 @@ public partial class LibraryHomeWorkspaceView : UserControl
         Control statusArea;
         if (entry.HasCustomCardLabel)
         {
-            string labelText = entry.CustomCardLabel!;
-            string labelHex = IsCustomInProgressLabel(labelText) ? "#FB923C" : "#38BDF8";
+            bool isPlayableLabel = IsCustomPlayableLabel(entry.CustomCardLabel);
+            string labelText = isPlayableLabel ? "Playable" : entry.CustomCardLabel!;
+            string labelHex = isPlayableLabel ? "#FB923C" : "#38BDF8";
             var customLabelSlot = new Grid
             {
                 Width = 150.0,
@@ -1019,17 +1021,17 @@ public partial class LibraryHomeWorkspaceView : UserControl
             menu.Items.Add(new Separator());
         }
 
-        if (IsCustomInProgressLabel(entry.CustomCardLabel))
+        if (IsCustomPlayableLabel(entry.CustomCardLabel))
         {
-            var clearInProgressItem = new MenuItem { Header = "Clear 'In-Progress' Label" };
-            clearInProgressItem.Click += (_, _) => CustomCardLabelChanged?.Invoke(entry, null);
-            menu.Items.Add(clearInProgressItem);
+            var clearPlayableItem = new MenuItem { Header = "Clear 'Playable' Label" };
+            clearPlayableItem.Click += (_, _) => CustomCardLabelChanged?.Invoke(entry, null);
+            menu.Items.Add(clearPlayableItem);
         }
         else
         {
-            var setInProgressItem = new MenuItem { Header = "Set Label: In-Progress" };
-            setInProgressItem.Click += (_, _) => CustomCardLabelChanged?.Invoke(entry, "In-Progress");
-            menu.Items.Add(setInProgressItem);
+            var setPlayableItem = new MenuItem { Header = "Set Label: Playable" };
+            setPlayableItem.Click += (_, _) => CustomCardLabelChanged?.Invoke(entry, "Playable");
+            menu.Items.Add(setPlayableItem);
             if (entry.HasCustomCardLabel)
             {
                 var clearCustomItem = new MenuItem { Header = "Clear Custom Label" };

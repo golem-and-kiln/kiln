@@ -84,9 +84,14 @@ Place `golem_catalog.json` at the repo root (`UTF-8`, no BOM):
   "genre": "<Genre>",
   "summary": "<Concise factual summary>",
   "libretroSystem": "<Sony_-_PlayStation_2|Nintendo_-_Nintendo_64|Sony_-_PlayStation>",
-  "libretroName": "<No-Intro / Redump exact database title>"
+  "libretroName": "<No-Intro / Redump exact database title>",
+  "isPlayable": true,
+  "isFinished": false,
+  "pcSourceFormat": "both"
 }
 ```
+
+> **Note:** `pcSourceFormat` (`"iso"` | `"folder"` | `"both"`) is optional and used **only for native PC games** — see [PC_GAME_SOURCE_FORMATS.md](PC_GAME_SOURCE_FORMATS.md). `isPlayable`/`isFinished` mirror GitHub topics (`golem-playable` = Beta channel; `golem-finished` + `golem-playable` = Stable channel for everyone).
 
 ### GitHub Repository Metadata
 

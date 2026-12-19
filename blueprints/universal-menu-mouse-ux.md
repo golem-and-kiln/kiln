@@ -26,6 +26,7 @@ Point-and-click menu controls, retro mouse cursor, and click-to-skip intros acro
 ## Blueprint Checklist
 
 - **Point & Click Menus:** Hover over menu items with the mouse to highlight them, left-click to select, right-click to go back, and scroll the wheel to step through lists.
+- **Secondary-Axis / C-Button Scrollbars:** Text and list scroll panes (Objectives, Briefings, Dossiers, Cinematics, Manuals) often bind scrolling to secondary console buttons (`C-Up`/`C-Down`, `L2`/`R2`, or triggers) instead of D-Pad Up/Down (which may switch tabs). Wire all three for every such pane: **Right Stick Y** in Modern controller profiles (without leaking `C-Left`/`C-Right`), **mouse scroll wheel** routed to the pane's actual scroll input slots (`filter_mode`-aware), and **mouse click-and-drag on the scrollbar thumb/track** (plus click-and-hold on scroll arrows).
 - **Works With Any Control Style:** Menu mouse controls stay active whether you play with Retro N64, Twin Stick, Mouse & Keyboard, or a custom layout.
 - **Clean Retro Cursor:** Defaults every port to the canonical **N64 `12×19` retro pixel arrow** in menus and overlays (auto-hiding after 1 second of stillness or when switching to keyboard/controller), with a clean console-specific or game-specific image replacement slot for future custom cursors (currently only *King's Field IV* uses a custom cursor).
 - **Click Through Intros & Logos:** Left-click or press any key/button to breeze past opening logos, Press Start screens, and credits without breaking menus.
@@ -99,7 +100,7 @@ RT64/N64/PS2 ports keep 2D menus inside the centered `4:3` region even in `16:9`
 
 ## 3. Common Menu-Hover Traps & Fixes (Verified Against 007 TWINE Truth Oracle)
 
-When a game's menu hover/click "isn't applying", check these 11 exact failure modes we uncovered and fixed across `007 The World Is Not Enough` and `Armorines`:
+When a game's menu hover/click "isn't applying", check these 13 exact failure modes we uncovered and fixed across `007 The World Is Not Enough` and `Armorines`:
 
 1. **Wrong Selectable Bitmask / Flag Guess:**
    - *Trap:* Checking unverified `style_flags` bits (e.g. `0x04` and rejecting `0x20`) rejected 100% of TWINE's Main Menu buttons (`Start Game = 0x0880`, `Load/Save Game = 0x0C80`, centered sub-menu buttons with `0x0020`).
@@ -141,6 +142,12 @@ When a game's menu hover/click "isn't applying", check these 11 exact failure mo
      2. Whenever the cursor should be hidden (`!want_os_cursor` or `idle_hidden`), call **both** `SDL_SetCursor(blank_cursor)` and `SDL_ShowCursor(SDL_DISABLE)`, and re-assert them on `SDL_WINDOWEVENT_ENTER`, `SDL_WINDOWEVENT_FOCUS_GAINED`, and `SDL_WINDOWEVENT_RESTORED` (never trust `SDL_ShowCursor(SDL_QUERY)` alone to skip hiding).
      3. Expose `*_Cursor_HideNow()` and call it immediately on `SDL_CONTROLLERBUTTONDOWN` / `SDL_JOYBUTTONDOWN` / large stick movement (`> 12000`), as well as on startup when `GOLEM_GAMEPAD_MODE=1`.
      4. Require `abs(mx - last_mx) + abs(my - last_my) > 2 || btn != last_btn` when polling `SDL_GetMouseState` so synthetic 1–2 px jitter never wakes the cursor.
+13. **Secondary-Axis / C-Button Scrollbars Unresponsive to Right Stick, Wheel, or Click-and-Drag (Verified in 007 TWINE):**
+    - *Trap:* Menus like Objectives, Mission Briefing, Q-Branch, Dossier, and Cinematics use `StageMenu_PopulateOptionList` with scrollbar arrow sprites (`text_id = 0x00AB` C-Up, `0x00AC` C-Down) and a thumb bar (`text_id = 0x0004`, track top `entry->pos_y`, track height `entry->param_14`). When `filter_mode == 0` (e.g., Objectives/Briefing where `0x1E`/`0x1F` switch tabs!), the pane ignores D-Pad/Left-Stick Up/Down and polls **only** `C-Up` (`0x25`) / `C-Down` (`0x26`). In Modern twin-stick profiles that leave Right Stick unmapped on the N64 pad, players cannot scroll these panes with the Right Stick, and mouse wheel / thumb dragging fail if the port only injects `0x1E`/`0x1F` or ignores the `0x0004` thumb bar.
+    - *Fix:*
+      1. In Modern controller profiles, map Right Stick Y (`ry >= c_thresh` / `ry <= -c_thresh`) to `C-Up` / `C-Down` (never `C-Left` / `C-Right`) so secondary-button scrollbars respond natively to Right Stick without leaking horizontal C-buttons or affecting gameplay (where Modern FPS hooks own all stat slots).
+      2. Route mouse scroll wheel (with multi-notch carry-over) to the pane's actual scroll input slots (`0x25`/`0x26` whenever `active_filter_mode != 1` or C-scroll arrows exist), and support click-and-hold repeat on the `0x00AB`/`0x00AC` scroll arrow sprites.
+      3. Detect the scrollbar thumb (`text_id == 0x0004`, selecting the 2nd match when `lookup_mode != 0`), hit-test both thumb and track, and directly scrub the underlying container state (`IndexedContainer`: `selected_idx`, `scroll_row`, `scroll_anim_y = 0`, `scroll_pos`) while `LMB` is held — returning early during active drag so hover focus never fights the scrollbar.
 
 ---
 

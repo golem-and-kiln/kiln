@@ -139,6 +139,7 @@ public sealed class CatalogMetadataManifest
     public string? CoverUrl { get; set; }
     public bool? IsFinished { get; set; }
     public bool? IsPlayable { get; set; }
+    public string? PcSourceFormat { get; set; } // "iso" | "folder" | "both" (PC games only)
 }
 
 public sealed class CatalogGameItem

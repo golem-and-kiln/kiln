@@ -1,6 +1,6 @@
 # Community Port & Modding Workflows (`MODDING_WORKFLOW.md`)
 
-Golem supports three paths to a finished, cleanly exported mod without altering read-only retail media or mixing personal save files into distributed releases.
+Golem supports three paths to a finished, cleanly exported mod without altering read-only retail media or mixing personal save files into distributed releases. For native PC source formats (`iso` vs. `folder` vs. cross-compatible `both`), see [PC_GAME_SOURCE_FORMATS.md](PC_GAME_SOURCE_FORMATS.md).
 
 ---
 

@@ -67,6 +67,10 @@ public sealed class GameMetadataService
                 {
                     if (string.IsNullOrWhiteSpace(key) || rec is null) continue;
                     rec.GameKey = string.IsNullOrWhiteSpace(rec.GameKey) ? key : rec.GameKey;
+                    if (string.Equals(rec.CustomCardLabel?.Trim(), "In-Progress", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rec.CustomCardLabel = "Playable";
+                    }
                     normalized[key] = rec;
                 }
             }
@@ -519,6 +523,7 @@ public sealed class GameMetadataService
         Notes = src.Notes,
         WikipediaUrl = src.WikipediaUrl,
         CustomCardLabel = src.CustomCardLabel,
+        PcSourceFormat = src.PcSourceFormat,
         LastScrapedUtc = src.LastScrapedUtc
     };
 }

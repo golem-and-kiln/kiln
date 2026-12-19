@@ -509,7 +509,7 @@ public static class PublishedWorkspaceService
             {
                 bool badgeFinished = meta.BadgeFinished ?? meta.IsPlayable;
                 bool badgePlayable = meta.BadgePlayable
-                    ?? (LibraryHomeWorkspaceView.IsCustomInProgressLabel(game.CustomCardLabel) || badgeFinished);
+                    ?? (LibraryHomeWorkspaceView.IsCustomPlayableLabel(game.CustomCardLabel) || badgeFinished);
                 WriteRepoStatusBadges(
                     pubDir,
                     game.DecompPercent,
@@ -738,7 +738,7 @@ public static class PublishedWorkspaceService
 
         bool finished = repo.IsPlayable;
         bool playable = repo.BadgePlayable
-            ?? (LibraryHomeWorkspaceView.IsCustomInProgressLabel(entry.CustomCardLabel) || finished);
+            ?? (LibraryHomeWorkspaceView.IsCustomPlayableLabel(entry.CustomCardLabel) || finished);
         SetPublishedBadgeFlags(repo, playable, finished, entry.DecompPercent, entry.PcPortPercent);
     }
 

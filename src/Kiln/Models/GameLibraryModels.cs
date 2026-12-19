@@ -31,6 +31,7 @@ public sealed class GameMetadataRecord
     public string? Notes { get; set; }
     public string? WikipediaUrl { get; set; }
     public string? CustomCardLabel { get; set; }
+    public string? PcSourceFormat { get; set; } // "iso" | "folder" | "both" (PC games only)
     public string? LastScrapedUtc { get; set; }
 }
 

@@ -296,9 +296,10 @@ foreach ($dirObj in $targetDirs) {
     if (-not [string]::IsNullOrWhiteSpace($gameKey) -and $metadataGames.ContainsKey($gameKey.ToLowerInvariant())) {
         $metaRecord = $metadataGames[$gameKey.ToLowerInvariant()]
     }
-    $isInProgress = $false
+    $isPlayableLabel = $false
     if ($metaRecord -and $metaRecord.PSObject.Properties['CustomCardLabel'] -and -not [string]::IsNullOrWhiteSpace([string]$metaRecord.CustomCardLabel)) {
-        $isInProgress = ([string]$metaRecord.CustomCardLabel).Trim().Equals('In-Progress', [System.StringComparison]::OrdinalIgnoreCase)
+        $lbl = ([string]$metaRecord.CustomCardLabel).Trim()
+        $isPlayableLabel = $lbl.Equals('Playable', [System.StringComparison]::OrdinalIgnoreCase) -or $lbl.Equals('In-Progress', [System.StringComparison]::OrdinalIgnoreCase)
     }
 
     [bool]$resolvedFinished = $false
@@ -316,7 +317,7 @@ foreach ($dirObj in $targetDirs) {
     } elseif ($manifest.PSObject.Properties['badgePlayable'] -and $null -ne $manifest.badgePlayable) {
         $resolvedPlayable = [bool]$manifest.badgePlayable
     } else {
-        $resolvedPlayable = $isInProgress -or $resolvedFinished
+        $resolvedPlayable = $isPlayableLabel -or $resolvedFinished
     }
 
     # Persist badgePlayable and badgeFinished into .golem-published.json without disturbing existing keys
