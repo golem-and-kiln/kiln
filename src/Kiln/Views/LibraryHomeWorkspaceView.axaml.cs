@@ -553,7 +553,30 @@ public partial class LibraryHomeWorkspaceView : UserControl
         Control coverVisual = BuildCoverVisual(entry, accentHex);
 
         Control statusArea;
-        if (entry.HasCustomCardLabel)
+        if (entry.IsPlayableOnGitHub)
+        {
+            var finishedSlot = new Grid
+            {
+                Width = 150.0,
+                Height = 24.0,
+                Margin = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            finishedSlot.Children.Add(new TextBlock
+            {
+                Name = "FinishedLabel",
+                Text = "Finished",
+                FontSize = 13.5,
+                FontWeight = FontWeight.SemiBold,
+                LetterSpacing = 0.6,
+                LineHeight = 18,
+                Foreground = ParseBrush("#FACC15", "#FACC15"),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            statusArea = finishedSlot;
+        }
+        else if (entry.HasCustomCardLabel)
         {
             bool isPlayableLabel = IsCustomPlayableLabel(entry.CustomCardLabel);
             string labelText = isPlayableLabel ? "Playable" : entry.CustomCardLabel!;

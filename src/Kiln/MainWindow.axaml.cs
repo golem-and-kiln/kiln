@@ -2782,7 +2782,15 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException("Expected 'Kiln Complete' label on non-ModReady 100% Kiln decomp cover cards.");
             }
-            if (_unifiedGames.Any(g => Views.LibraryHomeWorkspaceView.IsModReadyCard(g) && !g.HasCustomCardLabel)
+            if (_unifiedGames.Any(g => g.IsPlayableOnGitHub)
+                && !LibraryHomeWorkspaceHost.GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .Any(tb => string.Equals(tb.Name, "FinishedLabel", StringComparison.Ordinal)
+                               && string.Equals(tb.Text, "Finished", StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException("Expected gold 'Finished' label on Finished ★ cover cards.");
+            }
+            if (_unifiedGames.Any(g => !g.IsPlayableOnGitHub && Views.LibraryHomeWorkspaceView.IsModReadyCard(g) && !g.HasCustomCardLabel)
                 && !LibraryHomeWorkspaceHost.GetVisualDescendants()
                     .OfType<TextBlock>()
                     .Any(tb => string.Equals(tb.Name, "ModReadyLabel", StringComparison.Ordinal)
@@ -2912,7 +2920,7 @@ public partial class MainWindow : Window
                         $"King's Field IV expected byte-match + holyland 100%, got byteMatch={kf4Entry.HasByteMatchReference}, port='{kf4Entry.ExternalPcPortName}', decomp={kf4Entry.DecompPercent}, pcPort={kf4Entry.PcPortPercent}.");
                 }
                 List<string> kf4Card = GetHomeCardTexts(FindHomeCardBtn(kf4Entry.DisplayTitle));
-                string expectedKf4Label = kf4Entry.CustomCardLabel ?? "Mod Ready";
+                string expectedKf4Label = kf4Entry.IsPlayableOnGitHub ? "Finished" : (kf4Entry.CustomCardLabel ?? "Mod Ready");
                 if (!kf4Card.Contains(expectedKf4Label, StringComparer.Ordinal))
                 {
                     throw new InvalidOperationException($"King's Field IV Home card missing '{expectedKf4Label}' label: [{string.Join(", ", kf4Card)}].");
@@ -2933,10 +2941,26 @@ public partial class MainWindow : Window
                         $"Silent Hill expected byte-match + Silent Hill PC 100%, got byteMatch={sh1Entry.HasByteMatchReference}, port='{sh1Entry.ExternalPcPortName}', decomp={sh1Entry.DecompPercent}, pcPort={sh1Entry.PcPortPercent}.");
                 }
                 List<string> sh1Card = GetHomeCardTexts(FindHomeCardBtn(sh1Entry.DisplayTitle));
-                string expectedSh1Label = sh1Entry.CustomCardLabel ?? "Mod Ready";
+                string expectedSh1Label = sh1Entry.IsPlayableOnGitHub ? "Finished" : (sh1Entry.CustomCardLabel ?? "Mod Ready");
                 if (!sh1Card.Contains(expectedSh1Label, StringComparer.Ordinal))
                 {
                     throw new InvalidOperationException($"Silent Hill Home card missing '{expectedSh1Label}' label: [{string.Join(", ", sh1Card)}].");
+                }
+            }
+
+            foreach (UnifiedGameEntry finishedEntry in _unifiedGames.Where(g => g.IsPlayableOnGitHub))
+            {
+                Button? finishedBtn = FindHomeCardBtn(finishedEntry.DisplayTitle);
+                List<string> finishedTexts = GetHomeCardTexts(finishedBtn);
+                bool hasFinishedTextBlock = finishedBtn is not null && finishedBtn
+                    .GetVisualDescendants()
+                    .OfType<TextBlock>()
+                    .Any(tb => string.Equals(tb.Name, "FinishedLabel", StringComparison.Ordinal)
+                               && string.Equals(tb.Text, "Finished", StringComparison.Ordinal));
+                if (!hasFinishedTextBlock || finishedTexts.Contains("Mod Ready", StringComparer.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"Home card '{finishedEntry.DisplayTitle}' expected gold 'Finished' label without 'Mod Ready': [{string.Join(", ", finishedTexts)}].");
                 }
             }
 
@@ -2944,7 +2968,7 @@ public partial class MainWindow : Window
             {
                 UnifiedGameEntry? playableEntry = _unifiedGames.FirstOrDefault(g =>
                     string.Equals(g.GameKey, playableKey, StringComparison.OrdinalIgnoreCase));
-                if (playableEntry is null || !Views.LibraryHomeWorkspaceView.IsCustomPlayableLabel(playableEntry.CustomCardLabel))
+                if (playableEntry is null || playableEntry.IsPlayableOnGitHub || !Views.LibraryHomeWorkspaceView.IsCustomPlayableLabel(playableEntry.CustomCardLabel))
                 {
                     continue;
                 }
