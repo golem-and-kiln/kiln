@@ -16,7 +16,9 @@ Every completed game repository under `golem-and-kiln` contains **exactly** thes
 
 ```text
 <repo-root>/
-├── .github/badges/        # 2x2 SVG status badges (decomp, pc-port, playable, finished)
+├── .github/
+│   ├── badges/            # 2x2 SVG status badges (decomp, pc-port, playable, finished)
+│   └── cover.jpg          # Official custom 2:3 cover (Miniatures Art Style, no trademarked logos)
 ├── .gitignore
 ├── LICENSE                # Exact GNU General Public License v3.0 (from Kiln root LICENSE)
 ├── README.md              # Canonical centered header, 2x2 SVG badges, important notice, subsystem table & legal notice
@@ -85,6 +87,7 @@ Place `golem_catalog.json` at the repo root (`UTF-8`, no BOM):
   "summary": "<Concise factual summary>",
   "libretroSystem": "<Sony_-_PlayStation_2|Nintendo_-_Nintendo_64|Sony_-_PlayStation>",
   "libretroName": "<No-Intro / Redump exact database title>",
+  "coverUrl": "https://raw.githubusercontent.com/Golem-and-Kiln/<RepoName>/main/.github/cover.jpg",
   "isPlayable": true,
   "isFinished": false,
   "pcSourceFormat": "both"
@@ -106,7 +109,7 @@ Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, E
 
 ```markdown
 <div align="center">
-  <h1><Game Title> (<PlatformTag>)</h1>
+  <p><img src=".github/cover.jpg" alt="<Game Title> (<PlatformTag>)" width="280" /></p>
   <h3>Kiln Decomp &amp; Golem PC Port</h3>
   <p>
     <img src=".github/badges/badge-decomp.svg" alt="Decomp Status" />
@@ -117,7 +120,7 @@ Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, E
   </p>
   <p>Vibe coded by <a href="https://github.com/sheeshfr"><b>SheeshFr</b></a></p>
   <p><a href="https://github.com/Golem-and-Kiln/golem"><img src="https://raw.githubusercontent.com/Golem-and-Kiln/golem/main/src/Assets/golem-logo.png" alt="Golem Logo" width="80" /></a></p>
-  <p><a href="https://github.com/Golem-and-Kiln/golem"><b>Play it via Golem NOW!</b></a></p>
+  <p><a href="https://github.com/Golem-and-Kiln/golem"><b>Play it on Golem</b></a></p>
 </div>
 
 > [!IMPORTANT]

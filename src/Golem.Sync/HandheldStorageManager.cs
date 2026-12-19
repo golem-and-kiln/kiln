@@ -1314,7 +1314,7 @@ public sealed class HandheldStorageManager
         }
     }
 
-    public string SaveArtwork(string gameId, string kind, string ext, byte[] bytes)
+    public string SaveArtwork(string gameId, string kind, string ext, byte[] bytes, string? sourceUrl = null)
     {
         string safeKind = kind.Equals("hero", StringComparison.OrdinalIgnoreCase) ? "hero" : "cover";
         string safeExt = string.IsNullOrWhiteSpace(ext) ? ".png" : (ext.StartsWith('.') ? ext.ToLowerInvariant() : "." + ext.ToLowerInvariant());
@@ -1326,6 +1326,15 @@ public sealed class HandheldStorageManager
         }
         string dest = Path.Combine(dir, $"{safeKind}{safeExt}");
         File.WriteAllBytes(dest, bytes);
+        string sourcePath = Path.Combine(dir, $"{safeKind}_source.txt");
+        if (string.IsNullOrWhiteSpace(sourceUrl))
+        {
+            try { if (File.Exists(sourcePath)) File.Delete(sourcePath); } catch { }
+        }
+        else
+        {
+            File.WriteAllText(sourcePath, sourceUrl.Trim());
+        }
         return dest;
     }
 
@@ -1335,6 +1344,22 @@ public sealed class HandheldStorageManager
         string dir = Path.Combine(ArtworkDir, SyncPathHelper.SanitizeSegment(gameId));
         if (!Directory.Exists(dir)) return null;
         return Directory.EnumerateFiles(dir, $"{safeKind}.*").FirstOrDefault();
+    }
+
+    public string? GetArtworkSourceUrl(string gameId, string kind)
+    {
+        string safeKind = kind.Equals("hero", StringComparison.OrdinalIgnoreCase) ? "hero" : "cover";
+        string sourcePath = Path.Combine(ArtworkDir, SyncPathHelper.SanitizeSegment(gameId), $"{safeKind}_source.txt");
+        if (!File.Exists(sourcePath)) return null;
+        try
+        {
+            string txt = File.ReadAllText(sourcePath).Trim();
+            return string.IsNullOrWhiteSpace(txt) ? null : txt;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public GameControlsConfig LoadOrCreateControls(
