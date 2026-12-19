@@ -122,8 +122,9 @@ Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, s
   <p><a href="https://github.com/Golem-and-Kiln/golem"><b>Play it on Golem</b></a></p>
 </div>
 
-> [!IMPORTANT]
-> **Not a Vanilla Recomp:** This is a **heavily modded PC port** built to the personal standards of [SheeshFr](https://github.com/sheeshfr), the author of all these projects. **Do not come looking for a vanilla experience.** If this game doesn't have a vanilla recomp yet and you want one, I am not going to make a vanilla PC port for you — use **[Kiln](https://github.com/Golem-and-Kiln/kiln)** to make it yourself.
+<p><img src=".github/badges/authors-note.svg" alt="Author's Note" /></p>
+
+*(Short, voice-faithful Author's Note explaining how this PC port differs from the vanilla game — bullet points for lists, blending the author's casual notes with technical specifics. Use the `> [!IMPORTANT]` "Not a Vanilla Recomp" block only as a placeholder before an Author's Note is written.)*
 
 ---
 
@@ -146,6 +147,7 @@ Rules for `README.md`:
 - List only non-empty `kiln_decomp/src/game/<subsystem>/` directories in the table.
 - Derive every file count, line count, function/symbol count, and struct/field/global count directly from the exported `kiln_decomp/docs/GUIDE.md` and `kiln_decomp/docs/progress/summary.json`.
 - Maintain the 2×2 `.github/badges/` SVG badges via `Kiln\tools\update_published_badges.ps1` (or `PublishedWorkspaceService`) and use clean UTF-8 without BOM or mojibake.
+- **Author's Note Standard (Finished / authored repos):** Replace the generic `> [!IMPORTANT]` block with a custom GitHub-purple (`#8957E5`) SVG header at `.github/badges/authors-note.svg` (since GitHub Markdown hardcodes the word `Important` on `[!IMPORTANT]`). When the user spills casual thoughts about how the port differs from vanilla, repackage them into a tight retelling that preserves their real voice and every detail they cared to share, blends in the technical oomph of the actual port/decomp changes, keeps it as short as possible, and uses **bullet points (not paragraphs)** for lists.
 
 ---
 
