@@ -110,19 +110,25 @@ Place `golem_catalog.json` at the repo root (`UTF-8`, no BOM):
 Match the exact centered HTML header, SVG badge order, attribution, Golem CTA, subsystem breakdown table, and legal notice used across `enbps2`, `evergraceps2`, and `mrfhps2`:
 
 ```markdown
-<div align="center">
-  <p><img src=".github/cover.jpg" alt="<Game Title> (<PlatformTag>)" width="280" /></p>
-  <p>
-    <img src=".github/badges/badge-decomp.svg" alt="Decomp Status" />
-    <img src=".github/badges/badge-pc-port.svg" alt="PC Port Status" />
-    <br />
-    <img src=".github/badges/badge-playable.svg" alt="Playable" />
-    <img src=".github/badges/badge-finished.svg" alt="Finished" />
-  </p>
-  <p>Vibe coded by <a href="https://github.com/sheeshfr"><b>SheeshFr</b></a></p>
-  <p><a href="https://github.com/Golem-and-Kiln/golem"><img src="https://raw.githubusercontent.com/Golem-and-Kiln/golem/main/src/Assets/golem-logo.png" alt="Golem Logo" width="80" /></a></p>
-  <p><a href="https://github.com/Golem-and-Kiln/golem"><b>Play it on Golem</b></a></p>
-</div>
+<table align="center">
+  <tr>
+    <td align="center" valign="middle">
+      <img src=".github/cover.jpg" alt="<Game Title> (<PlatformTag>)" width="240" />
+    </td>
+    <td align="center" valign="middle">
+      <p>
+        <img src=".github/badges/badge-decomp.svg" alt="Decomp Status" />
+        <img src=".github/badges/badge-pc-port.svg" alt="PC Port Status" />
+        <br />
+        <img src=".github/badges/badge-playable.svg" alt="Playable" />
+        <img src=".github/badges/badge-finished.svg" alt="Finished" />
+      </p>
+      <p>Vibe coded by <a href="https://github.com/sheeshfr"><b>SheeshFr</b></a></p>
+      <p><a href="https://github.com/Golem-and-Kiln/golem"><img src="https://raw.githubusercontent.com/Golem-and-Kiln/golem/main/src/Assets/golem-logo.png" alt="Golem Logo" width="80" /></a></p>
+      <p><a href="https://github.com/Golem-and-Kiln/golem"><b>Play it on Golem</b></a></p>
+    </td>
+  </tr>
+</table>
 
 <p align="center"><img src=".github/badges/spice-scale.svg" alt="Mostly QoL" width="680" /></p>
 

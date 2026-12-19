@@ -36,20 +36,28 @@ Before publishing, verify none of these retired elements appear anywhere in the 
 
 ## Canonical `README.md` Template
 
+Once `.github/cover.jpg` has been made, use a GitHub-safe centered 2-column `<table>` so the 2×2 badges, `Vibe coded by SheeshFr`, Golem logo, and **`Play it on Golem`** sit cleanly **to the right of the cover** (pre-cover WIP repos can stay stacked under `<h1>`):
+
 ```markdown
-<div align="center">
-  <p><img src=".github/cover.jpg" alt="<Game Title> (<PlatformTag>)" width="280" /></p>
-  <p>
-    <img src=".github/badges/badge-decomp.svg" alt="Decomp Status" />
-    <img src=".github/badges/badge-pc-port.svg" alt="PC Port Status" />
-    <br />
-    <img src=".github/badges/badge-playable.svg" alt="Playable" />
-    <img src=".github/badges/badge-finished.svg" alt="Finished" />
-  </p>
-  <p>Vibe coded by <a href="https://github.com/sheeshfr"><b>SheeshFr</b></a></p>
-  <p><a href="https://github.com/Golem-and-Kiln/golem"><img src="https://raw.githubusercontent.com/Golem-and-Kiln/golem/main/src/Assets/golem-logo.png" alt="Golem Logo" width="80" /></a></p>
-  <p><a href="https://github.com/Golem-and-Kiln/golem"><b>Play it on Golem</b></a></p>
-</div>
+<table align="center">
+  <tr>
+    <td align="center" valign="middle">
+      <img src=".github/cover.jpg" alt="<Game Title> (<PlatformTag>)" width="240" />
+    </td>
+    <td align="center" valign="middle">
+      <p>
+        <img src=".github/badges/badge-decomp.svg" alt="Decomp Status" />
+        <img src=".github/badges/badge-pc-port.svg" alt="PC Port Status" />
+        <br />
+        <img src=".github/badges/badge-playable.svg" alt="Playable" />
+        <img src=".github/badges/badge-finished.svg" alt="Finished" />
+      </p>
+      <p>Vibe coded by <a href="https://github.com/sheeshfr"><b>SheeshFr</b></a></p>
+      <p><a href="https://github.com/Golem-and-Kiln/golem"><img src="https://raw.githubusercontent.com/Golem-and-Kiln/golem/main/src/Assets/golem-logo.png" alt="Golem Logo" width="80" /></a></p>
+      <p><a href="https://github.com/Golem-and-Kiln/golem"><b>Play it on Golem</b></a></p>
+    </td>
+  </tr>
+</table>
 
 <p align="center"><img src=".github/badges/spice-scale.svg" alt="<Level Label>" width="680" /></p>
 
@@ -95,7 +103,7 @@ This repository contains **no copyrighted game assets, retail ROMs/ISOs, retail 
 4. Sync local caches:
    - `Kiln\userdata\media\<game-key>_cover.jpg` (+ `CoverFileName` / `CoverIsCustom: true` in `game_metadata.json`, clearing stale thumbs).
    - `Golem\GolemData\artwork\<game-id>\cover.jpg` (+ `cover_source.txt` containing the exact `coverUrl`).
-5. Replace any `<h1>` text title in the README header with `<p><img src=".github/cover.jpg" alt="<Title>" width="280" /></p>` and keep the CTA link text **`Play it on Golem`**.
+5. Replace any `<h1>` text title with the centered 2-column `<table>` placing `<img src=".github/cover.jpg" alt="<Title>" width="240" />` on the left and the 2×2 badges, `Vibe coded by SheeshFr`, Golem logo, and **`Play it on Golem`** on the right.
 
 ### 2. 2×2 Progress & Status Badges
 Status labels stay 100% aligned across Kiln, GitHub topics/badges/releases, and Golem:
