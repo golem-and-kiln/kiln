@@ -10,6 +10,7 @@ public sealed class SaveRevisionState
     public int Revision { get; set; }
     public int LastSyncedRevision { get; set; }
     public string CompositeSha256 { get; set; } = "";
+    public string LastSyncedCompositeSha256 { get; set; } = "";
     public string LastOrigin { get; set; } = "";
     public string UpdatedUtc { get; set; } = "";
 }
@@ -27,6 +28,13 @@ public static class SaveRevisionTracker
 {
     private static readonly object _saveLock = new();
 
+    public static bool IsMetadataOnlyFile(string relativePath)
+    {
+        string fileName = Path.GetFileName((relativePath ?? "").Replace('\\', '/'));
+        return string.Equals(fileName, "mods.json", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fileName, "mods.json.bak", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string ComputeCompositeSha256(string memcardDir)
     {
         if (string.IsNullOrWhiteSpace(memcardDir) || !Directory.Exists(memcardDir))
@@ -35,7 +43,10 @@ public static class SaveRevisionTracker
         }
 
         List<string> files = Directory.EnumerateFiles(memcardDir, "*", SearchOption.AllDirectories)
-            .OrderBy(p => SyncPathHelper.NormalizeForwardSlashes(Path.GetRelativePath(memcardDir, p)), StringComparer.OrdinalIgnoreCase)
+            .Select(p => (FullPath: p, Rel: SyncPathHelper.NormalizeForwardSlashes(Path.GetRelativePath(memcardDir, p))))
+            .Where(x => !IsMetadataOnlyFile(x.Rel))
+            .OrderBy(x => x.Rel, StringComparer.OrdinalIgnoreCase)
+            .Select(x => x.FullPath)
             .ToList();
 
         if (files.Count == 0)
@@ -112,8 +123,18 @@ public static class SaveRevisionTracker
         SaveRevisionState state = LoadState(statePath, gameId);
         string liveHash = ComputeCompositeSha256(memcardDir);
 
-        if (string.IsNullOrEmpty(liveHash) && state.Revision == 0)
+        if (string.IsNullOrEmpty(liveHash))
         {
+            if (state.Revision == 0)
+            {
+                return state;
+            }
+            if (!string.IsNullOrEmpty(state.CompositeSha256))
+            {
+                state.CompositeSha256 = "";
+                state.UpdatedUtc = DateTime.UtcNow.ToString("O");
+                SaveState(statePath, state);
+            }
             return state;
         }
 
@@ -142,6 +163,7 @@ public static class SaveRevisionTracker
         state.Revision = effectiveRev;
         state.LastSyncedRevision = effectiveRev;
         state.CompositeSha256 = liveHash;
+        state.LastSyncedCompositeSha256 = liveHash;
         state.LastOrigin = origin;
         state.UpdatedUtc = DateTime.UtcNow.ToString("O");
         SaveState(statePath, state);
@@ -178,7 +200,9 @@ public static class SaveRevisionTracker
             return SaveSyncDirection.PushToRemote;
         }
 
-        bool localUnmodifiedSinceSync = local.Revision <= local.LastSyncedRevision;
+        bool localUnmodifiedSinceSync = local.Revision <= local.LastSyncedRevision
+            && (string.IsNullOrEmpty(local.LastSyncedCompositeSha256)
+                || string.Equals(localSha, local.LastSyncedCompositeSha256, StringComparison.OrdinalIgnoreCase));
         if (remoteRevision > local.Revision && localUnmodifiedSinceSync)
         {
             return SaveSyncDirection.PullFromRemote;

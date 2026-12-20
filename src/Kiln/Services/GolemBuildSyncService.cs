@@ -2175,9 +2175,19 @@ public sealed class GolemBuildSyncService : IDisposable
                     tmpZip,
                     revState.Revision,
                     revState.LastSyncedRevision,
-                    ct).ConfigureAwait(false);
+                    ct,
+                    revState.LastSyncedCompositeSha256).ConfigureAwait(false);
 
                 SaveSyncResponse? resp = await _client.PushSavesAsync(peer.HostIp, peer.HttpPort, req.GameId, tmpZip, null, ct, peerToken).ConfigureAwait(false);
+                if (resp?.Status is SaveSyncStatus.AutoPromoted or SaveSyncStatus.Identical)
+                {
+                    SaveRevisionTracker.RecordSyncedState(
+                        loc.MemcardDir,
+                        loc.RevisionStatePath,
+                        req.GameId,
+                        Math.Max(revState.Revision, resp.EffectiveRevision),
+                        peer.Alias);
+                }
                 await _client.SendTransferStatusAsync(peer.HostIp, peer.HttpPort, new HandheldTransferStatusUpdate
                 {
                     RequestId = req.RequestId,
@@ -2414,7 +2424,8 @@ public sealed class GolemBuildSyncService : IDisposable
                 tmpZip,
                 revState.Revision,
                 revState.LastSyncedRevision,
-                ct).ConfigureAwait(false);
+                ct,
+                revState.LastSyncedCompositeSha256).ConfigureAwait(false);
 
             SaveSyncResponse? resp = await _client.PushSavesAsync(
                 target.Host,
@@ -2430,7 +2441,12 @@ public sealed class GolemBuildSyncService : IDisposable
             bool ok = status is SaveSyncStatus.AutoPromoted or SaveSyncStatus.Identical;
             if (ok)
             {
-                SaveRevisionTracker.RecordSyncedState(memcardDir, revStatePath, gameId, revState.Revision, target.Alias);
+                SaveRevisionTracker.RecordSyncedState(
+                    memcardDir,
+                    revStatePath,
+                    gameId,
+                    Math.Max(revState.Revision, resp?.EffectiveRevision ?? 0),
+                    target.Alias);
             }
             if (!isAutoSync || status != SaveSyncStatus.Identical)
             {

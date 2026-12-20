@@ -18,7 +18,8 @@ public static class SaveStagingManager
         string destZipPath,
         int saveRevision = 0,
         int baseRevision = 0,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string baseCompositeSha256 = "")
     {
         Directory.CreateDirectory(memcardDir);
         string? parent = Path.GetDirectoryName(destZipPath);
@@ -35,6 +36,7 @@ public static class SaveStagingManager
             SourceDevice = sourceDevice,
             SaveRevision = saveRevision,
             BaseRevision = baseRevision,
+            BaseCompositeSha256 = baseCompositeSha256 ?? "",
             CompositeSha256 = SaveRevisionTracker.ComputeCompositeSha256(memcardDir),
             CreatedUtc = DateTime.UtcNow
         };
@@ -146,6 +148,62 @@ public static class SaveStagingManager
         var incomingFiles = BuildFileMap(payloadDir, incomingManifest);
         var localFiles = BuildLocalFileMap(liveMemcardDir);
 
+        // Integrity verification: refuse to promote (even under forceOverwrite) if any file in the manifest is missing or corrupt.
+        if (incomingManifest?.Files is { Count: > 0 })
+        {
+            var integrityDiffs = new List<SaveFileDiff>();
+            foreach (SaveFileEntry mf in incomingManifest.Files)
+            {
+                if (string.IsNullOrWhiteSpace(mf.Sha256)) continue;
+                string rel = SyncPathHelper.NormalizeForwardSlashes(mf.RelativePath);
+                if (!incomingFiles.TryGetValue(rel, out SaveFileEntry? extracted))
+                {
+                    integrityDiffs.Add(new SaveFileDiff
+                    {
+                        RelativePath = rel,
+                        Reason = "Missing file in incoming save archive (integrity check failed)",
+                        IncomingSize = mf.SizeBytes
+                    });
+                }
+                else if (extracted.SizeBytes != mf.SizeBytes
+                         || !string.Equals(extracted.Sha256, mf.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    integrityDiffs.Add(new SaveFileDiff
+                    {
+                        RelativePath = rel,
+                        Reason = "Incoming save file failed SHA-256 / size integrity verification",
+                        IncomingWriteUtc = extracted.LastWriteUtc,
+                        IncomingSize = extracted.SizeBytes
+                    });
+                }
+            }
+
+            if (integrityDiffs.Count > 0)
+            {
+                var corruptConflict = new SaveConflictRecord
+                {
+                    ConflictId = stamp,
+                    StagingDir = stageDir,
+                    GameId = gameId,
+                    GameTitle = gameTitle,
+                    Platform = platform,
+                    SourceDevice = incomingManifest.SourceDevice ?? "Remote",
+                    ReceivedUtc = DateTime.UtcNow.ToString("O"),
+                    Summary = $"Incoming save archive failed integrity verification ({integrityDiffs.Count} file(s)). Refusing to overwrite local saves.",
+                    Diffs = integrityDiffs
+                };
+                string corruptConflictPath = Path.Combine(stageDir, ConflictFileName);
+                await File.WriteAllTextAsync(corruptConflictPath, JsonSerializer.Serialize(corruptConflict, GolemSyncDefaults.JsonOptions), ct).ConfigureAwait(false);
+                return new SaveSyncResponse
+                {
+                    Status = SaveSyncStatus.ConflictHeld,
+                    GameId = gameId,
+                    Message = corruptConflict.Summary,
+                    Conflict = corruptConflict
+                };
+            }
+        }
+
         if (incomingFiles.Count == 0 && localFiles.Count == 0)
         {
             TryDeleteDir(stageDir);
@@ -173,6 +231,7 @@ public static class SaveStagingManager
                 Status = SaveSyncStatus.AutoPromoted,
                 GameId = gameId,
                 FilesUpdated = incomingFiles.Count,
+                EffectiveRevision = Math.Max(1, syncedRev),
                 BackupDir = backupDir,
                 Message = backupDir is null
                     ? $"Force-promoted {incomingFiles.Count} save file(s) from manual push."
@@ -187,41 +246,64 @@ public static class SaveStagingManager
         bool hasLocalOnlyFile = false;
         bool hasDifferingNonMetaFile = false;
         bool hasLocalOnlyNonMetaFile = false;
+        bool hasIncomingOlderThanLocalNonMeta = false;
         bool? revisionDecision = null;
         string? revisionReason = null;
 
+        int localNonMetaCount = localFiles.Count(kv => !SaveRevisionTracker.IsMetadataOnlyFile(kv.Key));
+        string localComp = localRevisionState is not null && !string.IsNullOrEmpty(localRevisionState.CompositeSha256)
+            ? localRevisionState.CompositeSha256
+            : SaveRevisionTracker.ComputeCompositeSha256(liveMemcardDir);
+        string incComp = incomingManifest is not null && !string.IsNullOrEmpty(incomingManifest.CompositeSha256)
+            ? incomingManifest.CompositeSha256
+            : SaveRevisionTracker.ComputeCompositeSha256(payloadDir);
+        bool hasBaseHash = !string.IsNullOrWhiteSpace(incomingManifest?.BaseCompositeSha256);
+        bool baseHashMatchesLocal = hasBaseHash
+            && !string.IsNullOrEmpty(localComp)
+            && string.Equals(incomingManifest!.BaseCompositeSha256, localComp, StringComparison.OrdinalIgnoreCase);
+
         if (incomingManifest is not null && incomingManifest.SaveRevision > 0 && localRevisionState is not null)
         {
-            string localComp = !string.IsNullOrEmpty(localRevisionState.CompositeSha256)
-                ? localRevisionState.CompositeSha256
-                : SaveRevisionTracker.ComputeCompositeSha256(liveMemcardDir);
-            string incComp = !string.IsNullOrEmpty(incomingManifest.CompositeSha256)
-                ? incomingManifest.CompositeSha256
-                : SaveRevisionTracker.ComputeCompositeSha256(payloadDir);
-
             if (!string.IsNullOrEmpty(localComp) && !string.IsNullOrEmpty(incComp)
                 && string.Equals(localComp, incComp, StringComparison.OrdinalIgnoreCase))
             {
+                int effectiveRev = Math.Max(localRevisionState.Revision, incomingManifest.SaveRevision);
                 if (!string.IsNullOrWhiteSpace(localRevisionStatePath))
                 {
-                    SaveRevisionTracker.RecordSyncedState(liveMemcardDir, localRevisionStatePath, gameId, Math.Max(localRevisionState.Revision, incomingManifest.SaveRevision), incomingOrigin);
+                    SaveRevisionTracker.RecordSyncedState(liveMemcardDir, localRevisionStatePath, gameId, effectiveRev, incomingOrigin);
                 }
                 TryDeleteDir(stageDir);
                 return new SaveSyncResponse
                 {
                     Status = SaveSyncStatus.Identical,
                     GameId = gameId,
-                    Message = $"Saves already match (r{localRevisionState.Revision})."
+                    EffectiveRevision = effectiveRev,
+                    Message = $"Saves already match (r{effectiveRev})."
                 };
             }
 
-            bool localUnmodifiedSinceSync = localRevisionState.Revision <= localRevisionState.LastSyncedRevision;
-            if (localFiles.Count == 0
-                || (incomingManifest.SaveRevision > localRevisionState.Revision
-                    && (localUnmodifiedSinceSync || incomingManifest.BaseRevision >= localRevisionState.Revision)))
+            bool localUnmodifiedSinceSync = localRevisionState.Revision <= localRevisionState.LastSyncedRevision
+                && (string.IsNullOrEmpty(localRevisionState.LastSyncedCompositeSha256)
+                    || string.Equals(localComp, localRevisionState.LastSyncedCompositeSha256, StringComparison.OrdinalIgnoreCase));
+
+            if (localNonMetaCount == 0)
             {
                 revisionDecision = true;
-                revisionReason = $"Incoming save revision r{incomingManifest.SaveRevision} supersedes local r{localRevisionState.Revision}";
+                revisionReason = "No existing local save data — promoting incoming saves";
+            }
+            else if (localUnmodifiedSinceSync && baseHashMatchesLocal)
+            {
+                revisionDecision = true;
+                revisionReason = $"Incoming save revision r{incomingManifest.SaveRevision} fast-forwards local r{localRevisionState.Revision} (verified base hash)";
+            }
+            else if (localUnmodifiedSinceSync
+                     && !hasBaseHash
+                     && incomingManifest.SaveRevision > localRevisionState.Revision
+                     && incomingManifest.BaseRevision > 0
+                     && incomingManifest.BaseRevision <= localRevisionState.Revision)
+            {
+                revisionDecision = true;
+                revisionReason = $"Incoming save revision r{incomingManifest.SaveRevision} supersedes unmodified local r{localRevisionState.Revision}";
             }
             else if (localRevisionState.Revision > incomingManifest.SaveRevision
                      && incomingManifest.SaveRevision <= localRevisionState.LastSyncedRevision)
@@ -232,7 +314,7 @@ public static class SaveStagingManager
             else
             {
                 revisionDecision = false;
-                revisionReason = $"Concurrent offline edits (local r{localRevisionState.Revision}, incoming r{incomingManifest.SaveRevision})";
+                revisionReason = $"Diverged save histories (local r{localRevisionState.Revision}, incoming r{incomingManifest.SaveRevision}, base r{incomingManifest.BaseRevision})";
             }
         }
 
@@ -274,11 +356,17 @@ public static class SaveStagingManager
                 {
                     allIdentical = false;
                     hasDifferingSharedFile = true;
-                    if (!IsMetadataOnlyFile(rel))
+                    bool isMeta = SaveRevisionTracker.IsMetadataOnlyFile(rel);
+                    if (!isMeta)
                     {
                         hasDifferingNonMetaFile = true;
                     }
                     bool strictlyNewer = inc.LastWriteUtc > loc.LastWriteUtc.AddSeconds(2);
+                    bool incomingOlder = loc.LastWriteUtc > inc.LastWriteUtc.AddSeconds(2);
+                    if (!isMeta && incomingOlder)
+                    {
+                        hasIncomingOlderThanLocalNonMeta = true;
+                    }
                     if (!strictlyNewer)
                     {
                         safeToAutoPromote = false;
@@ -288,7 +376,7 @@ public static class SaveStagingManager
                         RelativePath = rel,
                         Reason = strictlyNewer
                             ? "Incoming is strictly newer"
-                            : loc.LastWriteUtc > inc.LastWriteUtc.AddSeconds(2)
+                            : incomingOlder
                                 ? "Local save is newer than incoming"
                                 : "Files differ with near-equal timestamps",
                         LocalWriteUtc = loc.LastWriteUtc,
@@ -305,7 +393,7 @@ public static class SaveStagingManager
                 {
                     allIdentical = false;
                     hasLocalOnlyFile = true;
-                    if (!IsMetadataOnlyFile(kv.Key))
+                    if (!SaveRevisionTracker.IsMetadataOnlyFile(kv.Key))
                     {
                         hasLocalOnlyNonMetaFile = true;
                     }
@@ -328,6 +416,7 @@ public static class SaveStagingManager
             {
                 Status = SaveSyncStatus.Identical,
                 GameId = gameId,
+                EffectiveRevision = Math.Max(localRevisionState?.Revision ?? 0, incomingManifest?.SaveRevision ?? 0),
                 Message = "Saves already match (identical SHA-256)."
             };
         }
@@ -355,9 +444,15 @@ public static class SaveStagingManager
             safeToAutoPromote = false;
             revisionReason = "Incoming N64 Controller Pak appears empty compared to populated local save";
         }
-        else if (localFiles.Count > 0
+        else if (hasIncomingOlderThanLocalNonMeta && !allLocalDifferingPaksBlank)
+        {
+            safeToAutoPromote = false;
+            revisionReason = "Incoming save file(s) are older than local saves — refusing to auto-overwrite newer local progress";
+        }
+        else if (localNonMetaCount > 0
                  && incomingManifest is not null
                  && incomingManifest.BaseRevision == 0
+                 && !baseHashMatchesLocal
                  && localRevisionState is not null
                  && localRevisionState.Revision > 0
                  && !allLocalDifferingPaksBlank)
@@ -370,10 +465,11 @@ public static class SaveStagingManager
         {
             string? backupDir = localFiles.Count > 0 ? BackupDirectory(liveMemcardDir, backupRoot, stamp) : null;
             PromoteFiles(payloadDir, liveMemcardDir, incomingFiles);
-            int syncedRev = incomingManifest?.SaveRevision ?? (localRevisionState?.Revision ?? 0) + 1;
+            int syncedRev = Math.Max(localRevisionState?.Revision ?? 0, incomingManifest?.SaveRevision ?? ((localRevisionState?.Revision ?? 0) + 1));
+            syncedRev = Math.Max(1, syncedRev);
             if (!string.IsNullOrWhiteSpace(localRevisionStatePath))
             {
-                SaveRevisionTracker.RecordSyncedState(liveMemcardDir, localRevisionStatePath, gameId, Math.Max(1, syncedRev), incomingOrigin);
+                SaveRevisionTracker.RecordSyncedState(liveMemcardDir, localRevisionStatePath, gameId, syncedRev, incomingOrigin);
             }
             TryDeleteDir(stageDir);
             return new SaveSyncResponse
@@ -381,6 +477,7 @@ public static class SaveStagingManager
                 Status = SaveSyncStatus.AutoPromoted,
                 GameId = gameId,
                 FilesUpdated = incomingFiles.Count,
+                EffectiveRevision = syncedRev,
                 BackupDir = backupDir,
                 Message = revisionReason is not null
                     ? $"{revisionReason} — promoted {incomingFiles.Count} save file(s)."
@@ -551,8 +648,13 @@ public static class SaveStagingManager
             string dest = SyncPathHelper.GetSafeSubPath(backupDir, rel);
             string? parent = Path.GetDirectoryName(dest);
             if (!string.IsNullOrWhiteSpace(parent)) Directory.CreateDirectory(parent);
+            long srcLen = new FileInfo(file).Length;
             File.Copy(file, dest, overwrite: true);
             File.SetLastWriteTimeUtc(dest, File.GetLastWriteTimeUtc(file));
+            if (!File.Exists(dest) || new FileInfo(dest).Length != srcLen)
+            {
+                throw new IOException($"Save backup verification failed for '{rel}'. Aborting promotion to protect local saves.");
+            }
         }
         return backupDir;
     }
@@ -566,19 +668,37 @@ public static class SaveStagingManager
             string dest = SyncPathHelper.GetSafeSubPath(liveMemcardDir, kv.Key);
             string? parent = Path.GetDirectoryName(dest);
             if (!string.IsNullOrWhiteSpace(parent)) Directory.CreateDirectory(parent);
-            File.Copy(src, dest, overwrite: true);
-            if (kv.Value.LastWriteUtc.Year >= 1980)
+            string tmpPath = $"{dest}.golem_tmp_{Guid.NewGuid():N}";
+            try
             {
-                File.SetLastWriteTimeUtc(dest, kv.Value.LastWriteUtc);
+                using (var srcFs = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var dstFs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    srcFs.CopyTo(dstFs);
+                    dstFs.Flush(flushToDisk: true);
+                }
+
+                if (!string.IsNullOrWhiteSpace(kv.Value.Sha256))
+                {
+                    string writtenSha = SyncPathHelper.ComputeSha256(tmpPath);
+                    if (!string.Equals(writtenSha, kv.Value.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new IOException($"Staged write verification failed for '{kv.Key}' (SHA-256 mismatch).");
+                    }
+                }
+
+                File.Move(tmpPath, dest, overwrite: true);
+                if (kv.Value.LastWriteUtc.Year >= 1980)
+                {
+                    File.SetLastWriteTimeUtc(dest, kv.Value.LastWriteUtc);
+                }
+            }
+            catch
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                throw;
             }
         }
-    }
-
-    private static bool IsMetadataOnlyFile(string relativePath)
-    {
-        string fileName = Path.GetFileName((relativePath ?? "").Replace('\\', '/'));
-        return string.Equals(fileName, "mods.json", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(fileName, "mods.json.bak", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsGolemControllerPak(string path, out bool hasPayloadData)
@@ -641,7 +761,7 @@ public static class SaveStagingManager
         bool sawDifferingNonMeta = false;
         foreach (KeyValuePair<string, SaveFileEntry> kv in localFiles)
         {
-            if (IsMetadataOnlyFile(kv.Key)) continue;
+            if (SaveRevisionTracker.IsMetadataOnlyFile(kv.Key)) continue;
             if (!incomingFiles.TryGetValue(kv.Key, out SaveFileEntry? inc)) return false;
             if (string.Equals(inc.Sha256, kv.Value.Sha256, StringComparison.OrdinalIgnoreCase)) continue;
             sawDifferingNonMeta = true;

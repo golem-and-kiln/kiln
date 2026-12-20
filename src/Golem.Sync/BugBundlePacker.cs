@@ -27,6 +27,7 @@ public sealed class ActiveLaunchSessionRecord
     public string? HostShutdownReason { get; set; }
     public string? HostShutdownUtc { get; set; }
     public double? SessionDurationSeconds { get; set; }
+    public long? LogStartOffset { get; set; }
 }
 
 public static class BugBundlePacker
@@ -642,13 +643,95 @@ public static class BugBundlePacker
         return hasHardCrashArtifact || hasFatalLogSignature;
     }
 
-    public static string ReadLogTailForSession(HandheldStorageManager storage, string gameId, int maxBytes = 64 * 1024)
+    public static string ExtractSessionLogSlice(string? rawLog, DateTime? sessionStartedUtc = null)
+    {
+        if (string.IsNullOrEmpty(rawLog)) return "";
+        string normalized = rawLog.Replace("\r\n", "\n");
+        string[] lines = normalized.Split('\n');
+
+        int lastStartIdx = -1;
+        int matchedStartIdx = -1;
+        DateTime? cutoffUtc = sessionStartedUtc?.ToUniversalTime().AddSeconds(-5);
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (!line.StartsWith("=== Session Start ", StringComparison.Ordinal)) continue;
+            lastStartIdx = i;
+
+            if (cutoffUtc.HasValue)
+            {
+                const string prefix = "=== Session Start ";
+                int restStart = prefix.Length;
+                int pipeIdx = line.IndexOf('|', restStart);
+                string tsPart = (pipeIdx > restStart ? line[restStart..pipeIdx] : line[restStart..]).Trim();
+                if (DateTime.TryParse(
+                        tsPart,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
+                        out DateTime parsedTs)
+                    && parsedTs >= cutoffUtc.Value)
+                {
+                    matchedStartIdx = i;
+                }
+            }
+        }
+
+        if (cutoffUtc.HasValue)
+        {
+            if (matchedStartIdx >= 0)
+            {
+                return string.Join('\n', lines[matchedStartIdx..]);
+            }
+            // All session markers found were older than this session — never bleed prior-session crashes forward.
+            if (lastStartIdx >= 0)
+            {
+                return "";
+            }
+            return normalized;
+        }
+
+        if (lastStartIdx >= 0)
+        {
+            return string.Join('\n', lines[lastStartIdx..]);
+        }
+        return normalized;
+    }
+
+    public static string ReadLogTailForSession(
+        HandheldStorageManager storage,
+        string gameId,
+        int maxBytes = 64 * 1024,
+        long? sessionStartOffset = null,
+        DateTime? sessionStartedUtc = null)
     {
         try
         {
             string logPath = storage.GetGameLogPath(gameId);
             if (!File.Exists(logPath)) return "";
-            return ReadTail(logPath, maxBytes);
+
+            string raw;
+            if (sessionStartOffset.HasValue && sessionStartOffset.Value >= 0)
+            {
+                var fi = new FileInfo(logPath);
+                if (fi.Length <= sessionStartOffset.Value)
+                {
+                    return "";
+                }
+                long seekPos = Math.Max(sessionStartOffset.Value, fi.Length - maxBytes);
+                int toRead = (int)Math.Min(fi.Length - seekPos, maxBytes);
+                using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                fs.Seek(seekPos, SeekOrigin.Begin);
+                byte[] buf = new byte[toRead];
+                int read = fs.Read(buf, 0, buf.Length);
+                raw = Encoding.UTF8.GetString(buf, 0, read);
+            }
+            else
+            {
+                raw = ReadTail(logPath, maxBytes);
+            }
+
+            return ExtractSessionLogSlice(raw, sessionStartedUtc);
         }
         catch
         {

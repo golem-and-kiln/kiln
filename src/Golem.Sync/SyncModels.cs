@@ -320,6 +320,7 @@ public sealed class SaveManifest
     public string SourceDevice { get; set; } = "";
     public int SaveRevision { get; set; }
     public int BaseRevision { get; set; }
+    public string BaseCompositeSha256 { get; set; } = "";
     public string CompositeSha256 { get; set; } = "";
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public List<SaveFileEntry> Files { get; set; } = [];
@@ -370,6 +371,7 @@ public sealed class SaveSyncResponse
     public string GameId { get; set; } = "";
     public string Message { get; set; } = "";
     public int FilesUpdated { get; set; }
+    public int EffectiveRevision { get; set; }
     public string? BackupDir { get; set; }
     public SaveConflictRecord? Conflict { get; set; }
 }

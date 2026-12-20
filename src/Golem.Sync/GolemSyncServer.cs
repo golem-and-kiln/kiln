@@ -445,7 +445,8 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
                 tmpZip,
                 revState.Revision,
                 revState.LastSyncedRevision,
-                ct).ConfigureAwait(false);
+                ct,
+                revState.LastSyncedCompositeSha256).ConfigureAwait(false);
 
             byte[] bytes = await File.ReadAllBytesAsync(tmpZip, ct).ConfigureAwait(false);
             try { File.Delete(tmpZip); } catch { }
@@ -780,7 +781,8 @@ public sealed class GolemSyncServer : IAsyncDisposable, IDisposable
                     tmpZip,
                     revState.Revision,
                     revState.LastSyncedRevision,
-                    ct).ConfigureAwait(false);
+                    ct,
+                    revState.LastSyncedCompositeSha256).ConfigureAwait(false);
 
                 byte[] bytes = await File.ReadAllBytesAsync(tmpZip, ct).ConfigureAwait(false);
                 return Results.File(bytes, "application/zip", $"{gameId}_saves.zip");
