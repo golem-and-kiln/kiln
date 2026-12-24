@@ -11,6 +11,7 @@
 - **`N64Recomp.exe`** & **`RSPRecomp.exe`** (`toolchain/n64/n64recomp/build/`): map identified `libultra`/SDK symbols to `librecomp` `_recomp` OS hooks (`[patches] ignored` where replaced by `librecomp`, plus all ROM overlays for `recomp_overlays.inl`), and recompile custom RSP microcodes such as Factor 5 **MusyX** (`RSPRecomp` -> `RspUcodeFunc` registered via `recomp::rsp::set_callbacks`).
 - **Renderer Bridge (`ultramodern::renderer::RendererContext`):** subclass wired to `RT64::Application` (`send_dl`, `update_screen`, `update_config` syncing `display.api`, resolution scale, MSAA, widescreen/aspect ratio, refresh rate, and SDL2 Win32 `HWND`).
 - **Read-Only ROM Policy:** Load retail `.z64`/`.v64`/`.n64` read-only via `recomp::set_rom_contents` at runtime (byteswapping `.v64`/`.n64` -> `.z64` in RAM). Never leave retail ROM files inside `pc port/`.
+- **64-Bit `gpr` Sign-Extension for KSEG0 Pointers (*Castlevania LoD*):** N64Recomp's `MEM_W`/`MEM_H` macros compute `rdram + (int64_t)ctx->rN + 0x80000000`, assuming every 32-bit KSEG0 address (`0x80xxxxxx`) is **sign-extended** to `0xFFFFFFFF80xxxxxx`. Always pass guest addresses and 32-bit args into `recomp_context` via `static_cast<gpr>(static_cast<int32_t>(val))` — **never** `static_cast<gpr>(val)` on a `uint32_t`, which zero-extends and segfaults immediately at `rdram + 0x100xxxxxx` (`0xC0000005`).
 
 ---
 

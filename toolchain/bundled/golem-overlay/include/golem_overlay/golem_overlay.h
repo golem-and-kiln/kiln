@@ -42,3 +42,34 @@ void GolemOverlay_PushToast(GolemOverlayState& st, const char* text, uint32_t no
 
 /* Notify the overlay frame that the currently focused widget consumes Left D-Pad input (e.g. a secondary horizontal button or slider). */
 void GolemOverlay_NotifyFocusedItemConsumesLeft();
+
+/* Process-wide recursive lock & RAII context scope for Dear ImGui.
+ * Dear ImGui's GImGui pointer is process-global (not thread_local), so any port with a
+ * secondary ImGuiContext on a render/present thread MUST hold GolemImGuiContextScope
+ * across CreateContext/DestroyContext/SetCurrentContext, all ImGui calls, AND all
+ * backend resource helpers (ImGui_ImplVulkan_AddTexture, ImGui_ImplVulkan_RemoveTexture,
+ * ImGui_ImplDX12_*, etc.). Keep GPU fence/idle waits outside the scope. */
+struct ImGuiContext;
+void GolemOverlay_LockImGui(void);
+void GolemOverlay_UnlockImGui(void);
+ImGuiContext* GolemOverlay_SwapImGuiContext(ImGuiContext* ctx);
+bool GolemOverlay_HasBoundRendererBackend(const ImGuiContext* expected_ctx);
+
+struct GolemImGuiContextScope {
+    ImGuiContext* prev = nullptr;
+    bool bind = false;
+    explicit GolemImGuiContextScope(ImGuiContext* ctx, bool bind_ctx = true) : bind(bind_ctx) {
+        GolemOverlay_LockImGui();
+        if (bind) {
+            prev = GolemOverlay_SwapImGuiContext(ctx);
+        }
+    }
+    ~GolemImGuiContextScope() {
+        if (bind) {
+            GolemOverlay_SwapImGuiContext(prev);
+        }
+        GolemOverlay_UnlockImGui();
+    }
+    GolemImGuiContextScope(const GolemImGuiContextScope&) = delete;
+    GolemImGuiContextScope& operator=(const GolemImGuiContextScope&) = delete;
+};

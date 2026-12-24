@@ -17,7 +17,13 @@ public static class FullRunPromptService
         public int NamedFns { get; set; }
         public int GameMatchedFns { get; set; }
         public int GameTotalFns { get; set; }
+        public long StudioCodeBytes { get; set; }
+        public int EngineQuarantinedFns { get; set; }
+        public long EngineQuarantinedCodeBytes { get; set; }
         public int SdkQuarantinedFns { get; set; }
+        public long SdkCodeBytes { get; set; }
+        public long FullBinaryCodeBytes => StudioCodeBytes + EngineQuarantinedCodeBytes + SdkCodeBytes;
+        public bool HasEngineQuarantine => EngineQuarantinedFns > 0 || EngineQuarantinedCodeBytes > 0;
         public int ClangCleanFiles { get; set; }
         public int ClangTotalFiles { get; set; }
         public int LintFindings { get; set; }
@@ -75,7 +81,7 @@ public static class FullRunPromptService
         return Directory.GetCurrentDirectory();
     }
 
-    private static string ResolveKilnExePath(string kilnRoot) => Path.Combine(kilnRoot, "Kiln.exe");
+    private static string ResolveKilnExePath(string kilnRoot) => Path.Combine(kilnRoot, OperatingSystem.IsWindows() ? "Kiln.exe" : "Kiln");
 
     private static string ResolveExportDir(string kilnRoot, string semanticDir, string title)
     {
@@ -154,6 +160,9 @@ public static class FullRunPromptService
                 snap.SemanticFns = TryGetJsonInt(measures, "semantic_verified_functions");
                 snap.TotalFns = TryGetJsonInt(measures, "total_functions");
                 snap.NamedFns = TryGetJsonInt(measures, "named_functions");
+                snap.StudioCodeBytes = TryGetJsonLong(measures, "total_code");
+                snap.EngineQuarantinedFns = TryGetJsonInt(measures, "engine_quarantined_functions");
+                snap.EngineQuarantinedCodeBytes = TryGetJsonLong(measures, "engine_quarantined_code");
                 snap.OracleVerifiedFns = TryGetJsonInt(measures, "oracle_verified_functions");
                 snap.OracleShadowFns = TryGetJsonInt(measures, "oracle_shadow_functions");
                 snap.OracleTraceOnlyFns = TryGetJsonInt(measures, "oracle_trace_only_functions");
@@ -163,6 +172,8 @@ public static class FullRunPromptService
 
             if (root.TryGetProperty("categories", out JsonElement categories) && categories.ValueKind == JsonValueKind.Array)
             {
+                int catEngineFns = 0;
+                long catEngineBytes = 0;
                 foreach (JsonElement cat in categories.EnumerateArray())
                 {
                     if (cat.ValueKind != JsonValueKind.Object) continue;
@@ -175,11 +186,30 @@ public static class FullRunPromptService
                     {
                         snap.GameMatchedFns = TryGetJsonInt(catMeasures, "matched_functions");
                         snap.GameTotalFns = TryGetJsonInt(catMeasures, "total_functions");
+                        if (snap.StudioCodeBytes <= 0)
+                        {
+                            snap.StudioCodeBytes = TryGetJsonLong(catMeasures, "total_code");
+                        }
+                    }
+                    else if (string.Equals(catId, "engine", StringComparison.OrdinalIgnoreCase)
+                             || string.Equals(catId, "middleware", StringComparison.OrdinalIgnoreCase))
+                    {
+                        catEngineFns += TryGetJsonInt(catMeasures, "total_functions");
+                        catEngineBytes += TryGetJsonLong(catMeasures, "total_code");
                     }
                     else
                     {
                         snap.SdkQuarantinedFns += TryGetJsonInt(catMeasures, "total_functions");
+                        snap.SdkCodeBytes += TryGetJsonLong(catMeasures, "total_code");
                     }
+                }
+                if (catEngineFns > 0)
+                {
+                    snap.EngineQuarantinedFns = catEngineFns;
+                }
+                if (catEngineBytes > 0)
+                {
+                    snap.EngineQuarantinedCodeBytes = catEngineBytes;
                 }
             }
 
@@ -227,6 +257,33 @@ public static class FullRunPromptService
         return 0;
     }
 
+    private static long TryGetJsonLong(JsonElement obj, string propName)
+    {
+        if (obj.TryGetProperty(propName, out JsonElement val))
+        {
+            if (val.ValueKind == JsonValueKind.Number && val.TryGetInt64(out long l)) return l;
+            if (val.ValueKind == JsonValueKind.Number && val.TryGetDouble(out double d)) return (long)Math.Round(d);
+        }
+        return 0;
+    }
+
+    private static string FormatCodeSizeCompact(long bytes)
+    {
+        if (bytes >= 1024L * 1024L * 1024L)
+        {
+            return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.00} GB";
+        }
+        if (bytes >= 1024L * 1024L)
+        {
+            return $"{bytes / (1024.0 * 1024.0):0.0} MB";
+        }
+        if (bytes >= 1024L)
+        {
+            return $"{bytes / 1024.0:0} KB";
+        }
+        return $"{bytes} B";
+    }
+
     private static double TryGetJsonDouble(JsonElement obj, string propName)
     {
         if (obj.TryGetProperty(propName, out JsonElement val) && val.ValueKind == JsonValueKind.Number && val.TryGetDouble(out double d))
@@ -268,9 +325,27 @@ public static class FullRunPromptService
         string initHeadersScript = Path.Combine(scriptsDir, "init_clean_headers.py");
         string guestLayoutScript = Path.Combine(scriptsDir, "guest_layout_gen.py");
         string bridgeGenScript = Path.Combine(scriptsDir, "semantic_bridge_gen.py");
+        string engineSuiteDir = Path.Combine(kilnRoot, "toolchain", "bundled", "engine-quarantine-suite");
+        string quarantineScript = Path.Combine(engineSuiteDir, "engine_quarantine.py");
+        string classRebuilderScript = Path.Combine(engineSuiteDir, "cpp_class_rebuilder.py");
+        string ppcFnpackScript = Path.Combine(engineSuiteDir, "ppc_fnpack.py");
+        string pspInspectorScript = Path.Combine(kilnRoot, "toolchain", "bundled", "psp-intake", "psp_umd_inspector.py");
+        string psvitaInspectorScript = Path.Combine(kilnRoot, "toolchain", "bundled", "psvita-intake", "psvita_pkg_inspector.py");
+        string wiiuInspectorScript = Path.Combine(kilnRoot, "toolchain", "bundled", "wiiu-intake", "wiiu_rpx_inspector.py");
 
         DecompTelemetrySnapshot? telemetry = TryReadDecompTelemetry(decompDir);
         bool isResuming = telemetry?.IsResuming == true;
+        bool isPsp = string.Equals(platformId, PlatformIds.Psp, StringComparison.OrdinalIgnoreCase);
+        bool isPsVita = string.Equals(platformId, PlatformIds.PsVita, StringComparison.OrdinalIgnoreCase);
+        bool isWiiU = string.Equals(platformId, PlatformIds.WiiU, StringComparison.OrdinalIgnoreCase);
+        long studioBytes = telemetry?.StudioCodeBytes > 0 ? telemetry.StudioCodeBytes : snapshot.TotalCodeBytes;
+        long quarantinedBytes = telemetry is { HasSummaryJson: true }
+            ? (telemetry.EngineQuarantinedCodeBytes + telemetry.SdkCodeBytes)
+            : (snapshot.Appraisal?.SdkCodeBytes ?? 0);
+        long fullBinaryBytes = studioBytes > 0 && quarantinedBytes > 0 ? studioBytes + quarantinedBytes : 0;
+        bool hasLargeQuarantine = fullBinaryBytes > studioBytes
+            && (quarantinedBytes >= studioBytes || quarantinedBytes >= 1024L * 1024L);
+        bool isEngineQuarantinedMode = isWiiU || telemetry?.HasEngineQuarantine == true || hasLargeQuarantine;
         string elfSuffix = !string.IsNullOrWhiteSpace(telemetry?.ElfName) ? $", {telemetry.ElfName}" : "";
 
         var sb = new StringBuilder();
@@ -304,6 +379,14 @@ public static class FullRunPromptService
             sb.AppendLine($"- **Incremental Verify Script:** `{telemetry.VerifyIncrementalPath}`");
         }
         sb.AppendLine($"- **Current Decomp Progress:** {DescribeCurrentDecompState(snapshot)}");
+        if (hasLargeQuarantine)
+        {
+            long studioFnsCount = telemetry?.GameTotalFns > 0
+                ? telemetry.GameTotalFns
+                : (snapshot.Appraisal?.GameFunctions ?? 0);
+            string fnsLabel = studioFnsCount > 0 ? $"~{studioFnsCount:N0} studio gameplay fns — " : "";
+            sb.AppendLine($"- **Studio Decomp Scope (Black Box Code):** **`{FormatCodeSizeCompact(studioBytes)} / {FormatCodeSizeCompact(fullBinaryBytes)}`** ({fnsLabel}{FormatCodeSizeCompact(quarantinedBytes)} of stock engine / middleware / SDK code is quarantined; **lift ONLY the studio gameplay slice**, never rewrite stock UE3/PhysX/Scaleform/Wwise/Bink/SDK code)");
+        }
         if (telemetry?.HasSummaryJson == true)
         {
             var fnParts = new List<string>
@@ -316,6 +399,10 @@ public static class FullRunPromptService
                 fnParts.Add($"game={telemetry.GameMatchedFns}/{telemetry.GameTotalFns} ({remaining} remaining)");
             }
             fnParts.Add($"named={telemetry.NamedFns}/{telemetry.TotalFns}");
+            if (telemetry.EngineQuarantinedFns > 0)
+            {
+                fnParts.Add($"engine_quarantined={telemetry.EngineQuarantinedFns}");
+            }
             if (telemetry.SdkQuarantinedFns > 0)
             {
                 fnParts.Add($"sdk_quarantined={telemetry.SdkQuarantinedFns}");
@@ -391,26 +478,66 @@ public static class FullRunPromptService
         {
             sb.AppendLine("   - **NO `sdk/ee_sdk.h` IN HEADERS:** Never `#include \"sdk/ee_sdk.h\"` in any `.h` file (K&R `()` declarations break `semantic_bridge.h` / `stage4_oracle_adapters.c` under `-Werror`). Include `\"sdk/ee_sdk.h\"` ONLY inside `.c` files wrapped in `#if defined(__clang__)` / `#pragma clang diagnostic push` / `#pragma clang diagnostic ignored \"-Wdeprecated-non-prototype\"` / `#endif ... #pragma clang diagnostic pop`.");
         }
-        if (platformId is PlatformIds.Ps2 or PlatformIds.N64 or PlatformIds.Ps1)
+        if (platformId is PlatformIds.Ps2 or PlatformIds.N64 or PlatformIds.Ps1 or PlatformIds.Psp or PlatformIds.PsVita or PlatformIds.WiiU)
         {
             sb.AppendLine("7. **64-Bit Host vs. 32-Bit Guest Shadow Law:**");
             sb.AppendLine("   - Mark pure scalar functions `\"shadow_pure\"` and flat pointer-free-struct void/scalar functions `\"shadow_struct\"` (never pad eligible pure/flat-struct functions as `\"trace_only\"`).");
             sb.AppendLine("   - Mark ALL pointer-returning, pointer/vtable-bearing-struct, nested-pointer-deref, and variadic functions `\"trace_only\"`, and **omit `\"...\"`** from `args[]` in `semantic_overrides.json`.");
+            if (isWiiU)
+            {
+                sb.AppendLine("   - **Wii U Big-Endian Espresso PPC:** Wii U guest memory is 32-bit **big-endian** PowerPC running on a 64-bit little-endian host — always use `_Static_assert`-checked `*_wiiu_layouts.h` offsets and compare against the oracle via `semantic_bridge_gen.py --platform wiiu` / live `DT_HOOK` shadow hooks.");
+            }
+        }
+        if (isEngineQuarantinedMode)
+        {
+            string scopeRatioText = hasLargeQuarantine
+                ? $"`{FormatCodeSizeCompact(studioBytes)} / {FormatCodeSizeCompact(fullBinaryBytes)}`"
+                : "the studio gameplay slice";
+            int qItemNum = (platformId is PlatformIds.Ps2 or PlatformIds.N64 or PlatformIds.Ps1 or PlatformIds.Psp or PlatformIds.PsVita or PlatformIds.WiiU) ? 8 : 7;
+            sb.AppendLine($"{qItemNum}. **3-Tier Engine & Middleware Quarantine Law:**");
+            sb.AppendLine($"   - Never waste effort decompiling stock engine (`UE3`/`UE4` `U*`/`A*`/`F*`/`T*`) or third-party middleware (`PhysX`, `Scaleform GFx`, `Wwise`, `Bink`, `Havok`, `CRIWARE`, `STL`/console SDK). Classify and quarantine them via `engine_quarantine.py` (`engine_quarantined`, `middleware_quarantined`, `sdk_quarantined`, `crt_quarantined`), let the read-only Truth Oracle (`recomp/src/`) keep executing them untouched, and spend 100% of clean C99 authoring strictly on {scopeRatioText}.");
         }
         sb.AppendLine();
 
         sb.AppendLine("## Stages 0–5 Execution & Mandatory Verification Gates");
-        sb.AppendLine("1. **Stage 0 — Intake & Truth Oracle:** Extract/identify sections cleanly (retail media strictly read-only) and build/verify the untouched Truth Oracle baseline (`recomp/src/`).");
-        sb.AppendLine("2. **Stage 1 — Symbols & SDK Quarantine:** Recover `config/symbol_addrs.txt` and quarantine standard vendor SDK/CRT routines.");
-        sb.AppendLine($"3. **Stage 2 — Types, Structs & Globals:** Run `python \"{initHeadersScript}\" --platform {platformId} --repo \"{decompDir}\"` + `python \"{guestLayoutScript}\" --audit \"{decompDir}\"` to complete the Phase 1 shared typed skeleton in `decomp/include/types/` (with 32-bit `*_layouts.h`) and `config/symbol_addrs.txt`.");
-        sb.AppendLine($"4. **Stage 3 — Clean Studio C99:** Lift gameplay modules bottom-up in 5–10 function batches (or isolated parallel waves with central integration). Compile all game units with `-std=gnu99 -O2 -Wall -Wextra -Werror` and run `python \"{verifyScript}\" --repo \"{decompDir}\" --strict` + `python \"{guestLayoutScript}\" --audit \"{decompDir}\"` after **every** wave/batch.");
-        if (!string.IsNullOrWhiteSpace(telemetry?.VerifyIncrementalPath))
+        if (isEngineQuarantinedMode)
         {
-            sb.AppendLine($"5. **Stage 4 — Oracle Verify & Incremental Wave Gate:** Keep `recomp/` strictly read-only, register overrides and populate `\"headers\"` in `semantic_overrides.json`, regenerate `semantic_bridge.h`/`semantic_bridge.c` + shadow harness via `python \"{bridgeGenScript}\" --platform {platformId} --manifest \"{Path.Combine(decompDir, "config", "semantic_overrides.json")}\" --emit-harness`, compile/run with `-DVERIFY_SEMANTIC=1 -DSEMANTIC_BRIDGE_INCLUDE_HEADERS=1` (zero `-include` workarounds; `build/semantic_verify_report.json` with genuine runtime `shadow_fns > 0`, `shadow_calls > 0`, `0` mismatches), and pass `--strict --require-shadow`. **After every wave**, run `powershell -ExecutionPolicy Bypass -File \"{telemetry.VerifyIncrementalPath}\"` and require `ALL_VERIFY_PASS` (`lint=0`, `ptr_cast=0`, `wave_structs=0`, `shadow_mismatches=0`, `Kiln.exe --status-json` exit `0`) before starting the next wave.");
+            string scopeDesc = hasLargeQuarantine
+                ? $" (`{FormatCodeSizeCompact(studioBytes)} / {FormatCodeSizeCompact(fullBinaryBytes)}`)"
+                : "";
+            string stage0ToolNote = isWiiU
+                ? $" Use `python \"{wiiuInspectorScript}\"` to inspect the `.rpx`/`.wua` and export Green Hills symbols,"
+                : isPsp
+                    ? $" Use `python \"{pspInspectorScript}\"` to inspect the `.cso`/`.iso` (and `--decompress-iso` when a recompiler needs raw `.iso`),"
+                    : isPsVita
+                        ? $" Use `python \"{psvitaInspectorScript}\"` to inspect the `.zip`/`.vpk` package, DLC, NoNpDrm status, and `eboot.bin`/`.suprx` modules,"
+                        : "";
+            sb.AppendLine($"1. **Stage 0 — Intake & Truth Oracle:** Extract/identify sections cleanly (retail media strictly read-only).{stage0ToolNote} and build/verify the untouched Truth Oracle baseline (`recomp/src/`).");
+            sb.AppendLine($"2. **Stage 1 — Symbols & 3-Tier Engine/SDK Quarantine:** Run `python \"{quarantineScript}\" --repo \"{decompDir}\"` to separate Studio Game Code from stock Engine, Middleware, and SDK/CRT (`config/quarantine_manifest.json` + `docs/subsystem_breakdown.md`), shrinking the target to the true studio gameplay slice{scopeDesc}.");
+            sb.AppendLine($"3. **Stage 2 — Class Map, Types & Structs:** Run `python \"{classRebuilderScript}\" --repo \"{decompDir}\" --only-studio --emit-docs` to build the leaf-first C++ class roadmap (`docs/class_map.json`, `docs/studio_classes.md`), then run `python \"{initHeadersScript}\" --platform {platformId} --repo \"{decompDir}\"` + `python \"{guestLayoutScript}\" --audit \"{decompDir}\"` to complete the Phase 1 shared typed skeleton in `decomp/include/types/` (with 32-bit `*_layouts.h`) and `config/symbol_addrs.txt`.");
+            if (isWiiU)
+            {
+                sb.AppendLine($"4. **Stage 3 — Clean Studio C99 (Leaf-First PPC Bundles):** Lift studio classes bottom-up in 5–10 function batches. Extract focused per-class PowerPC oracle bundles + `DT_HOOK` stubs via `python \"{ppcFnpackScript}\" --repo \"{decompDir}\" --class <ClassName> --limit 8` (never dump raw multi-hundred-MB `recomp/src/` into context). Compile all game units with `-std=gnu99 -O2 -Wall -Wextra -Werror` and run `python \"{verifyScript}\" --platform {platformId} --repo \"{decompDir}\" --strict` + `python \"{guestLayoutScript}\" --audit \"{decompDir}\"` after **every** batch.");
+            }
+            else
+            {
+                sb.AppendLine($"4. **Stage 3 — Clean Studio C99 (Studio Slice Only):** Lift studio gameplay modules bottom-up in 5–10 function batches (never lifting quarantined engine/middleware). Compile all game units with `-std=gnu99 -O2 -Wall -Wextra -Werror` and run `python \"{verifyScript}\" --platform {platformId} --repo \"{decompDir}\" --strict` + `python \"{guestLayoutScript}\" --audit \"{decompDir}\"` after **every** batch.");
+            }
         }
         else
         {
-            sb.AppendLine($"5. **Stage 4 — Oracle Verify & Incremental Wave Gate:** Keep `recomp/` strictly read-only, register overrides and populate `\"headers\"` in `semantic_overrides.json`, emit self-contained `semantic_bridge.h`/`semantic_bridge.c` + shadow harness (`python \"{bridgeGenScript}\" --platform {platformId} --manifest \"{Path.Combine(decompDir, "config", "semantic_overrides.json")}\" --emit-harness`), compile and execute the shadow runner with `-std=gnu99 -O2 -Wall -Wextra -Werror -DVERIFY_SEMANTIC=1 -DSEMANTIC_BRIDGE_INCLUDE_HEADERS=1` (zero `-include` workarounds; `build/semantic_verify_report.json` with genuine runtime `shadow_fns > 0`, `shadow_calls > 0`, `0` mismatches), and pass `--strict --require-shadow`. Once Stage 4 begins, scaffold `decomp/build/verify_incremental.ps1` so every wave runs incremental Clang compilation, bridge regeneration, shadow execution, `semantic_verify.py --strict`, `guest_layout_gen.py --audit`, and `\"{kilnExe}\" --status-json` (`ALL_VERIFY_PASS`) before starting the next wave.");
+            sb.AppendLine("1. **Stage 0 — Intake & Truth Oracle:** Extract/identify sections cleanly (retail media strictly read-only) and build/verify the untouched Truth Oracle baseline (`recomp/src/`).");
+            sb.AppendLine("2. **Stage 1 — Symbols & SDK Quarantine:** Recover `config/symbol_addrs.txt` and quarantine standard vendor SDK/CRT routines.");
+            sb.AppendLine($"3. **Stage 2 — Types, Structs & Globals:** Run `python \"{initHeadersScript}\" --platform {platformId} --repo \"{decompDir}\"` + `python \"{guestLayoutScript}\" --audit \"{decompDir}\"` to complete the Phase 1 shared typed skeleton in `decomp/include/types/` (with 32-bit `*_layouts.h`) and `config/symbol_addrs.txt`.");
+            sb.AppendLine($"4. **Stage 3 — Clean Studio C99:** Lift gameplay modules bottom-up in 5–10 function batches (or isolated parallel waves with central integration). Compile all game units with `-std=gnu99 -O2 -Wall -Wextra -Werror` and run `python \"{verifyScript}\" --repo \"{decompDir}\" --strict` + `python \"{guestLayoutScript}\" --audit \"{decompDir}\"` after **every** wave/batch.");
+        }
+        if (!string.IsNullOrWhiteSpace(telemetry?.VerifyIncrementalPath))
+        {
+            sb.AppendLine($"5. **Stage 4 — Oracle Verify & Incremental Wave Gate:** Keep `recomp/` strictly read-only, register studio overrides and populate `\"headers\"` in `semantic_overrides.json`, regenerate `semantic_bridge.h`/`semantic_bridge.c` + shadow harness via `python \"{bridgeGenScript}\" --platform {platformId} --manifest \"{Path.Combine(decompDir, "config", "semantic_overrides.json")}\" --emit-harness`{(isWiiU ? " (and/or live `DT_HOOK` runtime shadow verification if a static-recomp PC port is staged)" : "")}, compile/run with `-DVERIFY_SEMANTIC=1 -DSEMANTIC_BRIDGE_INCLUDE_HEADERS=1` (zero `-include` workarounds; `build/semantic_verify_report.json` with genuine runtime `shadow_fns > 0`, `shadow_calls > 0`, `0` mismatches), and pass `--strict --require-shadow`. **After every wave**, run `powershell -ExecutionPolicy Bypass -File \"{telemetry.VerifyIncrementalPath}\"` and require `ALL_VERIFY_PASS` (`lint=0`, `ptr_cast=0`, `wave_structs=0`, `shadow_mismatches=0`, `Kiln.exe --status-json` exit `0`) before starting the next wave.");
+        }
+        else
+        {
+            sb.AppendLine($"5. **Stage 4 — Oracle Verify & Incremental Wave Gate:** Keep `recomp/` strictly read-only, register studio overrides and populate `\"headers\"` in `semantic_overrides.json`, emit self-contained `semantic_bridge.h`/`semantic_bridge.c` + shadow harness (`python \"{bridgeGenScript}\" --platform {platformId} --manifest \"{Path.Combine(decompDir, "config", "semantic_overrides.json")}\" --emit-harness`{(isWiiU ? " and/or live `DT_HOOK` runtime shadow verification if a static-recomp PC port is staged" : "")}), compile and execute the shadow runner with `-std=gnu99 -O2 -Wall -Wextra -Werror -DVERIFY_SEMANTIC=1 -DSEMANTIC_BRIDGE_INCLUDE_HEADERS=1` (zero `-include` workarounds; `build/semantic_verify_report.json` with genuine runtime `shadow_fns > 0`, `shadow_calls > 0`, `0` mismatches), and pass `--strict --require-shadow`. Once Stage 4 begins, scaffold `decomp/build/verify_incremental.ps1` so every wave runs incremental Clang compilation, bridge regeneration, shadow execution, `semantic_verify.py --strict`, `guest_layout_gen.py --audit`, and `\"{kilnExe}\" --status-json` (`ALL_VERIFY_PASS`) before starting the next wave.");
         }
         sb.AppendLine("6. **Stage 5 — Decomp Ready & Sanitized Export:**");
         sb.AppendLine($"   1. Run `python \"{verifyScript}\" --repo \"{decompDir}\" --strict --require-polish --require-shadow` and verify **100% (`5/5` polish gates, `shadow_calls > 0`, `shadow_mismatches == 0`, `lint=0`, `0` unresolved externs, `nul_corrupt_files = 0` via `[NUL-CORRUPT]` guard, `100%` Clang)** — never delete or ignore NUL-corrupted files; recover or re-author cleanly.");
@@ -574,6 +701,20 @@ public static class FullRunPromptService
         string initHeadersScript = Path.Combine(scriptsDir, "init_clean_headers.py");
         string guestLayoutScript = Path.Combine(scriptsDir, "guest_layout_gen.py");
         string bridgeGenScript = Path.Combine(scriptsDir, "semantic_bridge_gen.py");
+        string engineSuiteDir = Path.Combine(kilnRoot, "toolchain", "bundled", "engine-quarantine-suite");
+        string quarantineScript = Path.Combine(engineSuiteDir, "engine_quarantine.py");
+        string classRebuilderScript = Path.Combine(engineSuiteDir, "cpp_class_rebuilder.py");
+        string ppcFnpackScript = Path.Combine(engineSuiteDir, "ppc_fnpack.py");
+        DecompTelemetrySnapshot? telemetry = TryReadDecompTelemetry(decompDir);
+        bool isWiiU = string.Equals(platformId, PlatformIds.WiiU, StringComparison.OrdinalIgnoreCase);
+        long studioBytes = telemetry?.StudioCodeBytes > 0 ? telemetry.StudioCodeBytes : snapshot.TotalCodeBytes;
+        long quarantinedBytes = telemetry is { HasSummaryJson: true }
+            ? (telemetry.EngineQuarantinedCodeBytes + telemetry.SdkCodeBytes)
+            : (snapshot.Appraisal?.SdkCodeBytes ?? 0);
+        long fullBinaryBytes = studioBytes > 0 && quarantinedBytes > 0 ? studioBytes + quarantinedBytes : 0;
+        bool hasLargeQuarantine = fullBinaryBytes > studioBytes
+            && (quarantinedBytes >= studioBytes || quarantinedBytes >= 1024L * 1024L);
+        bool isEngineQuarantinedMode = isWiiU || telemetry?.HasEngineQuarantine == true || hasLargeQuarantine;
 
         var sb = new StringBuilder();
         sb.AppendLine($"# Autonomous End-to-End Decompilation & PC Port Mission — {title} ({platformLabel})");
@@ -592,6 +733,14 @@ public static class FullRunPromptService
         sb.AppendLine($"- **PC Port Dir:** `{pcPortDir}`");
         sb.AppendLine($"- **Reference Library (READ-ONLY VANILLA):** `{Path.Combine(kilnRoot, "reference_library")}` (check `reference_library[]` in `golem_context.json` for vanilla upstream decomps & PC ports to accelerate SDK/struct/renderer decisions — never modify them)");
         sb.AppendLine($"- **Current Progress:** Decomp {DescribeCurrentDecompState(snapshot)} | PC Port {DescribeCurrentPortState(snapshot)}");
+        if (hasLargeQuarantine)
+        {
+            long studioFnsCount = telemetry?.GameTotalFns > 0
+                ? telemetry.GameTotalFns
+                : (snapshot.Appraisal?.GameFunctions ?? 0);
+            string fnsLabel = studioFnsCount > 0 ? $"~{studioFnsCount:N0} studio gameplay fns — " : "";
+            sb.AppendLine($"- **Studio Decomp Scope (Black Box Code):** **`{FormatCodeSizeCompact(studioBytes)} / {FormatCodeSizeCompact(fullBinaryBytes)}`** ({fnsLabel}{FormatCodeSizeCompact(quarantinedBytes)} of stock engine / middleware / SDK code is quarantined; **lift ONLY the studio gameplay slice**)");
+        }
         sb.AppendLine();
 
         sb.AppendLine("## Live Kiln Toolkit Appraisal Snapshot");
@@ -622,8 +771,16 @@ public static class FullRunPromptService
         sb.AppendLine("## Phase 1 — Complete Clean-Room Decompilation (All 6 Stages: Stages 0–5)");
         sb.AppendLine("Read `agent_docs/SEMANTIC_WORKFLOW.md` first. Work strictly inside `semantic/<Game>/`. Complete every stage to 100%:");
         sb.AppendLine("1. **Stage 0 — Intake & Truth Oracle:** Extract/identify sections cleanly (never modifying retail media) and generate/verify the executable Truth Oracle baseline (`recomp/src/`).");
-        sb.AppendLine("2. **Stage 1 — Symbols & SDK Quarantine:** Recover symbol map (`config/symbol_addrs.txt`) and quarantine standard vendor SDK/CRT libraries cleanly.");
-        sb.AppendLine($"3. **Stage 2 — Types, Structs & Globals (Phase 1 Skeleton):** Scaffold clean-room HW/SDK headers via `python \"{initHeadersScript}\" --platform {platformId} --repo \"{decompDir}\"` (`include/hw/` + `include/sdk/`, never `src/sce/`/`src/libultra/`/`src/psyq/`). Recover ONE canonical set of shared typed structs in `include/types/` (zero per-wave `*W\\d+*`/`*PartXX*` duplicates — enforced by `wave-struct-dup`), generate/audit 32-bit guest layout headers (`*_layouts.h`) via `python \"{guestLayoutScript}\" --audit \"{decompDir}\"`, and name globals in `config/symbol_addrs.txt` *before* final C lifting. Declare shared globals once at include-chain roots, and leave honest typed `TODO` slots (`Partial`) rather than hiding offsets in helper macros.");
+        if (isEngineQuarantinedMode)
+        {
+            sb.AppendLine($"2. **Stage 1 — Symbols & 3-Tier Engine/SDK Quarantine:** Run `python \"{quarantineScript}\" --repo \"{decompDir}\"` to quarantine stock engine/middleware/SDK code (UE3/PhysX/Scaleform/Wwise/Bink/SDK) and isolate the true studio gameplay slice{(hasLargeQuarantine ? $" (`{FormatCodeSizeCompact(studioBytes)} / {FormatCodeSizeCompact(fullBinaryBytes)}`)" : "")}.");
+            sb.AppendLine($"3. **Stage 2 — Class Map, Types, Structs & Globals (Phase 1 Skeleton):** Run `python \"{classRebuilderScript}\" --repo \"{decompDir}\" --only-studio --emit-docs` to build `docs/studio_classes.md`, then scaffold clean-room HW/SDK headers via `python \"{initHeadersScript}\" --platform {platformId} --repo \"{decompDir}\"` and audit 32-bit guest layout headers (`*_layouts.h`) via `python \"{guestLayoutScript}\" --audit \"{decompDir}\"`.{(isWiiU ? $" Extract per-class PowerPC oracle bundles with `python \"{ppcFnpackScript}\" --repo \"{decompDir}\" --class <ClassName> --limit 8`." : "")}");
+        }
+        else
+        {
+            sb.AppendLine("2. **Stage 1 — Symbols & SDK Quarantine:** Recover symbol map (`config/symbol_addrs.txt`) and quarantine standard vendor SDK/CRT libraries cleanly.");
+            sb.AppendLine($"3. **Stage 2 — Types, Structs & Globals (Phase 1 Skeleton):** Scaffold clean-room HW/SDK headers via `python \"{initHeadersScript}\" --platform {platformId} --repo \"{decompDir}\"` (`include/hw/` + `include/sdk/`, never `src/sce/`/`src/libultra/`/`src/psyq/`). Recover ONE canonical set of shared typed structs in `include/types/` (zero per-wave `*W\\d+*`/`*PartXX*` duplicates — enforced by `wave-struct-dup`), generate/audit 32-bit guest layout headers (`*_layouts.h`) via `python \"{guestLayoutScript}\" --audit \"{decompDir}\"`, and name globals in `config/symbol_addrs.txt` *before* final C lifting. Declare shared globals once at include-chain roots, and leave honest typed `TODO` slots (`Partial`) rather than hiding offsets in helper macros.");
+        }
         string ps2HeaderRule = string.Equals(platformId, PlatformIds.Ps2, StringComparison.OrdinalIgnoreCase)
             ? " **NO `sdk/ee_sdk.h` IN HEADERS:** Never `#include \"sdk/ee_sdk.h\"` in any `.h` file (K&R `()` declarations break `semantic_bridge.h`/`stage4_oracle_adapters.c`); include it only inside `.c` files wrapped in `#pragma clang diagnostic ignored \"-Wdeprecated-non-prototype\"`."
             : "";
@@ -974,7 +1131,7 @@ public static class FullRunPromptService
             || !decompPrompt.Contains("nul_corrupt_files", StringComparison.Ordinal)
             || !decompPrompt.Contains("trace_only", StringComparison.Ordinal)
             || !decompPrompt.Contains("game=", StringComparison.Ordinal)
-            || !decompPrompt.Contains("Kiln.exe", StringComparison.Ordinal)
+            || !decompPrompt.Contains(OperatingSystem.IsWindows() ? "Kiln.exe" : "Kiln", StringComparison.Ordinal)
             || !decompPrompt.Contains("Kiln Root:", StringComparison.Ordinal)
             || !decompPrompt.Contains("Parallel Wave Isolation", StringComparison.Ordinal)
             || !decompPrompt.Contains("shadow_pure", StringComparison.Ordinal)
@@ -989,7 +1146,7 @@ public static class FullRunPromptService
         }
 
         if (n64Prompt.Contains("Golem.exe", StringComparison.Ordinal)
-            || !n64Prompt.Contains("Kiln.exe", StringComparison.Ordinal)
+            || !n64Prompt.Contains(OperatingSystem.IsWindows() ? "Kiln.exe" : "Kiln", StringComparison.Ordinal)
             || !n64Prompt.Contains("Kiln Root:", StringComparison.Ordinal)
             || !n64Prompt.Contains("Parallel Wave Isolation", StringComparison.Ordinal)
             || !n64Prompt.Contains("shadow_pure", StringComparison.Ordinal)
@@ -1088,6 +1245,56 @@ public static class FullRunPromptService
                 || !resumePrompt.Contains("ALL_VERIFY_PASS", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("FullRunPromptService Resume-mode telemetry check failed.");
+            }
+
+            string wiiuDecomp = Path.Combine(tempRoot, "semantic", "MockWiiUE3Game", "decomp");
+            Directory.CreateDirectory(Path.Combine(wiiuDecomp, "docs", "progress"));
+            File.WriteAllText(Path.Combine(wiiuDecomp, "docs", "progress", "summary.json"), """
+                {
+                  "elf": "MOCK_WIIU_UE3",
+                  "measures": {
+                    "complete_code_percent": 0.0,
+                    "semantic_verified_functions": 0,
+                    "total_functions": 93000,
+                    "named_functions": 93000,
+                    "total_code": 1887437,
+                    "engine_quarantined_functions": 89400,
+                    "engine_quarantined_code": 42362470
+                  },
+                  "categories": [
+                    { "id": "game", "measures": { "matched_functions": 0, "total_functions": 3200, "total_code": 1887437 } },
+                    { "id": "engine", "measures": { "total_functions": 89400, "total_code": 42362470 } },
+                    { "id": "sce", "measures": { "total_functions": 400, "total_code": 209715 } }
+                  ],
+                  "authored_c": { "files": 0, "clean_files": 0, "lint_findings": 0, "unresolved_extern_unique": 0, "nul_corrupt_files": 0 },
+                  "polish": { "gates_passed": 3, "gates_total": 5, "ptr_cast_helpers": 0, "oversized_files": 0 }
+                }
+                """);
+            var wiiuMock = new GameCanvasSnapshot
+            {
+                PlatformId = PlatformIds.WiiU,
+                Title = "MockWiiUE3Game",
+                SemanticDir = Path.Combine(tempRoot, "semantic", "MockWiiUE3Game"),
+                DecompDir = wiiuDecomp,
+                TotalCodeBytes = 1887437,
+                PrimaryPctLabel = "0.0%"
+            };
+            string wiiuDecompPrompt = BuildDecompPrompt(wiiuMock, hubRoot, toolchain, null);
+            if (!wiiuDecompPrompt.Contains("1.8 MB / 42.4 MB", StringComparison.Ordinal)
+                || !wiiuDecompPrompt.Contains("engine_quarantine.py", StringComparison.Ordinal)
+                || !wiiuDecompPrompt.Contains("cpp_class_rebuilder.py", StringComparison.Ordinal)
+                || !wiiuDecompPrompt.Contains("ppc_fnpack.py", StringComparison.Ordinal)
+                || !wiiuDecompPrompt.Contains("wiiu_rpx_inspector.py", StringComparison.Ordinal)
+                || !wiiuDecompPrompt.Contains("DT_HOOK", StringComparison.Ordinal)
+                || !wiiuDecompPrompt.Contains("3-Tier Engine & Middleware Quarantine", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("FullRunPromptService Wii U / engine-quarantined Decomp prompt check failed.");
+            }
+            string wiiuFullPrompt = BuildFullRunPrompt(wiiuMock, hubRoot, toolchain, null);
+            if (!wiiuFullPrompt.Contains("1.8 MB / 42.4 MB", StringComparison.Ordinal)
+                || !wiiuFullPrompt.Contains("engine_quarantine.py", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("FullRunPromptService Wii U / engine-quarantined FullRun prompt check failed.");
             }
         }
         finally
@@ -1463,6 +1670,10 @@ public static class FullRunPromptService
         PlatformIds.N64 => "N64",
         PlatformIds.Ps2 => "PS2",
         PlatformIds.Ps1 => "PS1",
+        PlatformIds.Saturn => "SATURN",
+        PlatformIds.Psp => "PSP",
+        PlatformIds.PsVita => "PS VITA",
+        PlatformIds.WiiU => "WII U",
         PlatformIds.Pc => "PC",
         _ => string.IsNullOrWhiteSpace(platformId) ? "UNKNOWN" : platformId.ToUpperInvariant()
     };
@@ -1472,6 +1683,9 @@ public static class FullRunPromptService
         PlatformIds.N64 => "N64 pipeline typically uses n64recomp + n64-intake (+ optional n64modernruntime/RT64 for ports) + shared LLVM-MinGW/CMake/Ninja/Python/m2c.",
         PlatformIds.Ps2 => "PS2 pipeline typically uses ps2recomp + ps2-chd + ps2-intake-macro + shared LLVM-MinGW/CMake/Ninja/Python/m2c + paraLLEl-GS/ico-audio port templates under pc port/.",
         PlatformIds.Ps1 => "PS1 currently has extraction/codex helpers (psxiso, ps1-intake-codex) + optional PsyCross for native PC ports, and may lack an automated static recompiler unless linked externally — appraise carefully in Phase 0 and pause if blocked.",
+        PlatformIds.Psp => "PSP pipeline uses psp-intake (psp_umd_inspector.py), shared m2c (MIPS32R2 Allegrex), plus optional maxcso, portablekit, the-3rd-birthday-recomp, nakagawa-recomp, and ppsspp.",
+        PlatformIds.PsVita => "PS Vita pipeline uses psvita-intake (psvita_pkg_inspector.py), engine-quarantine-suite (for 3-tier engine/SDK quarantine), plus optional project-nativ, vita-recomp-kit, and vita3k.",
+        PlatformIds.WiiU => "Wii U pipeline uses wiiu-intake (wiiu_rpx_inspector.py), engine-quarantine-suite (engine_quarantine.py, cpp_class_rebuilder.py, ppc_fnpack.py), zarchive, decomp-toolkit (dtk), and static recompilers (devils-third-recomp/dt_recomp, xenonrecomp). Large multi-engine RPX binaries (e.g. UE3) quarantine stock engine/middleware first so semantic decomp targets only the ~1–3 MB studio gameplay slice instead of the full 30–50 MB binary.",
         PlatformIds.Pc => "PC pipeline uses Ghidra + OpenJDK headless lifting + pc-pipeline-scripts + shared LLVM-MinGW/CMake/Ninja (plus optional MinHook/DXVK/SDL2/QuickBMS as needed).",
         _ => "Inspect agent_docs/TOOLCHAIN_REFERENCE.md and confirm whether all required platform lifters and runtime backends are available."
     };

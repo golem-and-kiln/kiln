@@ -13,11 +13,13 @@
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="-1">
 
-  <Border Background="#0E141E"
-          BorderBrush="#243247"
-          BorderThickness="1"
-          CornerRadius="8"
-          Padding="14,10,14,12">
+  <Panel x:Name="WindowRootPanel">
+    <Border x:Name="WindowOuterBorder"
+            Background="#0E141E"
+            BorderBrush="#243247"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="14,10,14,12">
     <Grid RowDefinitions="Auto,*">
 
       <!-- Row 0: Draggable Title Bar -->
@@ -49,5 +51,6 @@
       <views:PortWorkspaceView x:Name="WorkspaceView" Grid.Row="1" />
 
     </Grid>
-  </Border>
+    </Border>
+  </Panel>
 </Window>

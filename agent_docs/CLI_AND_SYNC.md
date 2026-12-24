@@ -27,8 +27,12 @@ All CLI verbs run without opening a GUI window (and sync `golem_context.json` wh
   ```
 - **Create a clean-room sanitized decomp export (`exports/<game>-decomp/`):**
   ```powershell
-  .\Kiln.exe --export-decomp "<Game>"
+  # Windows
+  .\Kiln.exe --export-decomp "<Game>" [--json]
+  # Linux
+  ./Kiln --export-decomp "<Game>" [--json]
   ```
+  *2-pass Stage 5 loop:* run `--export-decomp`, then `semantic_verify.py --repo "<decomp_dir>" --strict --require-polish` (persists `100%` Stage 5 polish and portable `exports/<slug>-decomp`), then re-run `--export-decomp` so the exported git repo carries the updated `100%` `summary.json` and passes the sanitizer audit (`user=0`, `paths=0`).
 - **Modding CLI helpers (`Mods` workspaces):**
   ```powershell
   .\Kiln.exe --mod-status "<ModTitle>"

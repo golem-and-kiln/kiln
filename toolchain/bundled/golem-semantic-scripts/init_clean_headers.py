@@ -38,7 +38,7 @@ def scaffold_headers(platform: str, repo: Path, force: bool = False) -> tuple[li
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--platform", choices=("ps2", "n64", "ps1"), required=True, help="Console platform")
+    ap.add_argument("--platform", choices=("ps2", "n64", "ps1", "wiiu"), required=True, help="Console platform")
     ap.add_argument("--repo", type=Path, required=True, help="Target semantic/<Game>/decomp directory")
     ap.add_argument("--force", action="store_true", help="Overwrite existing headers if already present")
     args = ap.parse_args()

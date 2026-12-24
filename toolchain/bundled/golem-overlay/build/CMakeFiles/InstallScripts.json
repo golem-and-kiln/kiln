@@ -1,7 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"R:/Golem/toolchain/bundled/golem-overlay/build/cmake_install.cmake"
-	],
-	"Parallel" : false
-}

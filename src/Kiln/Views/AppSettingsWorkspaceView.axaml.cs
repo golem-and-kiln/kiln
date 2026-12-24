@@ -283,15 +283,7 @@ public partial class AppSettingsWorkspaceView : UserControl
 
     private void OnOpenSgdbKeyPageClicked(object? sender, RoutedEventArgs e)
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "https://www.steamgriddb.com/profile/preferences/api",
-                UseShellExecute = true
-            });
-        }
-        catch { }
+        PlatformShell.OpenUrl("https://www.steamgriddb.com/profile/preferences/api");
     }
 
     private void OnToggleSgdbKeyVisibilityClicked(object? sender, RoutedEventArgs e)
@@ -423,7 +415,7 @@ public partial class AppSettingsWorkspaceView : UserControl
             string dir = _registry.GolemRoot;
             if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
             {
-                Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+                PlatformShell.OpenFolder(dir);
             }
         }
         catch { }

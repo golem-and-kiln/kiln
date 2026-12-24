@@ -767,7 +767,7 @@ public partial class SettingsWorkspaceView : UserControl
                 string url = tool.WebsiteUrl;
                 siteBtn.Click += (_, _) =>
                 {
-                    try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch { }
+                    PlatformShell.OpenUrl(url);
                 };
                 actionRow.Children.Add(siteBtn);
             }
@@ -1385,7 +1385,7 @@ public partial class SettingsWorkspaceView : UserControl
                 "agent_docs/TOOLCHAIN_REFERENCE.md",
                 "Tools Catalog",
                 "#1F1936", "#7C3AED", "#C4B5FD",
-                "Catalog of every managed, bundled, and optional tool across all 6 scopes.",
+                "Catalog of every managed, bundled, and optional tool across all 7 scopes.",
                 Path.Combine(agentDocsDir, "TOOLCHAIN_REFERENCE.md")),
             new(
                 "agent_docs/CLI_AND_SYNC.md",
@@ -2289,7 +2289,7 @@ public partial class SettingsWorkspaceView : UserControl
             }
             else if (File.Exists(path))
             {
-                Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"/select,\"{path}\"", UseShellExecute = true });
+                PlatformShell.RevealFile(path);
             }
         }
         catch { }
@@ -2297,24 +2297,12 @@ public partial class SettingsWorkspaceView : UserControl
 
     private static void OpenWebsiteUrl(string? url)
     {
-        if (string.IsNullOrWhiteSpace(url)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-        }
-        catch { }
+        PlatformShell.OpenUrl(url);
     }
 
     private static void OpenFolderInExplorer(string dir)
     {
-        try
-        {
-            if (Directory.Exists(dir))
-            {
-                Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{dir}\"", UseShellExecute = true });
-            }
-        }
-        catch { }
+        if (Directory.Exists(dir)) PlatformShell.OpenFolder(dir);
     }
 
     private void OpenFileOrFolder(string path, bool isDirectory)
@@ -2329,12 +2317,8 @@ public partial class SettingsWorkspaceView : UserControl
         }
         else if (File.Exists(path))
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
-                return;
-            }
-            catch { }
+            PlatformShell.OpenFile(path);
+            return;
         }
         OpenFolderInExplorer(_workspaceRegistry.GolemRoot);
     }

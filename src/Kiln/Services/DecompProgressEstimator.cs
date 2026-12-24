@@ -50,6 +50,7 @@ public static class DecompProgressEstimator
 
         int completeStages = steps.Count(s => s.Percent >= 99.95);
         (long codeBytes, long gameFuncs, long totalFuncs) = ResolveScaleMetrics(snap, steps);
+        long sdkFuncs = Math.Max(0L, totalFuncs - gameFuncs);
         double platformFactor = GetPlatformComplexityFactor(snap.PlatformId);
         double liftVerifyMinutes = Math.Clamp(LiftVerifyCostMinutes(codeBytes, gameFuncs, platformFactor), 45.0, 3600.0);
         double estimatedWaves = Math.Clamp(liftVerifyMinutes / MinutesPerWave, MinWaves, MaxWaves);
@@ -87,7 +88,7 @@ public static class DecompProgressEstimator
         foreach (PipelineStep step in steps)
         {
             string kind = (step.DetailKind ?? "").Trim().ToLowerInvariant();
-            double weight = GetStageWeightMinutes(kind, totalFuncs, gameFuncs, liftVerifyMinutes, polishMinutes, hasSeparateVerify);
+            double weight = GetStageWeightMinutes(kind, gameFuncs, sdkFuncs, liftVerifyMinutes, polishMinutes, hasSeparateVerify);
             double stepPct = Math.Clamp(step.Percent, 0.0, 100.0);
             double effectivePct = stepPct;
 
@@ -223,6 +224,9 @@ public static class DecompProgressEstimator
             "pc" => 1.05,
             "ps1" => 0.92,
             "n64" => 0.90,
+            "psp" => 0.95,
+            "psvita" => 1.05,
+            "wiiu" => 1.05,
             _ => 1.00
         };
 
@@ -238,17 +242,20 @@ public static class DecompProgressEstimator
 
     private static double GetStageWeightMinutes(
         string kind,
-        long totalFuncs,
         long gameFuncs,
+        long sdkFuncs,
         double liftVerifyMinutes,
         double polishMinutes,
         bool hasSeparateVerify)
     {
+        bool isHeavyEngineQuarantine = gameFuncs > 0 && sdkFuncs > gameFuncs * 2;
         return kind switch
         {
-            "intake" => 10.0,
-            "symbols" => Math.Clamp(10.0 + Math.Max(0L, totalFuncs) * 0.0055, 10.0, 95.0),
-            "types" => Math.Clamp(10.0 + Math.Max(0L, gameFuncs) * 0.0045, 10.0, 80.0),
+            "intake" => 5.0,
+            "symbols" => isHeavyEngineQuarantine
+                ? Math.Clamp(5.0 + Math.Max(0L, gameFuncs) * 0.0018, 5.0, 10.0)
+                : Math.Clamp(5.0 + Math.Max(0L, gameFuncs) * 0.0025, 5.0, 35.0),
+            "types" => Math.Clamp(10.0 + Math.Max(0L, gameFuncs) * 0.0040, 10.0, 55.0),
             "clean_c" => hasSeparateVerify ? liftVerifyMinutes * 0.80 : liftVerifyMinutes,
             "verify" => liftVerifyMinutes * 0.20,
             "decomp" => liftVerifyMinutes,
@@ -491,6 +498,17 @@ public static class DecompProgressEstimator
         if (!full.IsComplete || Math.Abs(full.Percent - 100.0) > 0.01)
         {
             throw new InvalidOperationException($"Full project expected 100% complete, got {full.Percent}% (complete={full.IsComplete}).");
+        }
+
+        // 8. Heavy-engine quarantined game (Devil's Third scale: 1.63 MB studio, 2,884 studio fns, 90,171 quarantined fns)
+        // Stages 0+1 complete must reflect ~15m earned (not ~1.8h inflated by 90k quarantined engine symbols).
+        DecompTimeProgress heavyQuarantine = Compute(BuildSnap(
+            1_631_044, 100, 100, 0, 0, 0, 0,
+            gameFuncs: 2_884, sdkFuncs: 90_171, examined: true));
+        if (heavyQuarantine.EarnedMinutes > 20.0 || heavyQuarantine.Percent >= 8.0)
+        {
+            throw new InvalidOperationException(
+                $"Heavy-engine quarantine Stage 0+1 estimate too high: {heavyQuarantine.Percent}% ({heavyQuarantine.EarnedMinutes:0.0}m / {heavyQuarantine.TotalMinutes:0.0}m)");
         }
 
         Console.WriteLine("[self-test] DecompProgressEstimator two-factor + skew + live pace model (OK)");

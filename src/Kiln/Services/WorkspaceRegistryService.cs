@@ -39,8 +39,13 @@ public sealed class WorkspaceRegistryService
 
     private static readonly HashSet<string> StrictRomScanExts = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".z64", ".v64", ".n64", ".iso", ".chd", ".cue", ".bin", ".img", ".mdf"
+        ".z64", ".v64", ".n64", ".iso", ".chd", ".cue", ".bin", ".img", ".mdf",
+        ".cso", ".wua", ".wux", ".wud", ".vpk", ".pbp"
     };
+
+    private static readonly Regex MultiDiscFileRegex = new(
+        @"^(?<base>.+?)\s*\(Disc\s*(?<num>\d+)\)(?<rest>.*)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly HashSet<string> SkipRomScanDirs = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -63,8 +68,8 @@ public sealed class WorkspaceRegistryService
     public string ForAgentsPath => Path.Combine(GolemRoot, "FOR_AGENTS.md");
     public string ConfigFilePath => Path.Combine(GolemRoot, ConfigFileName);
     public string ContextFilePath => Path.Combine(GolemRoot, ContextFileName);
-    public string ReferenceCachePath => Path.Combine(GolemRoot, "userdata", "golem_reference_cache.json");
-    public string ProjectCachePath => Path.Combine(GolemRoot, "userdata", "golem_project_cache.json");
+    public string ReferenceCachePath => Path.Combine(GolemRoot, "userdata", $"golem_reference_cache.{CrossOsPath.OsTag}.json");
+    public string ProjectCachePath => Path.Combine(GolemRoot, "userdata", $"golem_project_cache.{CrossOsPath.OsTag}.json");
     public string MediaRoot => Path.Combine(GolemRoot, "userdata", "media");
     public string GameMetadataFilePath => Path.Combine(GolemRoot, "userdata", "game_metadata.json");
 
@@ -85,7 +90,7 @@ public sealed class WorkspaceRegistryService
     private long _cachedConfigWriteTicks;
     private long _cachedConfigLength = -1;
 
-    private const int CurrentProjectCacheVersion = 2;
+    private const int CurrentProjectCacheVersion = 5;
 
     private sealed class ProjectScanCacheEntry
     {
@@ -104,9 +109,18 @@ public sealed class WorkspaceRegistryService
     public string GetRomsConsoleDir(string platformId)
     {
         string norm = NormalizePlatformId(platformId) ?? PlatformIds.Ps2;
-        if (norm is not (PlatformIds.N64 or PlatformIds.Ps1 or PlatformIds.Ps2))
+        if (norm is not (PlatformIds.N64 or PlatformIds.Ps1 or PlatformIds.Ps2
+            or PlatformIds.Saturn or PlatformIds.Psp or PlatformIds.PsVita or PlatformIds.WiiU))
         {
             norm = PlatformIds.Ps2;
+        }
+        if (norm == PlatformIds.PsVita)
+        {
+            string spacedDir = Path.Combine(RomsRoot, "ps vita");
+            if (Directory.Exists(spacedDir))
+            {
+                return spacedDir;
+            }
         }
         return Path.Combine(RomsRoot, norm);
     }
@@ -138,8 +152,10 @@ public sealed class WorkspaceRegistryService
         }
         try
         {
-            return JsonSerializer.Deserialize<GolemWorkspaceConfig>(File.ReadAllText(ConfigFilePath))
+            GolemWorkspaceConfig cfg = JsonSerializer.Deserialize<GolemWorkspaceConfig>(File.ReadAllText(ConfigFilePath))
                 ?? new GolemWorkspaceConfig();
+            CrossOsPath.TranslateWorkspaceConfig(cfg, GolemRoot);
+            return cfg;
         }
         catch
         {
@@ -173,6 +189,7 @@ public sealed class WorkspaceRegistryService
 
                 GolemWorkspaceConfig loaded = JsonSerializer.Deserialize<GolemWorkspaceConfig>(File.ReadAllText(ConfigFilePath))
                     ?? new GolemWorkspaceConfig();
+                CrossOsPath.TranslateWorkspaceConfig(loaded, GolemRoot);
                 _cachedReadOnlyConfig = loaded;
                 _cachedConfigWriteTicks = ticks;
                 _cachedConfigLength = len;
@@ -272,11 +289,16 @@ public sealed class WorkspaceRegistryService
     {
         if (string.IsNullOrWhiteSpace(rawPath)) return null;
         string trimmed = rawPath.Trim().Trim('"');
-        if (Path.IsPathRooted(trimmed))
+        if (CrossOsPath.IsForeignOsRootedPath(trimmed))
         {
-            return Path.GetFullPath(trimmed);
+            trimmed = CrossOsPath.TranslateForCurrentOs(trimmed, ToolchainManagerService.ResolveGolemRoot()) ?? trimmed;
         }
-        return Path.GetFullPath(Path.Combine(projectRoot, trimmed));
+        string normalized = CrossOsPath.NormalizeSeparators(trimmed);
+        if (Path.IsPathRooted(normalized))
+        {
+            return Path.GetFullPath(normalized);
+        }
+        return Path.GetFullPath(Path.Combine(projectRoot, normalized));
     }
 
     public static string? ToManifestSlotPath(string projectRoot, string? rawPath)
@@ -1370,13 +1392,21 @@ public sealed class WorkspaceRegistryService
                 });
             }
 
+            var multiDiscGroups = new Dictionary<(string BaseName, string Ext), List<(int DiscNum, string FilePath, long SizeBytes)>>();
+            string dirUpper = dir.ToUpperInvariant();
+            bool isVitaDir = dirUpper.Contains("PS VITA", StringComparison.Ordinal)
+                || dirUpper.Contains("PSVITA", StringComparison.Ordinal)
+                || dirUpper.Contains("PLAYSTATION VITA", StringComparison.Ordinal)
+                || Path.GetFileName(dir).Equals("vita", StringComparison.OrdinalIgnoreCase);
+
             foreach (string file in files.OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
             {
                 if (consumedByCue.Contains(file)) continue;
                 string ext = Path.GetExtension(file);
                 if (ext.Equals(".cue", StringComparison.OrdinalIgnoreCase)) continue;
 
-                if (!StrictRomScanExts.Contains(ext))
+                bool isVitaZip = ext.Equals(".zip", StringComparison.OrdinalIgnoreCase) && isVitaDir;
+                if (!StrictRomScanExts.Contains(ext) && !isVitaZip)
                 {
                     ignoredCount++;
                     continue;
@@ -1397,11 +1427,27 @@ public sealed class WorkspaceRegistryService
                     continue;
                 }
 
+                string stem = Path.GetFileNameWithoutExtension(file);
+                Match discMatch = MultiDiscFileRegex.Match(stem);
+                if (discMatch.Success && int.TryParse(discMatch.Groups["num"].Value, out int discNum))
+                {
+                    string cleanBase = (discMatch.Groups["base"].Value + discMatch.Groups["rest"].Value).Trim();
+                    string normExt = ext.ToLowerInvariant();
+                    var key = (cleanBase, normExt);
+                    if (!multiDiscGroups.TryGetValue(key, out List<(int DiscNum, string FilePath, long SizeBytes)>? group))
+                    {
+                        group = [];
+                        multiDiscGroups[key] = group;
+                    }
+                    group.Add((discNum, file, sizeBytes));
+                    continue;
+                }
+
                 string rel = Path.GetRelativePath(fullRoot, file);
                 string plat = DetectRomPlatform(file, rel, sizeBytes);
                 candidates.Add(new DiscoveredRomCandidate
                 {
-                    RomName = Path.GetFileNameWithoutExtension(file),
+                    RomName = stem,
                     FileName = Path.GetFileName(file),
                     FullPath = Path.GetFullPath(file),
                     RelativeDisplayPath = rel,
@@ -1409,6 +1455,33 @@ public sealed class WorkspaceRegistryService
                     SizeBytes = sizeBytes,
                     CompanionFiles = [],
                     AlreadyConnected = existingPaths.Contains(NormalizePathKey(file))
+                });
+            }
+
+            foreach (((string cleanBase, _), List<(int DiscNum, string FilePath, long SizeBytes)> discs) in multiDiscGroups)
+            {
+                List<(int DiscNum, string FilePath, long SizeBytes)> orderedDiscs = discs
+                    .OrderBy(d => d.DiscNum)
+                    .ThenBy(d => d.FilePath, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                string primaryPath = Path.GetFullPath(orderedDiscs[0].FilePath);
+                List<string> companions = orderedDiscs.Skip(1).Select(d => Path.GetFullPath(d.FilePath)).ToList();
+                long totalBytes = orderedDiscs.Sum(d => d.SizeBytes);
+                string rel = Path.GetRelativePath(fullRoot, primaryPath);
+                string plat = DetectRomPlatform(primaryPath, rel, totalBytes);
+                bool alreadyConnected = existingPaths.Contains(NormalizePathKey(primaryPath))
+                    || companions.Any(c => existingPaths.Contains(NormalizePathKey(c)));
+
+                candidates.Add(new DiscoveredRomCandidate
+                {
+                    RomName = cleanBase,
+                    FileName = Path.GetFileName(primaryPath),
+                    FullPath = primaryPath,
+                    RelativeDisplayPath = rel,
+                    DetectedPlatform = plat,
+                    SizeBytes = totalBytes,
+                    CompanionFiles = companions,
+                    AlreadyConnected = alreadyConnected
                 });
             }
         }
@@ -2200,22 +2273,16 @@ public sealed class WorkspaceRegistryService
                 Progress = Path.Combine(semDir, "decomp", "docs", "progress", "summary.json")
             };
 
+            string resolvedRomTitle = string.IsNullOrWhiteSpace(rom.Title) ? rom.RomName : rom.Title;
             GameCanvasSnapshot snap = Directory.Exists(semDir)
                 ? ScanGameDirectoryCached(
                     provider,
-                    string.IsNullOrWhiteSpace(rom.Title) ? rom.RomName : rom.Title,
+                    resolvedRomTitle,
                     semDir,
                     slots,
                     activeProjectCacheKeys,
                     ref projectCacheDirty)
-                : new GameCanvasSnapshot
-                {
-                    PlatformId = plat,
-                    Title = string.IsNullOrWhiteSpace(rom.Title) ? rom.RomName : rom.Title,
-                    Subtitle = disconnected ? "ROM disconnected" : "Ready in semantic/",
-                    StatusBadge = disconnected ? "DISCONNECTED" : "ROM READY",
-                    StatusAccentHex = disconnected ? "#EF4444" : "#38BDF8"
-                };
+                : provider.ScanGameDirectory(resolvedRomTitle, semDir, slots);
 
             snap.GameDir = semDir;
             snap.DecompDir = Path.Combine(semDir, "decomp");
@@ -4166,8 +4233,15 @@ public sealed class WorkspaceRegistryService
     {
         string ext = Path.GetExtension(fullPath).ToLowerInvariant();
         if (ext is ".z64" or ".v64" or ".n64") return PlatformIds.N64;
+        if (ext is ".wua" or ".wux" or ".wud") return PlatformIds.WiiU;
+        if (ext == ".cso") return PlatformIds.Psp;
+        if (ext == ".vpk") return PlatformIds.PsVita;
 
         string upperRel = relPath.ToUpperInvariant();
+        if (upperRel.Contains("PS VITA") || upperRel.Contains("PSVITA") || upperRel.Contains("PLAYSTATION VITA") || upperRel.Contains("VITA")) return PlatformIds.PsVita;
+        if (upperRel.Contains("PSP") || upperRel.Contains("PLAYSTATION PORTABLE")) return PlatformIds.Psp;
+        if (upperRel.Contains("SATURN") || upperRel.Contains("SEGA SATURN")) return PlatformIds.Saturn;
+        if (upperRel.Contains("WIIU") || upperRel.Contains("WII U")) return PlatformIds.WiiU;
         if (upperRel.Contains("PS1") || upperRel.Contains("PSX") || upperRel.Contains("PLAYSTATION 1")) return PlatformIds.Ps1;
         if (upperRel.Contains("PS2") || upperRel.Contains("PLAYSTATION 2")) return PlatformIds.Ps2;
         if (upperRel.Contains("N64") || upperRel.Contains("NINTENDO 64") || upperRel.Contains("NINTEDO 64")) return PlatformIds.N64;
@@ -4593,6 +4667,10 @@ public sealed class WorkspaceRegistryService
         if (t is "ps2" or "playstation 2" or "ee" or "r5900") return PlatformIds.Ps2;
         if (t is "pc" or "win32" or "x86" or "pc games") return PlatformIds.Pc;
         if (t is "ps1" or "psx" or "playstation 1" or "r3000a") return PlatformIds.Ps1;
+        if (t is "saturn" or "sega saturn" or "ss" or "sh2" or "sh-2") return PlatformIds.Saturn;
+        if (t is "psp" or "playstation portable" or "allegrex") return PlatformIds.Psp;
+        if (t is "psvita" or "ps vita" or "ps_vita" or "vita" or "playstation vita") return PlatformIds.PsVita;
+        if (t is "wiiu" or "wii u" or "wii_u" or "nintendo wii u" or "espresso") return PlatformIds.WiiU;
         return null;
     }
 
@@ -4600,7 +4678,7 @@ public sealed class WorkspaceRegistryService
         => string.Equals(platformId, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase) ? "mod" : "semantic";
 
     public static string NormalizePathKey(string path)
-        => Path.GetFullPath(path.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        => Path.GetFullPath(CrossOsPath.NormalizeSeparators(path.Trim())).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     private static string BuildProjectId(string platformId, string pathOrTitle)
     {

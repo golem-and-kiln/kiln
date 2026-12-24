@@ -1473,7 +1473,13 @@ public static class BinaryCodeEstimatorService
         {
             return overridePath;
         }
-        string text = Path.Combine(ToolchainManagerService.ResolveGolemRoot(), "toolchain", "bundled", "ps2-chd", "build", "chd_iso_peek.exe");
+        string buildDir = Path.Combine(ToolchainManagerService.ResolveGolemRoot(), "toolchain", "bundled", "ps2-chd", "build");
+        if (!OperatingSystem.IsWindows())
+        {
+            string unixPeek = Path.Combine(buildDir, "chd_iso_peek");
+            if (File.Exists(unixPeek)) return unixPeek;
+        }
+        string text = Path.Combine(buildDir, "chd_iso_peek.exe");
         if (!File.Exists(text))
         {
             return null;

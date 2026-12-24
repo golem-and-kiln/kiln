@@ -35,7 +35,7 @@ if (($Commit -or $Push) -and -not $gitExe) {
 }
 
 $excludedRepos = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-@('PS1-silent-hill', 'PS2-kings-field-iv', 'sh1ps1', 'kf4ps2') | ForEach-Object { [void]$excludedRepos.Add($_) }
+@('PS2-kings-field-iv', 'kf4ps2') | ForEach-Object { [void]$excludedRepos.Add($_) }
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 

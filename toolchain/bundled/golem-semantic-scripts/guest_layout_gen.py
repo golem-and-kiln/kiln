@@ -34,6 +34,7 @@ RDRAM_MASKS = {
     "ps2": "0x01FFFFFFu",
     "n64": "0x007FFFFFu",
     "ps1": "0x001FFFFFu",
+    "wiiu": "0x7FFFFFFFu",
 }
 
 PRIMITIVE_INFO: dict[str, tuple[int, int]] = {
@@ -180,6 +181,12 @@ def render_layout_header(
             " * word (`addr ^ 3` for 8-bit, `addr ^ 2` for 16-bit). When reading N64Recomp RDRAM\n"
             " * buffers in PC port hooks/mods, use MEM_B/MEM_H/MEM_W or apply XOR-3/XOR-2.\n"
         )
+    elif plat == "wiiu":
+        n64_note = (
+            " * Note on Wii U (PowerPC Espresso) endianness: Guest RAM is big-endian 32-bit.\n"
+            " * On little-endian x64 hosts, byte-swap 16/32-bit values when reading or writing\n"
+            " * raw guest memory buffers (or use the runtime's endian-aware MEM helpers).\n"
+        )
 
     return f"""/*
  * Canonical 32-bit {plat.upper()} Guest RDRAM Offsets & Safe Accessors for {title_str}.
@@ -323,7 +330,7 @@ def main() -> int:
     ap.add_argument("--json-out", type=Path, help="Optional JSON output path for --audit")
     ap.add_argument("--scaffold", type=Path, help="Output path to write a starter *_layouts.h header")
     ap.add_argument("--prefix", default="Game", help="Symbol prefix for --scaffold (e.g., Enb, Eg, Er)")
-    ap.add_argument("--platform", choices=("ps2", "n64", "ps1"), default="ps2", help="Console platform")
+    ap.add_argument("--platform", choices=("ps2", "n64", "ps1", "wiiu"), default="ps2", help="Console platform")
     ap.add_argument("--game", default="Game", help="Game title for header banner")
     ap.add_argument("--elf", default=None, help="Optional ELF/ROM ID for header banner")
     args = ap.parse_args()

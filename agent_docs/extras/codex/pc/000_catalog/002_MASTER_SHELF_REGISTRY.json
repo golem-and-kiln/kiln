@@ -89,36 +89,6 @@
             "R:/AI Coding/Jank Mods/Far Cry/utilities/codex/510_BOOK_INVENTORY_PHONE_BANDAGE.md"
           ]
         },
-        "chernobyl_commando": {
-          "shelf_id": "420_chernobyl_commando",
-          "profile": "000_catalog/profiles/chernobyl_commando.json",
-          "db": "400_game_indexes/420_chernobyl_commando/chernobyl_commando_codex.db",
-          "atlases": [
-            "400_game_indexes/420_chernobyl_commando/420_CHERNOBYL_COMMANDO_MASTER_INDEX.md",
-            "400_game_indexes/420_chernobyl_commando/421_SINGLETONS_AND_SUBSYSTEMS_ATLAS.md"
-          ],
-          "books": [
-            "400_game_indexes/420_chernobyl_commando/books/423_BOOK_PLAYER_CAMERA_AND_WEAPONS.md",
-            "400_game_indexes/420_chernobyl_commando/books/424_BOOK_ESCENE_RENDERER_AND_POSTPROCESS.md",
-            "400_game_indexes/420_chernobyl_commando/books/425_BOOK_AI_BOTS_WAYNET_AND_HELICOPTERS.md",
-            "400_game_indexes/420_chernobyl_commando/books/426_BOOK_QUESTS_WORLD_STREAMING_AND_HOOKS.md"
-          ]
-        },
-        "chernobyl_underground": {
-          "shelf_id": "430_chernobyl_underground",
-          "profile": "000_catalog/profiles/chernobyl_underground.json",
-          "db": "400_game_indexes/430_chernobyl_underground/chernobyl_underground_codex.db",
-          "atlases": [
-            "400_game_indexes/430_chernobyl_underground/430_CHERNOBYL_UNDERGROUND_MASTER_INDEX.md",
-            "400_game_indexes/430_chernobyl_underground/431_SINGLETONS_AND_SUBSYSTEMS_ATLAS.md"
-          ],
-          "books": [
-            "400_game_indexes/430_chernobyl_underground/books/433_BOOK_EXOSUIT_3D_VISOR_AND_HUD.md",
-            "400_game_indexes/430_chernobyl_underground/books/434_BOOK_DEFERRED_PROJECTOR_SHADOWS_AND_VOLUMETRICS.md",
-            "400_game_indexes/430_chernobyl_underground/books/435_BOOK_TUNNEL_CRITTER_AI_AND_ACOUSTICS.md",
-            "400_game_indexes/430_chernobyl_underground/books/436_BOOK_SEQUEL_STRUCT_DELTAS_AND_HOOK_RELOCATION.md"
-          ]
-        },
         "kings_field_4": {
           "shelf_id": "450_kings_field_4",
           "profile": "000_catalog/profiles/kings_field_4.json",

@@ -669,12 +669,22 @@ public partial class BlueprintsWorkspaceView : UserControl
 
         try
         {
-            Process.Start(new ProcessStartInfo
+            PreparedExecutableLaunch launch = PlatformShell.PrepareExecutableLaunch(
+                exePath,
+                "",
+                Path.GetDirectoryName(exePath) ?? baseRoot);
+            var psi = new ProcessStartInfo
             {
-                FileName = exePath,
-                WorkingDirectory = Path.GetDirectoryName(exePath) ?? baseRoot,
-                UseShellExecute = true
-            });
+                FileName = launch.FileName,
+                Arguments = launch.Arguments,
+                WorkingDirectory = launch.WorkingDirectory,
+                UseShellExecute = OperatingSystem.IsWindows()
+            };
+            if (launch.ExtraEnv is not null && !psi.UseShellExecute)
+            {
+                foreach ((string k, string v) in launch.ExtraEnv) psi.Environment[k] = v;
+            }
+            Process.Start(psi);
             ShowToast("Launched Golem Menu Preview ✓");
         }
         catch (Exception ex)
@@ -873,6 +883,10 @@ public partial class BlueprintsWorkspaceView : UserControl
             PlatformIds.N64 => ("#DC2626", "#EF4444", "#FFFFFF"),
             PlatformIds.Ps2 => ("#2563EB", "#3B82F6", "#FFFFFF"),
             PlatformIds.Ps1 => ("#9333EA", "#A855F7", "#FFFFFF"),
+            PlatformIds.Saturn => ("#D97706", "#F59E0B", "#FFFFFF"),
+            PlatformIds.Psp => ("#0891B2", "#06B6D4", "#FFFFFF"),
+            PlatformIds.PsVita => ("#DB2777", "#EC4899", "#FFFFFF"),
+            PlatformIds.WiiU => ("#0284C7", "#0EA5E9", "#FFFFFF"),
             PlatformIds.Pc  => ("#16A34A", "#22C55E", "#FFFFFF"),
             _               => ("#475569", "#64748B", "#F8FAFC")
         };

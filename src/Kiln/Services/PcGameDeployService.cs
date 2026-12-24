@@ -432,7 +432,14 @@ public static class PcGameDeployService
         if (!File.Exists(path)) return null;
         try
         {
-            return JsonSerializer.Deserialize<PcIntakeManifest>(File.ReadAllText(path));
+            PcIntakeManifest? manifest = JsonSerializer.Deserialize<PcIntakeManifest>(File.ReadAllText(path));
+            if (manifest is not null && !string.IsNullOrWhiteSpace(manifest.InstallDir))
+            {
+                manifest.InstallDir = CrossOsPath.TranslateForCurrentOs(
+                    manifest.InstallDir,
+                    ToolchainManagerService.ResolveGolemRoot()) ?? manifest.InstallDir;
+            }
+            return manifest;
         }
         catch
         {

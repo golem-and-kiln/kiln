@@ -26,10 +26,10 @@ Diegetic 4-slot quick-access hotbar for consumables, healing items, tools, or si
 ## Blueprint Checklist
 
 - **Bottom-Center Default HUD Bar:** Four compact diegetic sockets centered along the bottom safe margin by default (with optional Bottom-Left or Bottom-Right fallback only when native subtitles, boss bars, or prompts occupy bottom-center).
-- **Diegetic Native Styling & Real Icons:** Matches each game's native HUD framing, materials, and typography while drawing real game item icons, keybind/D-Pad corner plates, and outlined stack counts or equipped highlights.
+- **Diegetic Native Styling & Real Icons:** Matches each game's native HUD framing, materials, and typography — never generic flat UI boxes — while drawing real game item icons, bespoke input medallions/corner plates, and outlined stack counts or equipped highlights.
 - **Dual PC + Controller Activation (`1–4` Direct on PC, `LB`/`RB` Cycle + `X` Use or `D-Pad` on Controller):** Keyboard `1`–`4` stay reserved for instant direct slot activation on PC (`ACTION_QUICK_SLOT_1..4`), while controller either cycles the focused slot (`LB` = previous left, `RB` = next right, `X` = use focused slot) or maps `D-Pad Up/Right/Down/Left` directly when triggers/shoulders are already occupied — keeping full menu navigation everywhere outside gameplay.
 - **Focused Slot Emphasis Without Overlap:** In focus/cycle mode, render the focused active slot (`active`) slightly **larger** with an emphasized highlight border and the 3 unfocused slots slightly **smaller**, stepping X positions sequentially by each slot's exact size + `gap` (bottom- or center-aligned) so nothing ever overlaps.
-- **Inventory Star Badges & 4-Slot Picker:** Eligible items display a star/pin indicator and slot number (`1..4`) in the inventory alongside a `N/4` header count, opening a centered 4-slot assignment popup on click or pad action.
+- **Gameplay-Only Bar + Separate Diegetic Assignment Menu:** The 4 Quick Slots HUD bar is **strictly gameplay-only** and hides completely in pause, options, title, and other menus. When the player chooses to assign an eligible item from the inventory, open a **separate diegetic Quick Slot Assignment menu** inside the game's menu system (zero permanently visible hotbars or floating plaques cluttering the pause screen).
 - **Auto-Populate & Depletion Reconciliation:** Picking up eligible items automatically fills the first empty slot with a pickup flash, and depleted/unowned items clear cleanly (or optionally remember their last assigned slot via `slotMemory`).
 - **Per-Save Persistence & Gameplay Safety Gates:** Saves slot assignments per memory-card slot and quick-save/load without cross-save bleed, and blocks slot triggers during menus, cutscenes, fades, deaths, cooldowns, or vehicle/turret locks.
 
@@ -61,7 +61,18 @@ Render each of the 4 sockets in strict painter order:
 5. **Dual Feedback Flashes & Fade Sync:**
    - **Use Flash:** Warm amber/gold highlight (`~0.40s` / `18` vblanks) when triggered in gameplay.
    - **Pickup Flash:** Cool cyan/teal border pulse (`~0.90s` / `28` vblanks) when a new pickup auto-populates a slot.
-   - **Alpha Sync:** Multiply total bar opacity by the engine's live HUD fade alpha and hide completely (`alpha = 0`) when paused, in menus, dead, or during cutscenes/fades.
+   - **Alpha Sync (Strictly Gameplay-Only):** Multiply total bar opacity by the engine's live HUD fade alpha and hide the 4-slot HUD bar **completely** (`alpha = 0`) whenever paused, in menus (including the Item/Inventory screen), dead, or during cutscenes/fades. Never keep the quick-slot bar permanently visible over menus.
+
+### C. Diegetic Visual Craft (All Port-Rendered HUD Elements)
+Apply **strong diegetic visual integration** not only to the 4 Quick Slots bar, but also to every companion custom HUD element added in the port (boss health bars, conditional status callouts, inventory assignment plaques, and centered pickers):
+
+- **World-Native Materials & Framing:** Construct borders, molding, finials, rivets, and recessed wells to feel physically carved or forged inside the game's world:
+  - *Gothic / Dark Fantasy (e.g., Castlevania, King's Field IV):* Hammered wrought iron, tarnished antique brass/bronze, chamfered stone bezels, corner studs/rivets, spearpoint finials, and aged parchment serif typography.
+  - *Tactical / Sci-Fi / Espionage (e.g., Far Cry, GoldenEye, TWINE):* Brushed anodized metal, hairline reticle ticks, subtle scanline/phosphor glows, and stencil/monospace readouts.
+  - *Survival Horror (e.g., Silent Hill):* Low-res integer-scaled pixel canvas, L-corner brackets, Bayer-dithered gradients, and subtle CRT grit.
+- **No Generic Modern UI Boxes:** Never leave flat rounded dark-gray ImGui rectangles, mismatched sans-serif labels, or hard-edged rectangular backing vignettes floating over the game. Use feathered shadow bands, recessed gradients, and multi-offset ink drop shadows for legibility instead of boxy cards.
+- **Text-Only Conditional Status Callouts:** Keep peripheral status indicators (e.g., Poison, Curse, Vampire) hidden during normal/good state and render them as clean diegetic text only when active — zero permanent clutter boxes.
+- **Aspect-Relative Zero-Overlap Harmony:** Anchor and size every custom widget proportionally from live viewport `(W, H)` and aspect ratio across `4:3`, `16:10`, `16:9`, and `21:9`, repositioning cleanly between gameplay and pause/inventory screens so neither custom nor native HUD elements ever overlap.
 
 ---
 
@@ -94,18 +105,16 @@ Keep game internals cleanly separated from slot state and rendering (modeled on 
 
 ---
 
-## 3. Inventory Assignment UX (Star Badges & Centered 4-Slot Picker)
+## 3. Inventory Assignment UX (Separate Diegetic Assignment Menu)
 
-When the inventory / item menu is open, provide frictionless slot pinning without replacing the game's native menu flow:
+Keep the game's native pause/inventory menu **clean and uncluttered** (zero always-on quick-slot bars or bulky floating plaques sitting over menus). Provide a quiet diegetic prompt only when an eligible item is highlighted, and open a **separate diegetic Quick Slot Assignment menu** inside the game's menu system on demand:
 
-1. **Header Counter & Row Badges:**
-   - Render a compact `N/4` starred-slot tally in the inventory header.
-   - For each eligible item row/cell, draw an etched star/pin icon (hollow when unassigned, filled gold when assigned) plus its small slot badge (`1`..`4`). When `starred_count == 4` and an item is unassigned, dim the hollow star to signal a swap will replace a slot.
-2. **Centered 4-Slot Assignment Picker Popup:**
-   - Clicking an item's star (or pressing the menu's quick-slot bind such as `Triangle`/`Y`) opens a centered diegetic modal displaying all 4 slots (`1..4`) with their current item icons, names (`Empty` if vacant), and an `[X]` close button.
-   - Clicking an already-starred item can either unstar it directly (*KF4*) or open the picker to move/unassign it (*Silent Hill*).
-   - **Controls Inside Picker:** Support mouse hover + `LMB` pick / `RMB` close, keyboard `1`–`4` / `Left`–`Right` / `Enter` / `Escape`, and gamepad `D-Pad`/`LStick` `Left`–`Right` + `Confirm` (`A`/`Cross`) + `Cancel` (`B`/`Circle`).
-   - **Input Isolation:** While `picker_open` is true, consume and mask all navigation/confirm/cancel bits (`PAD_UP/DOWN/LEFT/RIGHT/CROSS/CIRCLE/TRIANGLE`) so the underlying inventory screen never scrolls or uses an item behind the modal.
+1. **Quiet On-Demand Prompt (Not Always-On Plaques):**
+   - When the player highlights an eligible item on the **Item / Inventory** sub-screen (and NOT on Pause Root, Options, or Quit), show a single subtle world-native text prompt (e.g., `Y : Assign to Quick Slot` / `F / Right-Click : Assign to Quick Slot`) — or compact inline star badge on list-based inventories — without persistent corner boxes or keeping the gameplay hotbar visible.
+2. **Separate Diegetic 4-Slot Assignment Menu:**
+   - Pressing the quick-slot bind (`Y`/`Triangle`, `F`, or right-click / prompt click) opens a **separate, full diegetic Quick Slot Assignment menu** styled in the game's native materials and typography (e.g., aged parchment folio with wrought-iron/brass molding in gothic titles) displaying all 4 slots (`1..4` / `D-Pad Up/Right/Down/Left`), each slot's current item icon, name, count (`Empty` if vacant), `N / 4` tally, Clear action, and Return action.
+   - **Controls Inside Assignment Menu:** Support mouse hover + `LMB` assign / `RMB` clear or return, keyboard `1`–`4` / `Left`–`Right` / `Enter` / `Del` / `Escape`, and gamepad `D-Pad` / `LStick` `Left`–`Right` + `Confirm` (`A`/`Cross`) + `Clear` (`X`/`Square`) + `Return` (`B`/`Circle`).
+   - **Input Isolation:** While `picker_open` is true, consume and mask all navigation/confirm/cancel bits (`PAD_UP/DOWN/LEFT/RIGHT/CROSS/CIRCLE/TRIANGLE`) so the underlying inventory screen never scrolls or uses an item behind the menu.
 
 ---
 
@@ -155,4 +164,5 @@ Trigger a slot **only** when ALL safety predicates pass:
 2. **Runtime Verification:**
    - **Bottom-Center Alignment:** Bar sits centered along the bottom safe margin across `4:3`, `16:9`, and `21:9` (`720p`–`4K`) and hides cleanly during menus, fades, cutscenes, and pause.
    - **Input Isolation & Focused Scaling:** Keyboard `1`–`4` remain direct triggers; controller `LB`/`RB` cycle the focused slot (`0..3` wrap-around) and `X` uses the focused slot (or `D-Pad` direct triggers with zero character movement); focused slot renders slightly larger and unfocused slots slightly smaller with zero overlap; holding cycling/use/D-Pad while exiting a menu never triggers a phantom use; `LB`/`RB`/`B`/`D-Pad` still navigate all menus and the centered 4-slot picker cleanly.
+   - **Diegetic Harmony, Menu Cleanliness & Zero Overlap:** Quick slots and companion HUD elements (boss bars, conditional status text, separate assignment menu) use world-native materials, typography, and crafted framing (zero flat generic ImGui boxes), hide completely in menus (with assignment handled in a separate diegetic menu on demand), and never overlap native UI or each other across `4:3`, `16:10`, `16:9`, and `21:9`.
    - **Inventory & Persistence:** Picking up an eligible item auto-fills the first empty slot with a pickup flash; consuming the last charge clears (or dims in `slotMemory` mode); saving/loading different slots preserves each save's own 4-slot layout without cross-save bleed.

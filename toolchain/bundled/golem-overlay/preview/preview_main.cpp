@@ -1008,6 +1008,29 @@ bool run_wrap_test(PreviewApp& app) {
                 (gp_after_up == qm_after_up) && (gp_after_up != gp_top_id);
     }
 
+    /* 5b. Pane-focus transition check: never strand nav focus on parent shell ##GolemF1Overlay */
+    bool pane_ok = true;
+    {
+        auto is_shell_focused = []() -> bool {
+            return GImGui && GImGui->NavWindow && std::strcmp(GImGui->NavWindow->Name, "##GolemF1Overlay") == 0;
+        };
+        pump_key(ImGuiKey_LeftArrow, 4); /* QuickMenu -> Sidebar */
+        if (is_shell_focused()) pane_ok = false;
+        pump_key(ImGuiKey_DownArrow, 4); /* Sidebar -> Display */
+        if (is_shell_focused()) pane_ok = false;
+        pump_key(ImGuiKey_RightArrow, 4); /* Sidebar -> Display content */
+        if (is_shell_focused()) pane_ok = false;
+        pump_key(ImGuiKey_Escape, 4); /* Display content -> Sidebar */
+        if (is_shell_focused()) pane_ok = false;
+        pump_key(ImGuiKey_RightArrow, 4); /* Sidebar -> Display content */
+        if (is_shell_focused()) pane_ok = false;
+        pump_key(ImGuiKey_LeftArrow, 4); /* Display content -> Sidebar */
+        if (is_shell_focused()) pane_ok = false;
+        std::printf("[WRAP] PaneFocus: final_win=%s shell_stranded=%d\n",
+                    (GImGui && GImGui->NavWindow) ? GImGui->NavWindow->Name : "(null)",
+                    pane_ok ? 0 : 1);
+    }
+
     /* 6. Verify Win32 icon stamped on main window */
     bool icon_ok = true;
 #ifdef _WIN32
@@ -1017,9 +1040,9 @@ bool run_wrap_test(PreviewApp& app) {
     std::printf("[ICON] PE Resource 101 loaded: %s\n", icon_ok ? "OK" : "MISSING");
 #endif
 
-    std::printf("[WRAP] RESULT: qm=%d sb=%d disp=%d ctrl=%d gp=%d icon=%d\n",
-                qm_ok ? 1 : 0, sb_ok ? 1 : 0, disp_ok ? 1 : 0, ctrl_ok ? 1 : 0, gp_ok ? 1 : 0, icon_ok ? 1 : 0);
-    return qm_ok && sb_ok && disp_ok && ctrl_ok && gp_ok && icon_ok;
+    std::printf("[WRAP] RESULT: qm=%d sb=%d disp=%d ctrl=%d gp=%d pane=%d icon=%d\n",
+                qm_ok ? 1 : 0, sb_ok ? 1 : 0, disp_ok ? 1 : 0, ctrl_ok ? 1 : 0, gp_ok ? 1 : 0, pane_ok ? 1 : 0, icon_ok ? 1 : 0);
+    return qm_ok && sb_ok && disp_ok && ctrl_ok && gp_ok && pane_ok && icon_ok;
 }
 
 } // namespace

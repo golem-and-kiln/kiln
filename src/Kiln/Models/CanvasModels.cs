@@ -6,6 +6,12 @@ public static class PlatformIds
     public const string Ps2 = "ps2";
     public const string Pc = "pc";
     public const string Ps1 = "ps1";
+    public const string Saturn = "saturn";
+    public const string Psp = "psp";
+    public const string PsVita = "psvita";
+    public const string WiiU = "wiiu";
+
+    public static readonly string[] All = [N64, Ps1, Ps2, Saturn, Psp, PsVita, WiiU, Pc];
 }
 
 public sealed class MetricCard

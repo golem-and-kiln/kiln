@@ -141,6 +141,18 @@
                     FontWeight="SemiBold"
                     Content="GitHub ↗"
                     Click="OnOpenPublishedGitHubClicked" />
+            <Button x:Name="HeaderLaunchPcPortBtn"
+                    Classes="primaryPillBtn"
+                    IsVisible="False"
+                    MinHeight="32"
+                    Padding="14,6"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Background="#1E3A8A"
+                    BorderBrush="#3B82F6"
+                    Foreground="#DBEAFE"
+                    Content="Launch PC Port"
+                    Click="OnHeaderLaunchPcPortClicked" />
             <Button x:Name="HeaderPrimaryActionBtn"
                     Classes="primaryPillBtn"
                     IsVisible="False"
@@ -232,6 +244,40 @@
                        FontWeight="SemiBold"
                        Foreground="#E2E8F0"
                        VerticalAlignment="Center" />
+            <Button x:Name="BlackBoxQuarantinedPillBtn"
+                    IsVisible="False"
+                    Background="#1B2233"
+                    BorderBrush="#334155"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="7,2"
+                    MinHeight="20"
+                    VerticalAlignment="Center"
+                    Cursor="Hand"
+                    Click="OnBlackBoxQuarantinedPillClicked">
+              <TextBlock x:Name="BlackBoxQuarantinedPillText"
+                         Text=""
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="#F8FAFC"
+                         VerticalAlignment="Center" />
+            </Button>
+            <Border x:Name="BlackBoxCodeTotalBadge"
+                    IsVisible="False"
+                    Background="#1B2233"
+                    BorderBrush="#334155"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="7,2"
+                    MinHeight="20"
+                    VerticalAlignment="Center">
+              <TextBlock x:Name="BlackBoxCodeTotalText"
+                         Text=""
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="#FBBF24"
+                         VerticalAlignment="Center" />
+            </Border>
           </StackPanel>
         </Grid>
 

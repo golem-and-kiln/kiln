@@ -82,6 +82,16 @@
                        Columns="3"
                        Rows="1" />
 
+          <Border x:Name="QuarantineBreakdownSection"
+                  Background="#0F1724"
+                  BorderBrush="#1E2C42"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12,10"
+                  IsVisible="False">
+            <StackPanel x:Name="QuarantineBreakdownContent" Spacing="8" />
+          </Border>
+
           <Border x:Name="DebtPillsSection"
                   Background="#0F1724"
                   BorderBrush="#1E2C42"

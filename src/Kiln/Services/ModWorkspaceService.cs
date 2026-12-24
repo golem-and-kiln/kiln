@@ -72,8 +72,15 @@ public static class ModWorkspaceService
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out ByHandleFileInformation lpFileInformation);
 
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int PosixLink(string oldpath, string newpath);
+
     public static bool AreOnSameNtfsVolume(string pathA, string pathB)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            return CrossOsPath.AreOnSameHardlinkVolumeLinux(pathA, pathB);
+        }
         if (!OperatingSystem.IsWindows()) return false;
         try
         {
@@ -114,10 +121,17 @@ public static class ModWorkspaceService
 
     private static bool TryCreateHardLink(string destinationFile, string existingSourceFile)
     {
-        if (!OperatingSystem.IsWindows()) return false;
         try
         {
-            return CreateHardLinkW(destinationFile, existingSourceFile, IntPtr.Zero);
+            if (OperatingSystem.IsWindows())
+            {
+                return CreateHardLinkW(destinationFile, existingSourceFile, IntPtr.Zero);
+            }
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            {
+                return PosixLink(existingSourceFile, destinationFile) == 0;
+            }
+            return false;
         }
         catch
         {
@@ -1506,6 +1520,13 @@ public static class ModWorkspaceService
 
     private static string FindGitExecutable()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            string? sysGit = PlatformShell.FindSystemExecutable("git");
+            if (!string.IsNullOrWhiteSpace(sysGit)) return sysGit;
+            if (File.Exists("/usr/bin/git")) return "/usr/bin/git";
+            return "git";
+        }
         string[] candidates =
         [
             Path.Combine(AppContext.BaseDirectory, "toolchain", "shared", "git", "cmd", "git.exe"),
@@ -2304,13 +2325,18 @@ public static class ModWorkspaceService
             return null;
         }
 
+        PreparedExecutableLaunch launch = PlatformShell.PrepareExecutableLaunch(exeFull, launchArgs, workDir);
         var psi = new ProcessStartInfo
         {
-            FileName = exeFull,
-            Arguments = launchArgs,
-            WorkingDirectory = workDir,
-            UseShellExecute = true
+            FileName = launch.FileName,
+            Arguments = launch.Arguments,
+            WorkingDirectory = launch.WorkingDirectory,
+            UseShellExecute = OperatingSystem.IsWindows()
         };
+        if (launch.ExtraEnv is not null && !psi.UseShellExecute)
+        {
+            foreach ((string k, string v) in launch.ExtraEnv) psi.Environment[k] = v;
+        }
         return Process.Start(psi);
     }
 

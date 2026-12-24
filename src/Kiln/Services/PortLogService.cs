@@ -202,17 +202,23 @@ public static class PortLogService
         string gameTitle,
         string? logPath)
     {
+        PreparedExecutableLaunch launch = PlatformShell.PrepareExecutableLaunch(exePath, arguments ?? "", workingDirectory);
         if (string.IsNullOrWhiteSpace(logPath))
         {
             try
             {
-                Process.Start(new ProcessStartInfo
+                var directPsi = new ProcessStartInfo
                 {
-                    FileName = exePath,
-                    Arguments = arguments ?? "",
-                    WorkingDirectory = workingDirectory,
-                    UseShellExecute = true
-                });
+                    FileName = launch.FileName,
+                    Arguments = launch.Arguments,
+                    WorkingDirectory = launch.WorkingDirectory,
+                    UseShellExecute = OperatingSystem.IsWindows()
+                };
+                if (launch.ExtraEnv is not null && !directPsi.UseShellExecute)
+                {
+                    foreach ((string k, string v) in launch.ExtraEnv) directPsi.Environment[k] = v;
+                }
+                Process.Start(directPsi);
                 return true;
             }
             catch
@@ -226,6 +232,10 @@ public static class PortLogService
         AppendLine(fullLogPath, "========================================================================");
         AppendLine(fullLogPath, $"[{stamp}] SESSION START: {gameTitle}");
         AppendLine(fullLogPath, $"Executable: {exePath}");
+        if (!string.IsNullOrWhiteSpace(launch.RunnerDescription))
+        {
+            AppendLine(fullLogPath, $"Runner: {launch.RunnerDescription}");
+        }
         if (!string.IsNullOrWhiteSpace(arguments))
         {
             AppendLine(fullLogPath, $"Arguments: {arguments}");
@@ -238,9 +248,9 @@ public static class PortLogService
         {
             var psi = new ProcessStartInfo
             {
-                FileName = exePath,
-                Arguments = arguments ?? "",
-                WorkingDirectory = workingDirectory,
+                FileName = launch.FileName,
+                Arguments = launch.Arguments,
+                WorkingDirectory = launch.WorkingDirectory,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -249,6 +259,10 @@ public static class PortLogService
                 StandardErrorEncoding = Encoding.UTF8
             };
             psi.Environment["GOLEM_BUG_REPORT_ENABLED"] = "1";
+            if (launch.ExtraEnv is not null)
+            {
+                foreach ((string k, string v) in launch.ExtraEnv) psi.Environment[k] = v;
+            }
 
             var proc = new Process
             {
@@ -313,10 +327,10 @@ public static class PortLogService
             {
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = exePath,
-                    Arguments = arguments ?? "",
-                    WorkingDirectory = workingDirectory,
-                    UseShellExecute = true
+                    FileName = launch.FileName,
+                    Arguments = launch.Arguments,
+                    WorkingDirectory = launch.WorkingDirectory,
+                    UseShellExecute = OperatingSystem.IsWindows()
                 });
                 return true;
             }

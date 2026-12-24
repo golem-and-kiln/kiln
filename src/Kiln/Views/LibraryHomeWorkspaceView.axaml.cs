@@ -175,7 +175,7 @@ public partial class LibraryHomeWorkspaceView : UserControl
             });
         }
 
-        foreach (string canonical in new[] { PlatformIds.N64, PlatformIds.Ps1, PlatformIds.Ps2, PlatformIds.Pc })
+        foreach (string canonical in PlatformIds.All)
         {
             AddPlatform(canonical);
         }

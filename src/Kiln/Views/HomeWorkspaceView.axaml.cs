@@ -106,7 +106,7 @@ public partial class HomeWorkspaceView : UserControl
             _communityPorts.AddRange(CommunityPortService.GetCommunityPorts(_registry));
         }
 
-        foreach (string plat in new[] { PlatformIds.N64, PlatformIds.Pc, PlatformIds.Ps1, PlatformIds.Ps2 })
+        foreach (string plat in PlatformIds.All)
         {
             if (!gamesByPlatform.TryGetValue(plat, out var list)) continue;
             foreach (GameCanvasSnapshot snap in list)
@@ -333,12 +333,16 @@ public partial class HomeWorkspaceView : UserControl
             string capturedPlat = platId;
             string capturedTitle = snap.Title;
 
-            string platLabel = platId.ToUpperInvariant();
+            string platLabel = GameLibraryService.FormatPlatformShortBadge(platId);
             string platHex = platId switch
             {
                 PlatformIds.N64 => "#EF4444",
                 PlatformIds.Ps2 => "#3B82F6",
                 PlatformIds.Ps1 => "#A855F7",
+                PlatformIds.Saturn => "#F59E0B",
+                PlatformIds.Psp => "#06B6D4",
+                PlatformIds.PsVita => "#EC4899",
+                PlatformIds.WiiU => "#0EA5E9",
                 PlatformIds.Pc => "#22C55E",
                 _ => "#94A3B8"
             };
@@ -347,6 +351,10 @@ public partial class HomeWorkspaceView : UserControl
                 PlatformIds.N64 => "#DC2626",
                 PlatformIds.Ps2 => "#2563EB",
                 PlatformIds.Ps1 => "#9333EA",
+                PlatformIds.Saturn => "#D97706",
+                PlatformIds.Psp => "#0891B2",
+                PlatformIds.PsVita => "#DB2777",
+                PlatformIds.WiiU => "#0284C7",
                 PlatformIds.Pc => "#16A34A",
                 _ => "#475569"
             };
@@ -675,6 +683,10 @@ public partial class HomeWorkspaceView : UserControl
             PlatformIds.N64 => "#DC2626",
             PlatformIds.Ps2 => "#2563EB",
             PlatformIds.Ps1 => "#9333EA",
+            PlatformIds.Saturn => "#D97706",
+            PlatformIds.Psp => "#0891B2",
+            PlatformIds.PsVita => "#DB2777",
+            PlatformIds.WiiU => "#0284C7",
             "xbox" => "#059669",
             PlatformIds.Pc => "#16A34A",
             _ => "#475569"
@@ -1126,12 +1138,22 @@ public partial class HomeWorkspaceView : UserControl
             if (string.IsNullOrWhiteSpace(exeRel)) return;
             string full = System.IO.Path.Combine(port.InstallPath, exeRel.Replace('/', System.IO.Path.DirectorySeparatorChar));
             if (!File.Exists(full)) return;
-            Process.Start(new ProcessStartInfo
+            PreparedExecutableLaunch launch = PlatformShell.PrepareExecutableLaunch(
+                full,
+                "",
+                System.IO.Path.GetDirectoryName(full) ?? port.InstallPath);
+            var psi = new ProcessStartInfo
             {
-                FileName = full,
-                WorkingDirectory = System.IO.Path.GetDirectoryName(full) ?? port.InstallPath,
-                UseShellExecute = true
-            });
+                FileName = launch.FileName,
+                Arguments = launch.Arguments,
+                WorkingDirectory = launch.WorkingDirectory,
+                UseShellExecute = OperatingSystem.IsWindows()
+            };
+            if (launch.ExtraEnv is not null && !psi.UseShellExecute)
+            {
+                foreach ((string k, string v) in launch.ExtraEnv) psi.Environment[k] = v;
+            }
+            Process.Start(psi);
         }
         catch { }
     }
@@ -1139,13 +1161,13 @@ public partial class HomeWorkspaceView : UserControl
     private static void OpenFolderSafe(string? path)
     {
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return;
-        try { Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{path}\"", UseShellExecute = true }); } catch { }
+        PlatformShell.OpenFolder(path);
     }
 
     private static void OpenUrlSafe(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
-        try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch { }
+        PlatformShell.OpenUrl(url);
     }
 
     private void RenderDecompsCardView()
@@ -1731,6 +1753,10 @@ public partial class HomeWorkspaceView : UserControl
             PlatformIds.N64 => ("N64", "#EF4444", "#DC2626"),
             PlatformIds.Ps2 => ("PS2", "#3B82F6", "#2563EB"),
             PlatformIds.Ps1 => ("PS1", "#A855F7", "#9333EA"),
+            PlatformIds.Saturn => ("SATURN", "#F59E0B", "#D97706"),
+            PlatformIds.Psp => ("PSP", "#06B6D4", "#0891B2"),
+            PlatformIds.PsVita => ("PS VITA", "#EC4899", "#DB2777"),
+            PlatformIds.WiiU => ("WII U", "#0EA5E9", "#0284C7"),
             PlatformIds.Pc => ("PC", "#22C55E", "#16A34A"),
             _ => (platId.ToUpperInvariant(), "#94A3B8", "#475569")
         };

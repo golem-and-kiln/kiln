@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -36,6 +37,7 @@ public partial class KfCanvasView : UserControl
     private static readonly IBrush FilterIdleBg = new SolidColorBrush(Color.Parse("#151E2B"));
 
     private GameCanvasSnapshot? _currentSnapshot;
+    private string _lastQuarantineHeadline = "";
     private List<UnitRow> _allUnits = [];
     private string _categoryFilter = "all";
     private string _searchText = "";
@@ -53,6 +55,8 @@ public partial class KfCanvasView : UserControl
     public int ActiveStepIndex => _activeStepIndex;
     public bool IsUnitsTableVisible => UnitsSectionGrid.IsVisible;
     public bool IsPortCapsVisible => PortCapsPanel.IsVisible;
+    public bool IsQuarantineBreakdownVisible => QuarantineBreakdownSection.IsVisible;
+    public string QuarantineBreakdownHeadline => _lastQuarantineHeadline;
     public string ActiveDetailKind
     {
         get
@@ -170,7 +174,10 @@ public partial class KfCanvasView : UserControl
         sb.Append(snap.PlatformId).Append('|').Append(snap.Title).Append('|')
           .Append(snap.DataSourceNote).Append('|').Append(activeStepIndex).Append('|')
           .Append(snap.Units.Count).Append('|').Append(snap.DebtPills.Count).Append('|')
-          .Append(snap.PortReport?.WiredCount ?? -1);
+          .Append(snap.PortReport?.WiredCount ?? -1).Append('|')
+          .Append(snap.Appraisal?.SdkCodeBytes ?? 0).Append('|')
+          .Append(snap.Appraisal?.SdkFunctions ?? 0).Append('|')
+          .Append(snap.DecompDir);
         if (snap.PipelineSteps.Count > 0)
         {
             PipelineStep st = snap.PipelineSteps[Math.Clamp(activeStepIndex, 0, snap.PipelineSteps.Count - 1)];
@@ -322,8 +329,11 @@ public partial class KfCanvasView : UserControl
         StepMetricsBodyPanel.Children.Clear();
         PortCapsRowsPanel.Children.Clear();
         DebtPillsWrap.Children.Clear();
+        QuarantineBreakdownContent.Children.Clear();
+        _lastQuarantineHeadline = "";
 
         StepTopHost.IsVisible = false;
+        QuarantineBreakdownSection.IsVisible = false;
         DebtPillsSection.IsVisible = false;
         StepMetricsScrollViewer.IsVisible = false;
         PortCapsPanel.IsVisible = false;
@@ -366,6 +376,10 @@ public partial class KfCanvasView : UserControl
         {
             StepMetricsScrollViewer.IsVisible = true;
             RenderStepMetricCardsGrid(StepMetricsBodyPanel, step.Metrics, columns: kind == "publish" ? 3 : 2, compact: false);
+            if (kind == "intake")
+            {
+                MaybeAddIntakeQuarantineJumpCallout(_currentSnapshot);
+            }
             return;
         }
 
@@ -410,8 +424,9 @@ public partial class KfCanvasView : UserControl
 
         // "symbols", "clean_c", "verify"
         bool showMetrics = step.Metrics.Count > 0;
+        bool showQuarantine = kind == "symbols" && RenderQuarantineBreakdownCard(_currentSnapshot);
         bool showDebt = (kind == "clean_c" || kind == "verify") && _currentSnapshot.DebtPills.Count > 0;
-        if (showMetrics || showDebt)
+        if (showMetrics || showQuarantine || showDebt)
         {
             StepTopHost.IsVisible = true;
             if (showMetrics)
@@ -422,6 +437,11 @@ public partial class KfCanvasView : UserControl
             else
             {
                 StepTopMetricsGrid.IsVisible = false;
+            }
+
+            if (showQuarantine)
+            {
+                QuarantineBreakdownSection.IsVisible = true;
             }
 
             if (showDebt)
@@ -822,6 +842,507 @@ public partial class KfCanvasView : UserControl
         FilterAllBtn.Foreground = _categoryFilter == "all" ? TextPrimary : TextSecondary;
         FilterGameBtn.Foreground = _categoryFilter == "game" ? TextPrimary : TextSecondary;
         FilterSceBtn.Foreground = _categoryFilter == "sce" ? TextPrimary : TextSecondary;
+    }
+
+    private sealed record QuarantineTierEntry(long Functions, long CodeBytes, double PctFunctions, double PctBytes);
+    private sealed record QuarantineSubBucket(string Key, long Functions, long CodeBytes);
+    private sealed record QuarantineManifestData(
+        long TotalFunctions,
+        long TotalCodeBytes,
+        List<string> StudioPrefixes,
+        QuarantineTierEntry Studio,
+        QuarantineTierEntry Engine,
+        QuarantineTierEntry Middleware,
+        QuarantineTierEntry Sdk,
+        QuarantineTierEntry Crt,
+        List<QuarantineSubBucket> SubBuckets);
+
+    private static QuarantineManifestData? TryLoadQuarantineManifest(GameCanvasSnapshot snap)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(snap.DecompDir))
+        {
+            candidates.Add(Path.Combine(snap.DecompDir, "config", "quarantine_manifest.json"));
+        }
+        if (!string.IsNullOrWhiteSpace(snap.GameDir))
+        {
+            candidates.Add(Path.Combine(snap.GameDir, "decomp", "config", "quarantine_manifest.json"));
+        }
+
+        string? path = candidates.FirstOrDefault(File.Exists);
+        if (path is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            static long ReadLong(JsonElement obj, string key)
+                => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out JsonElement v) && v.TryGetInt64(out long n) ? n : 0;
+            static double ReadDouble(JsonElement obj, string key)
+                => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out JsonElement v) && v.TryGetDouble(out double d) ? d : 0.0;
+            static QuarantineTierEntry ReadTier(JsonElement tiers, string name)
+            {
+                if (tiers.ValueKind != JsonValueKind.Object || !tiers.TryGetProperty(name, out JsonElement t))
+                {
+                    return new(0, 0, 0, 0);
+                }
+                return new(
+                    ReadLong(t, "functions"),
+                    ReadLong(t, "code_bytes"),
+                    ReadDouble(t, "pct_functions"),
+                    ReadDouble(t, "pct_bytes"));
+            }
+
+            long totalFuncs = ReadLong(root, "total_functions");
+            long totalBytes = ReadLong(root, "total_code_bytes");
+
+            var prefixes = new List<string>();
+            if (root.TryGetProperty("studio_prefixes", out JsonElement prefEl) && prefEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in prefEl.EnumerateArray())
+                {
+                    string? s = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(s))
+                    {
+                        prefixes.Add(s);
+                    }
+                }
+            }
+
+            JsonElement tiersEl = root.TryGetProperty("tiers", out JsonElement te) ? te : default;
+            QuarantineTierEntry studio = ReadTier(tiersEl, "studio_game");
+            QuarantineTierEntry engine = ReadTier(tiersEl, "engine_quarantined");
+            QuarantineTierEntry middleware = ReadTier(tiersEl, "middleware_quarantined");
+            QuarantineTierEntry sdk = ReadTier(tiersEl, "sdk_quarantined");
+            QuarantineTierEntry crt = ReadTier(tiersEl, "crt_quarantined");
+
+            var buckets = new List<QuarantineSubBucket>();
+            if (root.TryGetProperty("sub_buckets", out JsonElement sbEl) && sbEl.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty prop in sbEl.EnumerateObject())
+                {
+                    long bFuncs = ReadLong(prop.Value, "functions");
+                    long bBytes = ReadLong(prop.Value, "code_bytes");
+                    if (bBytes > 0 || bFuncs > 0)
+                    {
+                        buckets.Add(new(prop.Name, bFuncs, bBytes));
+                    }
+                }
+                buckets.Sort((a, b) => b.CodeBytes.CompareTo(a.CodeBytes));
+            }
+
+            return new(totalFuncs, totalBytes, prefixes, studio, engine, middleware, sdk, crt, buckets);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void MaybeAddIntakeQuarantineJumpCallout(GameCanvasSnapshot snap)
+    {
+        QuarantineManifestData? manifest = TryLoadQuarantineManifest(snap);
+        long qBytes = 0;
+        long totalBytes = 0;
+        long targetBytes = snap.TotalCodeBytes;
+        string text;
+
+        if (manifest is not null)
+        {
+            qBytes = manifest.Engine.CodeBytes + manifest.Middleware.CodeBytes + manifest.Sdk.CodeBytes + manifest.Crt.CodeBytes;
+            totalBytes = manifest.TotalCodeBytes > 0 ? manifest.TotalCodeBytes : (manifest.Studio.CodeBytes + qBytes);
+            targetBytes = manifest.Studio.CodeBytes > 0 ? manifest.Studio.CodeBytes : snap.TotalCodeBytes;
+            text = $"{FormatCompactCodeBytes(qBytes)} quarantined (of {FormatCompactCodeBytes(totalBytes)} total) — See why the target shrunk to {FormatCompactCodeBytes(targetBytes)} in Stage 1 →";
+        }
+        else if (snap.Appraisal is { SdkCodeBytes: > 0 } ap)
+        {
+            qBytes = ap.SdkCodeBytes;
+            totalBytes = targetBytes + qBytes;
+            text = $"{FormatCompactCodeBytes(qBytes)} SDK quarantined (of {FormatCompactCodeBytes(totalBytes)} total) — View scope breakdown in Stage 1 →";
+        }
+        else if (snap.Appraisal is { SdkFunctions: > 0 } apF)
+        {
+            text = $"{apF.SdkFunctions:N0} SDK functions quarantined — View scope breakdown in Stage 1 →";
+        }
+        else
+        {
+            return;
+        }
+
+        int symIdx = snap.PipelineSteps.FindIndex(s => string.Equals(s.DetailKind, "symbols", StringComparison.OrdinalIgnoreCase));
+        if (symIdx < 0) symIdx = 1;
+
+        var btn = new Button
+        {
+            Background = ParseBrush("#141B2B", "#141B2B"),
+            BorderBrush = ParseBrush("#334155", "#334155"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 8),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    new Border
+                    {
+                        Background = ParseBrush("#271A0C", "#271A0C"),
+                        BorderBrush = ParseBrush("#B45309", "#B45309"),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(6, 1),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock
+                        {
+                            Text = "SCOPE",
+                            FontSize = 9,
+                            FontWeight = FontWeight.Bold,
+                            Foreground = ParseBrush("#FCD34D", "#FCD34D")
+                        }
+                    },
+                    new TextBlock
+                    {
+                        Text = text,
+                        FontSize = 11.5,
+                        FontWeight = FontWeight.Medium,
+                        Foreground = TextPrimary,
+                        TextWrapping = TextWrapping.Wrap,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                }
+            }
+        };
+        btn.Click += (_, _) => SelectStep(symIdx, userInitiated: true);
+        StepMetricsBodyPanel.Children.Add(btn);
+    }
+
+    private bool RenderQuarantineBreakdownCard(GameCanvasSnapshot snap)
+    {
+        QuarantineManifestData? manifest = TryLoadQuarantineManifest(snap);
+        if (manifest is not null)
+        {
+            RenderFullQuarantineCard(manifest);
+            return true;
+        }
+
+        if (snap.Appraisal is { } ap && (ap.SdkCodeBytes > 0 || ap.SdkFunctions > 0))
+        {
+            RenderSimpleSdkQuarantineCard(snap, ap);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void RenderFullQuarantineCard(QuarantineManifestData m)
+    {
+        long qBytes = m.Engine.CodeBytes + m.Middleware.CodeBytes + m.Sdk.CodeBytes + m.Crt.CodeBytes;
+        long qFuncs = m.Engine.Functions + m.Middleware.Functions + m.Sdk.Functions + m.Crt.Functions;
+        long totalBytes = m.TotalCodeBytes > 0 ? m.TotalCodeBytes : (m.Studio.CodeBytes + qBytes);
+        double qPct = totalBytes > 0 ? (qBytes * 100.0 / totalBytes) : 0.0;
+
+        string studioFmt = FormatCompactCodeBytes(m.Studio.CodeBytes);
+        string totalFmt = FormatCompactCodeBytes(totalBytes);
+        string qFmt = FormatCompactCodeBytes(qBytes);
+        _lastQuarantineHeadline = $"{studioFmt} studio target / {totalFmt} total binary ({qPct:0.1}% quarantined)";
+
+        // Title row
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        header.Children.Add(new TextBlock
+        {
+            Text = "WHY WE SHRUNK THE TARGET",
+            FontSize = 9.5,
+            FontWeight = FontWeight.Bold,
+            Foreground = TextSecondary,
+            LetterSpacing = 0.5,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var summaryTb = new TextBlock
+        {
+            Text = _lastQuarantineHeadline,
+            FontSize = 10.5,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = ParseBrush("#CBD5E1", "#CBD5E1"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(summaryTb, 1);
+        header.Children.Add(summaryTb);
+        QuarantineBreakdownContent.Children.Add(header);
+
+        // Plain-English explanation
+        QuarantineBreakdownContent.Children.Add(new TextBlock
+        {
+            Text = $"The untouched static-recomp Truth Oracle (recomp/src/) already executes stock engine, middleware, and console SDK libraries natively. Quarantining those {qFmt} ({qFuncs:N0} fns) keeps semantic C99 decompilation focused strictly on the studio's {studioFmt} ({m.Studio.Functions:N0} fns) of custom gameplay code.",
+            FontSize = 11,
+            Foreground = TextSecondary,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 16
+        });
+
+        // Proportional 4-segment stacked bar
+        var segments = new List<(string Label, long Bytes, long Funcs, string Hex)>
+        {
+            ("Studio Game", m.Studio.CodeBytes, m.Studio.Functions, "#22C55E"),
+            ("Engine", m.Engine.CodeBytes, m.Engine.Functions, "#3B82F6"),
+            ("Middleware", m.Middleware.CodeBytes, m.Middleware.Functions, "#A855F7"),
+            ("SDK & CRT", m.Sdk.CodeBytes + m.Crt.CodeBytes, m.Sdk.Functions + m.Crt.Functions, "#F59E0B")
+        }.Where(s => s.Funcs > 0 || s.Bytes > 0).ToList();
+
+        QuarantineBreakdownContent.Children.Add(BuildStackedScopeBar(segments, totalBytes));
+        QuarantineBreakdownContent.Children.Add(BuildScopeLegend(segments, totalBytes));
+
+        // Top quarantined sub-bucket chips
+        var subBuckets = m.SubBuckets
+            .Where(b => !b.Key.StartsWith("studio_", StringComparison.OrdinalIgnoreCase))
+            .Take(10)
+            .ToList();
+        if (subBuckets.Count > 0)
+        {
+            var chipsWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+            chipsWrap.Children.Add(new TextBlock
+            {
+                Text = "TOP QUARANTINED:",
+                FontSize = 9,
+                FontWeight = FontWeight.Bold,
+                Foreground = TextMuted,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 2, 7, 2)
+            });
+            foreach (QuarantineSubBucket b in subBuckets)
+            {
+                chipsWrap.Children.Add(BuildScopeChip(
+                    $"{FormatSubBucketName(b.Key)} · {FormatCompactCodeBytes(b.CodeBytes)}",
+                    "#171C28",
+                    "#2B3347",
+                    "#CBD5E1"));
+            }
+            QuarantineBreakdownContent.Children.Add(chipsWrap);
+        }
+
+        // Kept studio prefix chips
+        if (m.StudioPrefixes.Count > 0)
+        {
+            var prefWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+            prefWrap.Children.Add(new TextBlock
+            {
+                Text = "KEPT STUDIO PREFIXES:",
+                FontSize = 9,
+                FontWeight = FontWeight.Bold,
+                Foreground = TextMuted,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 2, 7, 2)
+            });
+            foreach (string p in m.StudioPrefixes)
+            {
+                prefWrap.Children.Add(BuildScopeChip(p, "#062B20", "#059669", "#6EE7B7"));
+            }
+            QuarantineBreakdownContent.Children.Add(prefWrap);
+        }
+    }
+
+    private void RenderSimpleSdkQuarantineCard(GameCanvasSnapshot snap, DecompAppraisalMetrics ap)
+    {
+        long studioBytes = snap.TotalCodeBytes > 0 ? snap.TotalCodeBytes : ap.GameCodeBytes;
+        long sdkBytes = ap.SdkCodeBytes;
+        long totalBytes = studioBytes + sdkBytes;
+
+        string rightLabel;
+        if (sdkBytes > 0 && totalBytes > 0)
+        {
+            double pct = sdkBytes * 100.0 / totalBytes;
+            rightLabel = $"{FormatCompactCodeBytes(studioBytes)} studio target · {FormatCompactCodeBytes(sdkBytes)} SDK quarantined ({pct:0.1}% of binary)";
+        }
+        else
+        {
+            rightLabel = $"{ap.SdkFunctions:N0} SDK functions quarantined";
+        }
+        _lastQuarantineHeadline = rightLabel;
+
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        header.Children.Add(new TextBlock
+        {
+            Text = "BINARY SCOPE & SDK QUARANTINE",
+            FontSize = 9.5,
+            FontWeight = FontWeight.Bold,
+            Foreground = TextSecondary,
+            LetterSpacing = 0.5,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var summaryTb = new TextBlock
+        {
+            Text = rightLabel,
+            FontSize = 10.5,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = ParseBrush("#CBD5E1", "#CBD5E1"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(summaryTb, 1);
+        header.Children.Add(summaryTb);
+        QuarantineBreakdownContent.Children.Add(header);
+
+        QuarantineBreakdownContent.Children.Add(new TextBlock
+        {
+            Text = "Standard vendor runtime and console SDK routines are quarantined so semantic C99 decompilation focuses strictly on the game's studio code.",
+            FontSize = 11,
+            Foreground = TextSecondary,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 16
+        });
+
+        if (totalBytes > 0 && sdkBytes > 0)
+        {
+            var segments = new List<(string Label, long Bytes, long Funcs, string Hex)>
+            {
+                ("Studio Code", studioBytes, ap.GameFunctions, "#22C55E"),
+                ("SDK / Runtime", sdkBytes, ap.SdkFunctions, "#F59E0B")
+            };
+            QuarantineBreakdownContent.Children.Add(BuildStackedScopeBar(segments, totalBytes));
+            QuarantineBreakdownContent.Children.Add(BuildScopeLegend(segments, totalBytes));
+        }
+
+        if (ap.MiddlewareTags.Count > 0)
+        {
+            var mwWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+            mwWrap.Children.Add(new TextBlock
+            {
+                Text = "DETECTED MIDDLEWARE:",
+                FontSize = 9,
+                FontWeight = FontWeight.Bold,
+                Foreground = TextMuted,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 2, 7, 2)
+            });
+            foreach (string tag in ap.MiddlewareTags)
+            {
+                mwWrap.Children.Add(BuildScopeChip(tag, "#171C28", "#2B3347", "#CBD5E1"));
+            }
+            QuarantineBreakdownContent.Children.Add(mwWrap);
+        }
+    }
+
+    private static Border BuildStackedScopeBar(List<(string Label, long Bytes, long Funcs, string Hex)> segments, long totalBytes)
+    {
+        var barGrid = new Grid();
+        long denom = Math.Max(totalBytes, 1);
+        for (int i = 0; i < segments.Count; i++)
+        {
+            var seg = segments[i];
+            double rawPct = seg.Bytes * 100.0 / denom;
+            barGrid.ColumnDefinitions.Add(new ColumnDefinition(Math.Max(rawPct, 1.5), GridUnitType.Star));
+            var cell = new Border
+            {
+                Background = ParseBrush(seg.Hex, "#64748B"),
+                Margin = i < segments.Count - 1 ? new Thickness(0, 0, 1.5, 0) : new Thickness(0)
+            };
+            ToolTip.SetTip(cell, $"{seg.Label}: {FormatCompactCodeBytes(seg.Bytes)} ({seg.Funcs:N0} fns · {rawPct:0.1}%)");
+            Grid.SetColumn(cell, i);
+            barGrid.Children.Add(cell);
+        }
+
+        return new Border
+        {
+            Height = 8,
+            CornerRadius = new CornerRadius(4),
+            Background = TrackBg,
+            ClipToBounds = true,
+            Child = barGrid
+        };
+    }
+
+    private static WrapPanel BuildScopeLegend(List<(string Label, long Bytes, long Funcs, string Hex)> segments, long totalBytes)
+    {
+        var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        long denom = Math.Max(totalBytes, 1);
+        foreach (var seg in segments)
+        {
+            double pct = seg.Bytes * 100.0 / denom;
+            string fnPart = seg.Funcs > 0 ? $"{seg.Funcs:N0} fns · " : "";
+            wrap.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Margin = new Thickness(0, 0, 14, 2),
+                Children =
+                {
+                    new Border
+                    {
+                        Width = 8,
+                        Height = 8,
+                        CornerRadius = new CornerRadius(4),
+                        Background = ParseBrush(seg.Hex, "#64748B"),
+                        VerticalAlignment = VerticalAlignment.Center
+                    },
+                    new TextBlock
+                    {
+                        Text = $"{seg.Label} {FormatCompactCodeBytes(seg.Bytes)} ({fnPart}{pct:0.1}%)",
+                        FontSize = 10.5,
+                        Foreground = ParseBrush("#CBD5E1", "#CBD5E1"),
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                }
+            });
+        }
+        return wrap;
+    }
+
+    private static Border BuildScopeChip(string text, string bgHex, string borderHex, string fgHex) => new()
+    {
+        Background = ParseBrush(bgHex, "#171C28"),
+        BorderBrush = ParseBrush(borderHex, "#2B3347"),
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(4),
+        Padding = new Thickness(6, 2),
+        Margin = new Thickness(0, 2, 5, 2),
+        Child = new TextBlock
+        {
+            Text = text,
+            FontSize = 10,
+            FontWeight = FontWeight.Medium,
+            Foreground = ParseBrush(fgHex, "#CBD5E1")
+        }
+    };
+
+    private static string FormatSubBucketName(string key) => key.ToLowerInvariant() switch
+    {
+        "ue3_engine" => "UE3 Engine",
+        "ue3_studio_shaders" => "UE3 Shaders",
+        "ue3_templates" => "UE3 Templates",
+        "ue3_static_init" => "UE3 Static Init",
+        "ue3_globals" => "UE3 Globals",
+        "ue3_anon_helpers" => "UE3 Helpers",
+        "middleware_scaleform" => "Scaleform",
+        "middleware_physx" => "PhysX",
+        "middleware_wwise" => "Wwise",
+        "middleware_bink" => "Bink",
+        "middleware_havok" => "Havok",
+        "middleware_static_init" => "Middleware Init",
+        "middleware_other" => "Other Middleware",
+        "cafe_sdk_crt" => "Cafe SDK",
+        "nintendo_nex" => "Nintendo NEX",
+        "compiler_thunk" => "Compiler Thunks",
+        _ => string.Join(" ", key.Split('_', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => char.ToUpperInvariant(w[0]) + w[1..]))
+    };
+
+    private static string FormatCompactCodeBytes(long bytes)
+    {
+        if (bytes >= 1024L * 1024L * 1024L) return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
+        if (bytes >= 10L * 1024L * 1024L) return $"{bytes / (1024.0 * 1024.0):F1} MB";
+        if (bytes >= 1024L * 1024L) return $"{bytes / (1024.0 * 1024.0):F2} MB";
+        if (bytes >= 1024L) return $"{bytes / 1024.0:F0} KB";
+        return $"{bytes} B";
     }
 
     private static Border BuildBar(double pct, IBrush fill, double height, Thickness margin)

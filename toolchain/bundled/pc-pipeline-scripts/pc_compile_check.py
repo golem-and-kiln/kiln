@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,8 +27,25 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 ENGINE_ROOT = SCRIPT_DIR.parents[1]
 MINGW_BIN = ENGINE_ROOT / "utilities" / "bin" / "mingw64" / "bin"
-CLANG_EXE = MINGW_BIN / "clang.exe"
-CLANGXX_EXE = MINGW_BIN / "clang++.exe"
+SHARED_LLVM_MINGW_BIN = ENGINE_ROOT / "shared" / "llvm-mingw" / "bin"
+
+
+def _resolve_clang_pair() -> tuple[Path | None, Path | None]:
+    if os.name == "nt":
+        for base in (SHARED_LLVM_MINGW_BIN, MINGW_BIN):
+            c = base / "clang.exe"
+            cxx = base / "clang++.exe"
+            if c.exists():
+                return c, cxx if cxx.exists() else c
+        wc = shutil.which("clang")
+        wcxx = shutil.which("clang++")
+        return (Path(wc) if wc else None, Path(wcxx) if wcxx else None)
+    wc = shutil.which("clang")
+    wcxx = shutil.which("clang++")
+    return (Path(wc) if wc else None, Path(wcxx) if wcxx else None)
+
+
+CLANG_EXE, CLANGXX_EXE = _resolve_clang_pair()
 DXSDK_INC = ENGINE_ROOT / "utilities" / "bin" / "dxsdk_dx9" / "Include"
 
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -145,11 +164,21 @@ def check_compilation_and_abi(
     with_dxsdk: bool = False,
     cpp_headers: bool = False,
 ) -> dict[str, Any]:
-    if not CLANG_EXE.exists():
-        raise FileNotFoundError(f"Clang not found at {CLANG_EXE}")
+    if CLANG_EXE is None or not CLANG_EXE.exists():
+        raise FileNotFoundError(f"Clang not found (checked {CLANG_EXE})")
 
     files = collect_source_files(inputs, exts=(".h", ".hpp", ".c", ".cpp"))
-    target = "i686-w64-windows-gnu" if arch == "x86" else "x86_64-w64-windows-gnu"
+    is_mingw_compiler = CLANG_EXE.suffix.lower() == ".exe" or "mingw" in str(CLANG_EXE).lower()
+    mingw_root = CLANG_EXE.parent.parent if is_mingw_compiler else MINGW_BIN.parent
+    has_mingw_sysroot = (
+        (mingw_root / "x86_64-w64-mingw32" / "include").exists()
+        or (mingw_root / "i686-w64-mingw32" / "include").exists()
+    )
+    target = ""
+    if is_mingw_compiler and has_mingw_sysroot:
+        target = "i686-w64-windows-gnu" if arch == "x86" else "x86_64-w64-windows-gnu"
+    elif arch == "x86" and os.name == "nt" and has_mingw_sysroot:
+        target = "i686-w64-windows-gnu"
 
     inc_flags: list[str] = []
     seen_inc: set[Path] = set()
@@ -164,8 +193,7 @@ def check_compilation_and_abi(
         if rd not in seen_inc:
             seen_inc.add(rd)
             inc_flags.extend(["-I", str(rd)])
-    mingw_root = MINGW_BIN.parent
-    if arch == "x86" and not (mingw_root / "i686-w64-mingw32" / "include").exists():
+    if has_mingw_sysroot and arch == "x86" and not (mingw_root / "i686-w64-mingw32" / "include").exists():
         multilib_inc = mingw_root / "x86_64-w64-mingw32" / "include"
         if multilib_inc.exists():
             inc_flags.extend(["-isystem", str(multilib_inc)])
@@ -187,7 +215,9 @@ def check_compilation_and_abi(
             compiler = CLANGXX_EXE if is_cpp else CLANG_EXE
             std_flag = "-std=c++17" if is_cpp else "-std=c11"
 
-            cmd = [str(compiler), f"--target={target}", std_flag, "-fsyntax-only"]
+            cmd = [str(compiler), std_flag, "-fsyntax-only"]
+            if target:
+                cmd.insert(1, f"--target={target}")
             if strict_c:
                 cmd.extend(["-Wall", "-Wextra", "-Werror"])
             cmd.extend(inc_flags)
@@ -218,11 +248,13 @@ def check_compilation_and_abi(
             if ok and ext in (".c", ".cpp"):
                 ll_path = tmp_path / f"tu_{idx}.ll"
                 ir_cmd = [
-                    str(compiler), f"--target={target}", std_flag,
+                    str(compiler), std_flag,
                     "-S", "-emit-llvm", "-O0", "-w",
                     *inc_flags, "-I", str(f.parent.resolve()),
                     "-o", str(ll_path), str(f.resolve()),
                 ]
+                if target:
+                    ir_cmd.insert(1, f"--target={target}")
                 ir_proc = subprocess.run(ir_cmd, capture_output=True, text=True)
                 if ir_proc.returncode == 0 and ll_path.exists():
                     ir_txt = ll_path.read_text(encoding="utf-8", errors="replace")

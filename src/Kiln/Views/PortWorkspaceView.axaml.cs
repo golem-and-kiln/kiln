@@ -99,6 +99,59 @@ public partial class PortWorkspaceView : UserControl
     private int _xinputPrevLyDir;
     private int _xinputPrevRxDir;
     private int _xinputPrevRyDir;
+    private readonly List<int> _linuxJsFds = [];
+    private readonly Dictionary<(int Fd, int Num), short> _linuxJsAxes = [];
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int LinuxOpen(string pathname, int flags);
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "read", SetLastError = true)]
+    private static extern nint LinuxRead(int fd, byte[] buf, nint count);
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "close", SetLastError = true)]
+    private static extern int LinuxClose(int fd);
+
+    private void CloseLinuxJsDevices()
+    {
+        foreach (int fd in _linuxJsFds)
+        {
+            try { LinuxClose(fd); } catch { }
+        }
+        _linuxJsFds.Clear();
+        _linuxJsAxes.Clear();
+    }
+
+    private void OpenLinuxJsDevices()
+    {
+        CloseLinuxJsDevices();
+        if (!OperatingSystem.IsLinux()) return;
+        const int O_RDONLY = 0;
+        const int O_NONBLOCK = 2048;
+        byte[] buf = new byte[8];
+        for (int i = 0; i < 4; i++)
+        {
+            string dev = $"/dev/input/js{i}";
+            if (!File.Exists(dev)) continue;
+            try
+            {
+                int fd = LinuxOpen(dev, O_RDONLY | O_NONBLOCK);
+                if (fd < 0) continue;
+                _linuxJsFds.Add(fd);
+                // Drain initial synthetic events so baseline isn't falsely triggered
+                while (LinuxRead(fd, buf, 8) == 8)
+                {
+                    short val = BitConverter.ToInt16(buf, 4);
+                    byte type = buf[6];
+                    byte num = buf[7];
+                    if ((type & 0x02) != 0)
+                    {
+                        _linuxJsAxes[(fd, num)] = val;
+                    }
+                }
+            }
+            catch { }
+        }
+    }
     private readonly List<GameSpecificEditor> _gameSpecificEditors = [];
     private readonly DispatcherTimer _autoSaveTimer;
     private readonly DispatcherTimer _pcLaunchSaveTimer;
@@ -658,6 +711,11 @@ public partial class PortWorkspaceView : UserControl
         _xinputPrevLyDir = 0;
         _xinputPrevRxDir = 0;
         _xinputPrevRyDir = 0;
+        if (OperatingSystem.IsLinux())
+        {
+            OpenLinuxJsDevices();
+            return;
+        }
         if (!OperatingSystem.IsWindows()) return;
         if (TryGetMergedXInput(out ushort btns, out byte lt, out byte rt, out short lx, out short ly, out short rx, out short ry))
         {
@@ -673,7 +731,13 @@ public partial class PortWorkspaceView : UserControl
 
     private void PollControllerCapture()
     {
-        if (_capturingEntry is null || !_capturingIsController || !OperatingSystem.IsWindows()) return;
+        if (_capturingEntry is null || !_capturingIsController) return;
+        if (OperatingSystem.IsLinux())
+        {
+            PollLinuxControllerCapture();
+            return;
+        }
+        if (!OperatingSystem.IsWindows()) return;
         if (!TryGetMergedXInput(out ushort btns, out byte lt, out byte rt, out short lx, out short ly, out short rx, out short ry))
         {
             return;
@@ -844,9 +908,76 @@ public partial class PortWorkspaceView : UserControl
             _captureTopLevel.RemoveHandler(InputElement.PointerWheelChangedEvent, OnCapturePointerWheelChanged);
             _captureTopLevel = null;
         }
+        CloseLinuxJsDevices();
         _capturingEntry = null;
         _capturingButton = null;
         _captureReadyForPointer = false;
+    }
+
+    private void PollLinuxControllerCapture()
+    {
+        if (_linuxJsFds.Count == 0) return;
+        byte[] buf = new byte[8];
+        foreach (int fd in _linuxJsFds)
+        {
+            while (true)
+            {
+                nint n;
+                try { n = LinuxRead(fd, buf, 8); }
+                catch { break; }
+                if (n != 8) break;
+
+                short val = BitConverter.ToInt16(buf, 4);
+                byte rawType = buf[6];
+                byte num = buf[7];
+                if ((rawType & 0x80) != 0) continue; // JS_EVENT_INIT
+                byte evType = (byte)(rawType & 0x7F);
+
+                string? matched = null;
+                if (evType == 1 && val == 1)
+                {
+                    matched = num switch
+                    {
+                        0 => "A",
+                        1 => "B",
+                        2 => "X",
+                        3 => "Y",
+                        4 => "LB",
+                        5 => "RB",
+                        6 => "Back / View",
+                        7 => "Start",
+                        9 => "LS Click",
+                        10 => "RS Click",
+                        _ => null
+                    };
+                }
+                else if (evType == 2)
+                {
+                    short prev = _linuxJsAxes.TryGetValue((fd, num), out short pv) ? pv : (short)0;
+                    _linuxJsAxes[(fd, num)] = val;
+                    if (num == 2 && val > 10000 && prev <= 10000) matched = "LT";
+                    else if (num == 5 && val > 10000 && prev <= 10000) matched = "RT";
+                    else if (num == 6 && val < -16000 && prev >= -16000) matched = "D-Pad Left";
+                    else if (num == 6 && val > 16000 && prev <= 16000) matched = "D-Pad Right";
+                    else if (num == 7 && val < -16000 && prev >= -16000) matched = "D-Pad Up";
+                    else if (num == 7 && val > 16000 && prev <= 16000) matched = "D-Pad Down";
+                    else if (num == 0 && Math.Abs((int)val) >= 20000 && Math.Abs((int)prev) < 20000)
+                        matched = val > 0 ? "Left Stick Right" : "Left Stick Left";
+                    else if (num == 1 && Math.Abs((int)val) >= 20000 && Math.Abs((int)prev) < 20000)
+                        matched = val < 0 ? "Left Stick Up" : "Left Stick Down";
+                    else if (num == 3 && Math.Abs((int)val) >= 20000 && Math.Abs((int)prev) < 20000)
+                        matched = val > 0 ? "Right Stick Right" : "Right Stick Left";
+                    else if (num == 4 && Math.Abs((int)val) >= 20000 && Math.Abs((int)prev) < 20000)
+                        matched = val < 0 ? "Right Stick Up" : "Right Stick Down";
+                }
+
+                if (matched is not null)
+                {
+                    CommitCapturedBinding(matched);
+                    return;
+                }
+            }
+        }
     }
 
     private static string? MapAvaloniaKeyToBinding(Key key)
@@ -1718,11 +1849,7 @@ public partial class PortWorkspaceView : UserControl
         {
             return;
         }
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = logPath, UseShellExecute = true });
-        }
-        catch { }
+        PlatformShell.OpenFile(logPath);
     }
 
     private void OnResetPortLogClicked(object? sender, RoutedEventArgs e)
@@ -2119,6 +2246,16 @@ public partial class PortWorkspaceView : UserControl
             return snap.PortReport.ExePath;
         }
         if (snap is not null
+            && !string.Equals(snap.PlatformId, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase))
+        {
+            string? portDir = report?.PortDir ?? snap.PortReport?.PortDir ?? snap.PcPortDir;
+            string? discovered = PortBoilerplateAuditor.FindLaunchableExecutable(portDir);
+            if (!string.IsNullOrWhiteSpace(discovered))
+            {
+                return discovered;
+            }
+        }
+        if (snap is not null
             && string.Equals(snap.PlatformId, PlatformIds.Pc, StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrWhiteSpace(snap.RomFilePath)
             && snap.RomFilePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
@@ -2200,10 +2337,11 @@ public partial class PortWorkspaceView : UserControl
         }
 
         string golemRoot = ToolchainManagerService.ResolveGolemRoot();
-        string scriptPath = Path.Combine(golemRoot, "tools", "verify_port.ps1");
+        bool usePythonVerifier = !OperatingSystem.IsWindows();
+        string scriptPath = Path.Combine(golemRoot, "tools", usePythonVerifier ? "verify_port.py" : "verify_port.ps1");
         if (!File.Exists(scriptPath))
         {
-            ShowActionFeedback("verify_port.ps1 not found");
+            ShowActionFeedback(usePythonVerifier ? "verify_port.py not found" : "verify_port.ps1 not found");
             return;
         }
 
@@ -2213,17 +2351,38 @@ public partial class PortWorkspaceView : UserControl
         {
             (int exitCode, string stdout, string stderr) = await Task.Run(() =>
             {
-                var psi = new ProcessStartInfo
+                ProcessStartInfo psi;
+                if (usePythonVerifier)
                 {
-                    FileName = "powershell.exe",
-                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" -PortDir \"{portDir}\" -Json",
-                    WorkingDirectory = golemRoot,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                };
-                using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start powershell.exe");
+                    string pyExe = PlatformShell.FindSystemExecutable("python3", "python") ?? "python3";
+                    psi = new ProcessStartInfo
+                    {
+                        FileName = pyExe,
+                        WorkingDirectory = golemRoot,
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    psi.ArgumentList.Add(scriptPath);
+                    psi.ArgumentList.Add("--port-dir");
+                    psi.ArgumentList.Add(portDir);
+                    psi.ArgumentList.Add("--json");
+                }
+                else
+                {
+                    psi = new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" -PortDir \"{portDir}\" -Json",
+                        WorkingDirectory = golemRoot,
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                }
+                using Process proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {psi.FileName}");
                 string outTxt = proc.StandardOutput.ReadToEnd();
                 string errTxt = proc.StandardError.ReadToEnd();
                 if (!proc.WaitForExit(90_000))
@@ -2454,16 +2613,7 @@ public partial class PortWorkspaceView : UserControl
         ShowPcDeployStatus(res.Message, !res.Success);
         if (res.Success && !string.IsNullOrWhiteSpace(res.OutputPath) && File.Exists(res.OutputPath))
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"/select,\"{res.OutputPath}\"",
-                    UseShellExecute = true
-                });
-            }
-            catch { }
+            PlatformShell.RevealFile(res.OutputPath);
         }
     }
 
@@ -2473,16 +2623,7 @@ public partial class PortWorkspaceView : UserControl
     private void OnOpenMemcardClicked(object? sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(_report.MemcardDir) || !Directory.Exists(_report.MemcardDir)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = _report.MemcardDir,
-                UseShellExecute = true
-            });
-        }
-        catch { }
+        PlatformShell.OpenFolder(_report.MemcardDir);
     }
 
     private static Border BuildProgressBar(double pct, IBrush fill, double height)

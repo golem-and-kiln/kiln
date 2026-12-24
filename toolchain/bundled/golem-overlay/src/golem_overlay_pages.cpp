@@ -205,6 +205,13 @@ unsigned GolemOverlay_DrawDisplayPage(GolemOverlayState& st, const GolemPalette&
                 flags |= GOLEM_ACT_SETTINGS_CHANGED | GOLEM_ACT_VIDEO_CHANGED;
             }
         }
+
+        if (d.has_first_person) {
+            if (GolemUI::ToggleSwitch("first_person", "First-Person Perspective", &d.first_person, d.first_person,
+                                      "Switches gameplay to first-person view with visible hands and weapon (hides the rest of the body).")) {
+                flags |= GOLEM_ACT_SETTINGS_CHANGED | GOLEM_ACT_VIDEO_CHANGED;
+            }
+        }
     }
     GolemUI::EndCard();
 
@@ -295,6 +302,7 @@ unsigned GolemOverlay_DrawDisplayPage(GolemOverlayState& st, const GolemPalette&
                 d.msaa = 1;
                 d.widescreen = true;
                 d.fov = d.fov_default;
+                d.first_person = false;
                 d.enhanced_visuals = true;
                 d.vsync = true;
                 d.fps_cap = 60;

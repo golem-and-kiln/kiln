@@ -1,9 +1,21 @@
 [
   {
     "ToolId": "cmake",
-    "LatestVersion": "v4.5.1",
-    "AssetSizeBytes": 56581138,
-    "CheckedAtUtc": "2026-11-28T22:56:28.4220912Z"
+    "LatestVersion": "v4.5.2",
+    "AssetSizeBytes": 66999551,
+    "CheckedAtUtc": "2026-12-24T03:03:58.7621869Z"
+  },
+  {
+    "ToolId": "decomp-toolkit",
+    "LatestVersion": "v1.9.1",
+    "AssetSizeBytes": 9326120,
+    "CheckedAtUtc": "2026-12-24T06:53:25.5824451Z"
+  },
+  {
+    "ToolId": "devils-third-recomp",
+    "LatestVersion": "v0.2.6",
+    "AssetSizeBytes": 99094268,
+    "CheckedAtUtc": "2026-12-24T06:31:12.5563235Z"
   },
   {
     "ToolId": "dxvk",
@@ -21,7 +33,7 @@
     "ToolId": "jdk",
     "LatestVersion": "jdk-25.0.5.1.2",
     "AssetSizeBytes": 222137952,
-    "CheckedAtUtc": "2026-12-04T21:00:33.4582988Z"
+    "CheckedAtUtc": "2026-12-23T14:50:25.2288864Z"
   },
   {
     "ToolId": "llvm-mingw",
@@ -91,8 +103,14 @@
   },
   {
     "ToolId": "uv",
-    "LatestVersion": "0.13.10",
-    "AssetSizeBytes": 15641577,
-    "CheckedAtUtc": "2026-11-28T22:58:05.2340879Z"
+    "LatestVersion": "0.14.0",
+    "AssetSizeBytes": 15809813,
+    "CheckedAtUtc": "2026-12-23T14:50:05.0914634Z"
+  },
+  {
+    "ToolId": "zarchive",
+    "LatestVersion": "2025-08-30 (965b66c)",
+    "AssetSizeBytes": 2000000,
+    "CheckedAtUtc": "2026-12-24T06:31:11.2814735Z"
   }
 ]

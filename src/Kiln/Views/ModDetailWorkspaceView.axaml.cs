@@ -1023,16 +1023,7 @@ public partial class ModDetailWorkspaceView : UserControl
     {
         if (!string.IsNullOrWhiteSpace(_selectedEditorFileFull) && File.Exists(_selectedEditorFileFull))
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"/select,\"{_selectedEditorFileFull}\"",
-                    UseShellExecute = true
-                });
-            }
-            catch { }
+            PlatformShell.RevealFile(_selectedEditorFileFull);
         }
     }
 
@@ -1748,6 +1739,10 @@ public partial class ModDetailWorkspaceView : UserControl
             PlatformIds.N64 => ("#DC2626", "#EF4444", "#FFFFFF"),
             PlatformIds.Ps2 => ("#2563EB", "#3B82F6", "#FFFFFF"),
             PlatformIds.Ps1 => ("#9333EA", "#A855F7", "#FFFFFF"),
+            PlatformIds.Saturn => ("#D97706", "#F59E0B", "#FFFFFF"),
+            PlatformIds.Psp => ("#0891B2", "#06B6D4", "#FFFFFF"),
+            PlatformIds.PsVita => ("#DB2777", "#EC4899", "#FFFFFF"),
+            PlatformIds.WiiU => ("#0284C7", "#0EA5E9", "#FFFFFF"),
             PlatformIds.Pc  => ("#16A34A", "#22C55E", "#FFFFFF"),
             _               => ("#475569", "#64748B", "#F8FAFC")
         };
@@ -1755,11 +1750,8 @@ public partial class ModDetailWorkspaceView : UserControl
 
     private static void OpenInExplorerStatic(string path)
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
-        }
-        catch { }
+        if (Directory.Exists(path)) PlatformShell.OpenFolder(path);
+        else PlatformShell.OpenFile(path);
     }
 
     private static IBrush ParseBrush(string hex, string fallbackHex)

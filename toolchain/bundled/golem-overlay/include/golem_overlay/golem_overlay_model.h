@@ -106,6 +106,8 @@ struct GolemDisplayState {
     float fov_default = 60.0f;
     bool has_fov = true;
     bool show_hfov_calc = true;
+    bool has_first_person = false;
+    bool first_person = false;
     bool enhanced_visuals = true;
     const char* enhanced_visuals_label = "Enhanced Visuals (32-bit Color / Hi-Res)";
     bool vsync = true;

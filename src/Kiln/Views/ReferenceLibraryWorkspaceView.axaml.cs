@@ -501,8 +501,12 @@ public partial class ReferenceLibraryWorkspaceView : UserControl
             PlatformIds.N64 => 0,
             PlatformIds.Ps1 => 1,
             PlatformIds.Ps2 => 2,
-            PlatformIds.Pc => 3,
-            _ => 4
+            PlatformIds.Saturn => 3,
+            PlatformIds.Psp => 4,
+            PlatformIds.PsVita => 5,
+            PlatformIds.WiiU => 6,
+            PlatformIds.Pc => 7,
+            _ => 8
         };
 
     private static string GetMaterialText(ReferenceLibraryEntry entry, bool isPort)
@@ -738,6 +742,10 @@ public partial class ReferenceLibraryWorkspaceView : UserControl
             PlatformIds.N64 => ("N64", "#EF4444", "#DC2626"),
             PlatformIds.Ps2 => ("PS2", "#3B82F6", "#2563EB"),
             PlatformIds.Ps1 => ("PS1", "#A855F7", "#9333EA"),
+            PlatformIds.Saturn => ("SATURN", "#F59E0B", "#D97706"),
+            PlatformIds.Psp => ("PSP", "#06B6D4", "#0891B2"),
+            PlatformIds.PsVita => ("PS VITA", "#EC4899", "#DB2777"),
+            PlatformIds.WiiU => ("WII U", "#0EA5E9", "#0284C7"),
             PlatformIds.Pc => ("PC", "#22C55E", "#16A34A"),
             _ => (platId.ToUpperInvariant(), "#94A3B8", "#475569")
         };

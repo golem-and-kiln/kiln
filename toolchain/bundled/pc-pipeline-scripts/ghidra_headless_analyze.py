@@ -46,9 +46,13 @@ def _resolve_tool_dir(scope_subpath: str, legacy_dir: Path, marker_rel: str) -> 
     return candidates[0]
 
 
-JDK_DIR = _resolve_tool_dir("jdk", UTILITIES_ROOT / "bin" / "jdk", "bin/java.exe")
-GHIDRA_DIR = _resolve_tool_dir("ghidra", UTILITIES_ROOT / "bin" / "ghidra", "support/analyzeHeadless.bat")
-ANALYZE_HEADLESS = GHIDRA_DIR / "support" / "analyzeHeadless.bat"
+IS_WINDOWS = os.name == "nt"
+JAVA_MARKER = "bin/java.exe" if IS_WINDOWS else "bin/java"
+ANALYZE_HEADLESS_MARKER = "support/analyzeHeadless.bat" if IS_WINDOWS else "support/analyzeHeadless"
+
+JDK_DIR = _resolve_tool_dir("jdk", UTILITIES_ROOT / "bin" / "jdk", JAVA_MARKER)
+GHIDRA_DIR = _resolve_tool_dir("ghidra", UTILITIES_ROOT / "bin" / "ghidra", ANALYZE_HEADLESS_MARKER)
+ANALYZE_HEADLESS = GHIDRA_DIR / ANALYZE_HEADLESS_MARKER
 GHIDRA_SCRIPTS_DIR = (
     Path(__file__).resolve().parent / "ghidra_scripts"
     if (Path(__file__).resolve().parent / "ghidra_scripts").exists()
@@ -70,16 +74,21 @@ def run_headless_analysis(
         return 1
 
     if not ANALYZE_HEADLESS.exists():
-        print(f"[ERROR] Ghidra analyzeHeadless.bat not found at: {ANALYZE_HEADLESS}", file=sys.stderr)
+        print(f"[ERROR] Ghidra analyzeHeadless not found at: {ANALYZE_HEADLESS}", file=sys.stderr)
         return 1
 
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     env = os.environ.copy()
-    if JDK_DIR.exists():
+    java_exe = JDK_DIR / JAVA_MARKER
+    if java_exe.exists():
         env["JAVA_HOME"] = str(JDK_DIR)
         env["PATH"] = f"{JDK_DIR / 'bin'}{os.pathsep}{env.get('PATH', '')}"
+    elif not env.get("JAVA_HOME"):
+        sys_java = shutil.which("java")
+        if sys_java:
+            env["JAVA_HOME"] = str(Path(sys_java).resolve().parent.parent)
     env["GHIDRA_INSTALL_DIR"] = str(GHIDRA_DIR)
 
     if keep_project:
@@ -142,11 +151,20 @@ def run_headless_analysis(
             print(f"[Ghidra Headless] All Decompiled: {output_dir / 'all_functions.c'}")
             print(f"[Ghidra Headless] String XREFs  : {output_dir / 'strings_xrefs.md'}")
             print(f"[Ghidra Headless] IAT Callers   : {output_dir / 'iat_callers.md'}")
-            macro_script = PIPELINE_ROOT / "scripts" / "macro_decompiler.py"
+            script_dir = Path(__file__).resolve().parent
+            macro_script = (
+                script_dir / "macro_decompiler.py"
+                if (script_dir / "macro_decompiler.py").exists()
+                else PIPELINE_ROOT / "scripts" / "macro_decompiler.py"
+            )
             if macro_script.exists():
                 print("[Ghidra Headless] Running Macro Decompiler & Semantic Enricher...")
                 subprocess.run([sys.executable, str(macro_script), str(output_dir)], check=False)
-            mr_script = PIPELINE_ROOT / "scripts" / "mod_readiness_builder.py"
+            mr_script = (
+                script_dir / "mod_readiness_builder.py"
+                if (script_dir / "mod_readiness_builder.py").exists()
+                else PIPELINE_ROOT / "scripts" / "mod_readiness_builder.py"
+            )
             if mr_script.exists():
                 print("[Ghidra Headless] Building Layer 4 Mod & Hook Readiness Atlas...")
                 subprocess.run([sys.executable, str(mr_script), str(output_dir), "--binary", str(binary_path)], check=False)

@@ -33,6 +33,7 @@ public sealed class ToolchainToolDef
     public required string CategoryTag { get; init; }
     public required ToolchainInstallKind InstallKind { get; init; }
     public bool IsOptional { get; init; }
+    public bool IsOsSpecific { get; init; }
     public string WebsiteUrl { get; init; } = "";
     public string GitHubRepo { get; init; } = "";
     public string AssetRegex { get; init; } = "";

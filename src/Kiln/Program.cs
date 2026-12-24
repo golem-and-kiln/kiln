@@ -63,6 +63,8 @@ public static class Program
         bool selfTestArg = false;
         bool statusJsonArg = false;
         string? connectGameArg = null;
+        string? connectPcGameArg = null;
+        string? exeArg = null;
         string? addRootArg = null;
         string? linkToolIdArg = null;
         string? linkToolPathArg = null;
@@ -138,6 +140,12 @@ public static class Program
                 case "--connect-game" when i + 1 < args.Length:
                     connectGameArg = args[++i];
                     break;
+                case "--connect-pc-game" when i + 1 < args.Length:
+                    connectPcGameArg = args[++i];
+                    break;
+                case "--exe" when i + 1 < args.Length:
+                    exeArg = args[++i];
+                    break;
                 case "--add-root" when i + 1 < args.Length:
                     addRootArg = args[++i];
                     break;
@@ -206,6 +214,7 @@ public static class Program
 
         if (statusJsonArg
             || !string.IsNullOrWhiteSpace(connectGameArg)
+            || !string.IsNullOrWhiteSpace(connectPcGameArg)
             || !string.IsNullOrWhiteSpace(addRootArg)
             || !string.IsNullOrWhiteSpace(linkToolIdArg)
             || !string.IsNullOrWhiteSpace(exportDecompArg)
@@ -241,7 +250,9 @@ public static class Program
                 installToolArg,
                 includeOptionalArg,
                 forceArg,
-                packReleaseArg);
+                packReleaseArg,
+                connectPcGameArg,
+                exeArg);
         }
 
         if (!string.IsNullOrWhiteSpace(renderPngArg) || !string.IsNullOrWhiteSpace(renderPortPngArg) || selfTestArg)
@@ -257,9 +268,40 @@ public static class Program
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
 
-        using var mutex = new Mutex(true, MutexName, out bool createdNew);
-        if (!createdNew)
+        Mutex? winMutex = null;
+        FileStream? posixLock = null;
+        bool acquiredInstance;
+        if (OperatingSystem.IsWindows())
         {
+            winMutex = new Mutex(true, MutexName, out acquiredInstance);
+        }
+        else
+        {
+            string lockPath = Path.Combine(Path.GetTempPath(), $"kiln_single_instance_{Environment.UserName}_{DesktopSuffix}.lock");
+            try
+            {
+                posixLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                acquiredInstance = true;
+                // Clean up stale Unix domain socket created by .NET NamedPipeServerStream
+                string pipeSocket = Path.Combine(Path.GetTempPath(), $"CoreFxPipe_{PipeName}");
+                if (File.Exists(pipeSocket))
+                {
+                    try { File.Delete(pipeSocket); } catch { }
+                }
+            }
+            catch (IOException)
+            {
+                acquiredInstance = false;
+            }
+            catch
+            {
+                acquiredInstance = true;
+            }
+        }
+
+        if (!acquiredInstance)
+        {
+            winMutex?.Dispose();
             TrySendSummonToExistingInstance(platformArg, gameArg, focusArg, viewArg);
             return 0;
         }
@@ -281,8 +323,15 @@ public static class Program
         finally
         {
             try { _pipeCts.Cancel(); } catch { }
-            try { mutex.ReleaseMutex(); } catch { }
-            mutex.Dispose();
+            if (winMutex is not null)
+            {
+                try { winMutex.ReleaseMutex(); } catch { }
+                winMutex.Dispose();
+            }
+            if (posixLock is not null)
+            {
+                try { posixLock.Dispose(); } catch { }
+            }
         }
         Environment.Exit(exitCode);
         return exitCode;
@@ -360,7 +409,9 @@ public static class Program
         string? installToolArg = null,
         bool includeOptional = false,
         bool force = false,
-        string? packReleaseGame = null)
+        string? packReleaseGame = null,
+        string? connectPcGamePath = null,
+        string? exeArg = null)
     {
         var jsonOpts = new JsonSerializerOptions { WriteIndented = true };
         try
@@ -373,8 +424,73 @@ public static class Program
             object? payload = null;
             int exitCode = 0;
 
-            if (!string.IsNullOrWhiteSpace(connectGamePath))
+            if (!string.IsNullOrWhiteSpace(connectPcGamePath))
             {
+                SmartGameIntakePlan basePlan = SmartGameIntakeService.Extrapolate(connectPcGamePath, registry);
+                PcGameScanResult pcScan = basePlan.Kind == SmartGameIntakeKind.SinglePcGame && basePlan.PcGameScan is not null
+                    ? basePlan.PcGameScan
+                    : PcGameDeployService.ScanPcGameFolder(connectPcGamePath, titleArg);
+                if (pcScan.CandidateExes.Count == 0)
+                {
+                    throw new InvalidOperationException($"No PC executables found in '{connectPcGamePath}'.");
+                }
+                var plan = new SmartGameIntakePlan
+                {
+                    Kind = SmartGameIntakeKind.SinglePcGame,
+                    ResolvedFolder = pcScan.InstallDir,
+                    PickedFile = basePlan.PickedFile,
+                    SuggestedTitle = !string.IsNullOrWhiteSpace(titleArg) ? titleArg.Trim() : (string.IsNullOrWhiteSpace(basePlan.SuggestedTitle) ? pcScan.SuggestedTitle : basePlan.SuggestedTitle),
+                    DetectedPlatform = PlatformIds.Pc,
+                    KindBadgeLabel = "PC Game",
+                    PcGameScan = pcScan,
+                    PreferredExeRelative = !string.IsNullOrWhiteSpace(exeArg) ? exeArg.Trim() : basePlan.PreferredExeRelative
+                };
+                SmartGameIntakeOutcome outcome = SmartGameIntakeService.ApplySinglePlan(registry, plan);
+                var (_, records) = registry.ResolveAllProjects(hubRoot, providers);
+                registry.WriteAiContextSnapshot(hubRoot, toolchain, records, PlatformIds.Pc, outcome.Title, "workspace");
+                payload = new
+                {
+                    ok = true,
+                    action = "connect-pc-game",
+                    title = outcome.Title,
+                    platform = outcome.Platform,
+                    game_key = outcome.GameKey,
+                    context_path = registry.ContextFilePath
+                };
+            }
+            else if (!string.IsNullOrWhiteSpace(connectGamePath))
+            {
+                if (string.Equals(WorkspaceRegistryService.NormalizePlatformId(platformArg), PlatformIds.Pc, StringComparison.OrdinalIgnoreCase))
+                {
+                    SmartGameIntakePlan basePcPlan = SmartGameIntakeService.Extrapolate(connectGamePath, registry);
+                    if (basePcPlan.Kind == SmartGameIntakeKind.SinglePcGame && basePcPlan.PcGameScan is not null)
+                    {
+                        var pcPlan = new SmartGameIntakePlan
+                        {
+                            Kind = SmartGameIntakeKind.SinglePcGame,
+                            ResolvedFolder = basePcPlan.ResolvedFolder,
+                            PickedFile = basePcPlan.PickedFile,
+                            SuggestedTitle = !string.IsNullOrWhiteSpace(titleArg) ? titleArg.Trim() : basePcPlan.SuggestedTitle,
+                            DetectedPlatform = PlatformIds.Pc,
+                            KindBadgeLabel = basePcPlan.KindBadgeLabel,
+                            PcGameScan = basePcPlan.PcGameScan,
+                            PreferredExeRelative = !string.IsNullOrWhiteSpace(exeArg) ? exeArg.Trim() : basePcPlan.PreferredExeRelative
+                        };
+                        SmartGameIntakeOutcome pcOutcome = SmartGameIntakeService.ApplySinglePlan(registry, pcPlan);
+                        var (_, pcRecords) = registry.ResolveAllProjects(hubRoot, providers);
+                        registry.WriteAiContextSnapshot(hubRoot, toolchain, pcRecords, PlatformIds.Pc, pcOutcome.Title, "workspace");
+                        payload = new { ok = true, action = "connect-game", project = pcOutcome, context_path = registry.ContextFilePath };
+                        string pcJson = JsonSerializer.Serialize(payload, jsonOpts) + "\n";
+                        if (!string.IsNullOrWhiteSpace(outFile))
+                        {
+                            string fullOutPc = Path.GetFullPath(outFile);
+                            Directory.CreateDirectory(Path.GetDirectoryName(fullOutPc)!);
+                            File.WriteAllText(fullOutPc, pcJson);
+                        }
+                        Console.WriteLine(pcJson);
+                        return 0;
+                    }
+                }
                 FolderInspectionResult inspected = WorkspaceRegistryService.InspectFolder(connectGamePath);
                 string resolvedPlat = WorkspaceRegistryService.NormalizePlatformId(platformArg) ?? inspected.DetectedPlatform;
                 ConnectedProjectEntry entry = registry.ConnectProject(new ConnectedProjectEntry
@@ -453,7 +569,7 @@ public static class Program
                         CancellationToken.None,
                         includeOptional: includeOptional).GetAwaiter().GetResult();
                     var (_, records) = registry.ResolveAllProjects(hubRoot, providers);
-                    string ctxPlat = res.TargetScope is "n64" or "ps1" or "ps2" or "pc" ? res.TargetScope : PlatformIds.Ps2;
+                    string ctxPlat = res.TargetScope is "n64" or "ps1" or "ps2" or "saturn" or "psp" or "psvita" or "wiiu" or "pc" ? res.TargetScope : PlatformIds.Ps2;
                     registry.WriteAiContextSnapshot(hubRoot, toolchain, records, ctxPlat, null, "toolchain");
                     if (res.Failed.Count > 0) exitCode = 1;
                     payload = new

@@ -182,12 +182,19 @@ public static partial class PublishSanitizerService
     {
         List<string> candidates = [];
 
+        if (!OperatingSystem.IsWindows())
+        {
+            string? sysGit = PlatformShell.FindSystemExecutable("git");
+            if (!string.IsNullOrWhiteSpace(sysGit)) return sysGit;
+            if (File.Exists("/usr/bin/git")) return "/usr/bin/git";
+        }
+
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrEmpty(pathEnv))
         {
             foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
-                candidates.Add(Path.Combine(dir.Trim(), "git.exe"));
+                candidates.Add(Path.Combine(dir.Trim(), OperatingSystem.IsWindows() ? "git.exe" : "git"));
             }
         }
 

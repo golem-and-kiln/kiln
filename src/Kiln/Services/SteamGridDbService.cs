@@ -320,6 +320,10 @@ public static class SteamGridDbService
                 PlatformIds.N64 => "Nintendo 64",
                 PlatformIds.Ps1 => "PlayStation",
                 PlatformIds.Ps2 => "PlayStation 2",
+                PlatformIds.Saturn => "Sega Saturn",
+                PlatformIds.Psp => "PlayStation Portable",
+                PlatformIds.PsVita => "PlayStation Vita",
+                PlatformIds.WiiU => "Wii U",
                 "xbox" => "Xbox",
                 _ => null
             };
@@ -1068,6 +1072,10 @@ public static class SteamGridDbService
             PlatformIds.Ps2 => lowerExtract.Contains("playstation 2", StringComparison.Ordinal) || lowerExtract.Contains("ps2", StringComparison.Ordinal),
             PlatformIds.N64 => lowerExtract.Contains("nintendo 64", StringComparison.Ordinal) || lowerExtract.Contains("n64", StringComparison.Ordinal),
             PlatformIds.Ps1 => Ps1ExtractRegex.IsMatch(lowerExtract),
+            PlatformIds.Saturn => lowerExtract.Contains("sega saturn", StringComparison.Ordinal) || lowerExtract.Contains("saturn", StringComparison.Ordinal),
+            PlatformIds.Psp => lowerExtract.Contains("playstation portable", StringComparison.Ordinal) || lowerExtract.Contains("psp", StringComparison.Ordinal),
+            PlatformIds.PsVita => lowerExtract.Contains("playstation vita", StringComparison.Ordinal) || lowerExtract.Contains("ps vita", StringComparison.Ordinal),
+            PlatformIds.WiiU => lowerExtract.Contains("wii u", StringComparison.Ordinal) || lowerExtract.Contains("wiiu", StringComparison.Ordinal),
             PlatformIds.Pc => lowerExtract.Contains("microsoft windows", StringComparison.Ordinal)
                               || lowerExtract.Contains("windows", StringComparison.Ordinal)
                               || lowerExtract.Contains("ms-dos", StringComparison.Ordinal)
@@ -1082,6 +1090,10 @@ public static class SteamGridDbService
                 PlatformIds.Ps2 => ["Q10680"],
                 PlatformIds.N64 => ["Q184839"],
                 PlatformIds.Ps1 => ["Q10677"],
+                PlatformIds.Saturn => ["Q200912"],
+                PlatformIds.Psp => ["Q170325"],
+                PlatformIds.PsVita => ["Q188808"],
+                PlatformIds.WiiU => ["Q56942"],
                 PlatformIds.Pc => ["Q1406", "Q16338", "Q170434", "Q388", "Q14116"],
                 _ => []
             };
@@ -1103,6 +1115,10 @@ public static class SteamGridDbService
                 PlatformIds.Ps2 => yr is >= 1999 and <= 2015,
                 PlatformIds.N64 => yr is >= 1995 and <= 2004,
                 PlatformIds.Ps1 => yr is >= 1994 and <= 2007,
+                PlatformIds.Saturn => yr is >= 1994 and <= 2001,
+                PlatformIds.Psp => yr is >= 2004 and <= 2016,
+                PlatformIds.PsVita => yr is >= 2011 and <= 2022,
+                PlatformIds.WiiU => yr is >= 2012 and <= 2020,
                 _ => true
             };
             if (!plausibleYear)
@@ -1188,6 +1204,10 @@ public static class SteamGridDbService
             PlatformIds.N64 => combined.Contains("nintendo 64", StringComparison.Ordinal) || combined.Contains("n64", StringComparison.Ordinal),
             PlatformIds.Ps1 => combined.Contains("playstation", StringComparison.Ordinal),
             PlatformIds.Ps2 => combined.Contains("playstation 2", StringComparison.Ordinal) || combined.Contains("ps2", StringComparison.Ordinal),
+            PlatformIds.Saturn => combined.Contains("sega saturn", StringComparison.Ordinal) || combined.Contains("saturn", StringComparison.Ordinal),
+            PlatformIds.Psp => combined.Contains("playstation portable", StringComparison.Ordinal) || combined.Contains("psp", StringComparison.Ordinal),
+            PlatformIds.PsVita => combined.Contains("playstation vita", StringComparison.Ordinal) || combined.Contains("ps vita", StringComparison.Ordinal),
+            PlatformIds.WiiU => combined.Contains("wii u", StringComparison.Ordinal) || combined.Contains("wiiu", StringComparison.Ordinal),
             PlatformIds.Pc => combined.Contains("windows", StringComparison.Ordinal) || combined.Contains("pc", StringComparison.Ordinal),
             _ => false
         };

@@ -63,7 +63,11 @@ public static class PlatformRegistry
             new N64PlatformProvider(),
             new PcPlatformProvider(),
             new Ps1PlatformProvider(),
-            new Ps2PlatformProvider()
+            new Ps2PlatformProvider(),
+            new PspPlatformProvider(),
+            new PsVitaPlatformProvider(),
+            new SaturnPlatformProvider(),
+            new WiiUPlatformProvider()
         }
         .OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
         .ToArray();

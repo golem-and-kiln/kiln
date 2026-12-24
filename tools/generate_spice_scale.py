@@ -137,12 +137,11 @@ def _remove_solid_background(im, hard_tol: float = 26.0, soft_tol: float = 64.0)
     return im
 
 
-def prepare_scale_head_data_uri(
+def prepare_scale_head_image(
     head_path: Path,
-    max_dim: int = 160,
     no_key: bool = False,
-) -> tuple[str, int, int]:
-    """Ensure the scale head is a tight-cropped transparent PNG data URI."""
+):
+    """Return a tightly cropped transparent RGBA PIL Image of the scale head."""
     from PIL import Image, ImageOps  # type: ignore
 
     with Image.open(head_path) as raw:
@@ -167,19 +166,59 @@ def prepare_scale_head_data_uri(
         bbox = im.getbbox()
         if bbox:
             im = im.crop(bbox)
+        return im.copy()
 
-        # Resize preserving aspect ratio
-        tw, th = im.size
-        scale = min(max_dim / max(1, tw), max_dim / max(1, th))
-        if scale < 1.0 or max(tw, th) < max_dim // 2:
-            tw = max(1, int(round(tw * scale)))
-            th = max(1, int(round(th * scale)))
-            im = im.resize((tw, th), Image.Resampling.LANCZOS)
 
-        buf = io.BytesIO()
-        im.save(buf, format="PNG", optimize=True)
-        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-        return f"data:image/png;base64,{b64}", tw, th
+def make_square_scale_head(head_img, target_size: int = 512, pad_ratio: float = 0.06):
+    """Center head_img proportionally on a transparent target_size x target_size RGBA canvas."""
+    from PIL import Image  # type: ignore
+
+    inner = max(1, int(round(target_size * (1.0 - 2.0 * pad_ratio))))
+    tw, th = head_img.size
+    scale = min(inner / max(1, tw), inner / max(1, th))
+    nw = max(1, int(round(tw * scale)))
+    nh = max(1, int(round(th * scale)))
+    resized = head_img.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (target_size, target_size), (0, 0, 0, 0))
+    canvas.alpha_composite(resized, ((target_size - nw) // 2, (target_size - nh) // 2))
+    return canvas
+
+
+def save_scale_head_ico(head_img, ico_path: Path, pad_ratio: float = 0.06) -> None:
+    """Save a multi-resolution Windows launch/window .ico from the scale head."""
+    canvas = make_square_scale_head(head_img, target_size=256, pad_ratio=pad_ratio)
+    ico_path.parent.mkdir(parents=True, exist_ok=True)
+    sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    canvas.save(ico_path, format="ICO", sizes=sizes)
+
+
+def save_scale_head_png(head_img, png_path: Path, size: int = 512, pad_ratio: float = 0.06) -> None:
+    """Save a reusable transparent square PNG of the scale head."""
+    canvas = make_square_scale_head(head_img, target_size=size, pad_ratio=pad_ratio)
+    png_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(png_path, format="PNG", optimize=True)
+
+
+def prepare_scale_head_data_uri(
+    head_path: Path,
+    max_dim: int = 160,
+    no_key: bool = False,
+) -> tuple[str, int, int]:
+    """Ensure the scale head is a tight-cropped transparent PNG data URI."""
+    from PIL import Image  # type: ignore
+
+    im = prepare_scale_head_image(head_path, no_key=no_key)
+    tw, th = im.size
+    scale = min(max_dim / max(1, tw), max_dim / max(1, th))
+    if scale < 1.0 or max(tw, th) < max_dim // 2:
+        tw = max(1, int(round(tw * scale)))
+        th = max(1, int(round(th * scale)))
+        im = im.resize((tw, th), Image.Resampling.LANCZOS)
+
+    buf = io.BytesIO()
+    im.save(buf, format="PNG", optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{b64}", tw, th
 
 
 def render_spice_scale_svg(
@@ -338,21 +377,53 @@ def render_spice_scale_svg(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Generate the Golem & Kiln Mod Spice Scale SVG.")
-    ap.add_argument("--level", type=int, required=True, choices=[1, 2, 3, 4, 5], help="Spice level 1..5")
+    ap = argparse.ArgumentParser(description="Generate the Golem & Kiln Mod Spice Scale SVG and/or launch .ico.")
+    ap.add_argument("--level", type=int, default=None, choices=[1, 2, 3, 4, 5], help="Spice level 1..5 (required when --out is set)")
     ap.add_argument("--head", "--icon", dest="head", type=Path, required=True, help="Game's Miniatures Art Style scale head image")
-    ap.add_argument("--out", type=Path, required=True, help="Output path for spice-scale.svg")
+    ap.add_argument("--out", type=Path, default=None, help="Output path for spice-scale.svg")
+    ap.add_argument("--ico", type=Path, action="append", default=[], help="Output path(s) for multi-size Windows launch/window .ico")
+    ap.add_argument("--head-png", type=Path, action="append", default=[], help="Output path(s) for reusable transparent square scale_head.png")
     ap.add_argument("--label", type=str, default=None, help="Optional custom centered header label")
     ap.add_argument("--alt", type=str, default="Scale Head", help="Alt text description of the scale head")
     ap.add_argument("--head-size", type=int, default=160, help="Max embedded PNG dimension in px (default: 160)")
     ap.add_argument("--no-key", action="store_true", help="Disable automatic solid-background removal")
     args = ap.parse_args()
 
-    head_uri, hw, hh = prepare_scale_head_data_uri(args.head, max_dim=args.head_size, no_key=args.no_key)
-    spice_svg = render_spice_scale_svg(args.level, head_uri, hw, hh, args.label, args.alt)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(spice_svg, encoding="utf-8", newline="\n")
-    print(f"Wrote {args.out} ({len(spice_svg):,} bytes, head={hw}x{hh}px)")
+    if args.out is None and not args.ico and not args.head_png:
+        ap.error("Specify at least one output: --out (with --level), --ico, or --head-png.")
+    if args.out is not None and args.level is None:
+        ap.error("--level is required when generating --out spice-scale.svg.")
+
+    head_img = prepare_scale_head_image(args.head, no_key=args.no_key)
+
+    if args.out is not None:
+        from PIL import Image  # type: ignore
+
+        svg_im = head_img
+        tw, th = svg_im.size
+        scale = min(args.head_size / max(1, tw), args.head_size / max(1, th))
+        if scale < 1.0 or max(tw, th) < args.head_size // 2:
+            tw = max(1, int(round(tw * scale)))
+            th = max(1, int(round(th * scale)))
+            svg_im = svg_im.resize((tw, th), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        svg_im.save(buf, format="PNG", optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        head_uri = f"data:image/png;base64,{b64}"
+
+        spice_svg = render_spice_scale_svg(args.level, head_uri, tw, th, args.label, args.alt)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(spice_svg, encoding="utf-8", newline="\n")
+        print(f"Wrote {args.out} ({len(spice_svg):,} bytes, head={tw}x{th}px)")
+
+    for ico_path in args.ico:
+        save_scale_head_ico(head_img, ico_path)
+        print(f"Wrote {ico_path} ({ico_path.stat().st_size:,} bytes, 16..256px ICO)")
+
+    for png_path in args.head_png:
+        save_scale_head_png(head_img, png_path, size=512)
+        print(f"Wrote {png_path} ({png_path.stat().st_size:,} bytes, 512x512 RGBA PNG)")
+
     return 0
 
 

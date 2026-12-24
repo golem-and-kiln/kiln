@@ -100,6 +100,53 @@ public static class PublishedWorkspaceService
         }
     }
 
+    private static string? TryReadLinuxGitHubToken()
+    {
+        try
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (string.IsNullOrWhiteSpace(home)) return null;
+
+            string golemEnv = Path.Combine(home, ".config", "golem", "env");
+            if (File.Exists(golemEnv))
+            {
+                foreach (string rawLine in File.ReadLines(golemEnv))
+                {
+                    string line = rawLine.Trim();
+                    if (line.StartsWith('#') || !line.Contains('=')) continue;
+                    if (line.StartsWith("export ", StringComparison.Ordinal))
+                    {
+                        line = line["export ".Length..].Trim();
+                    }
+                    int eq = line.IndexOf('=');
+                    string k = line[..eq].Trim();
+                    string v = line[(eq + 1)..].Trim().Trim('"', '\'');
+                    if ((string.Equals(k, "GH_TOKEN", StringComparison.Ordinal) || string.Equals(k, "GITHUB_TOKEN", StringComparison.Ordinal))
+                        && !string.IsNullOrWhiteSpace(v))
+                    {
+                        return v;
+                    }
+                }
+            }
+
+            string ghHosts = Path.Combine(home, ".config", "gh", "hosts.yml");
+            if (File.Exists(ghHosts))
+            {
+                foreach (string rawLine in File.ReadLines(ghHosts))
+                {
+                    string line = rawLine.Trim();
+                    if (line.StartsWith("oauth_token:", StringComparison.Ordinal))
+                    {
+                        string val = line["oauth_token:".Length..].Trim().Trim('"', '\'');
+                        if (!string.IsNullOrWhiteSpace(val)) return val;
+                    }
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public static async Task<bool> SyncGitHubRepoChannelTopicsAsync(
         PublishedRepoInfo? repo,
         bool isPlayable,
@@ -123,6 +170,10 @@ public static class PublishedWorkspaceService
             catch
             {
             }
+        }
+        if (string.IsNullOrWhiteSpace(token) && !OperatingSystem.IsWindows())
+        {
+            token = TryReadLinuxGitHubToken();
         }
         if (string.IsNullOrWhiteSpace(token)) return false;
 
@@ -188,7 +239,6 @@ public static class PublishedWorkspaceService
         ["PS2-kings-field-iv"] = ["king-s-field-iv", "kings-field-iv", "king-s-field-4", "kings-field-4", "king-s-field-the-ancient-city"],
         ["PS2-michigan-report-from-hell"] = ["michigan-report-from-hell", "michigan-report-from-hell-europe-en-fr-es-it"],
         ["PS2-shadow-tower-abyss"] = ["shadow-tower-abyss"],
-        ["PS1-silent-hill"] = ["silent-hill", "silent-hill-usa"],
         ["PC-kabus-22"] = ["kabus-22", "kabus22"],
         ["PC-midgard"] = ["midgard", "midgard-english-v1-0"],
         ["armorines64"] = ["armorines-project-s-w-a-r-m", "armorines-project-s-w-a-r-m-u"],
@@ -201,7 +251,6 @@ public static class PublishedWorkspaceService
         ["kf4ps2"] = ["king-s-field-iv", "kings-field-iv", "king-s-field-4", "kings-field-4", "king-s-field-the-ancient-city"],
         ["midgard98"] = ["midgard", "midgard-english-v1-0"],
         ["mrfhps2"] = ["michigan-report-from-hell", "michigan-report-from-hell-europe-en-fr-es-it"],
-        ["sh1ps1"] = ["silent-hill", "silent-hill-usa"],
         ["twine64"] = ["007-the-world-is-not-enough"],
         ["evergraceps2-golem"] = ["evergrace"],
         ["evergrace-golem"] = ["evergrace"],
@@ -214,8 +263,7 @@ public static class PublishedWorkspaceService
         ["kabus22-golem"] = ["kabus-22", "kabus22"],
         ["kf4ps2-golem"] = ["king-s-field-iv", "kings-field-iv", "king-s-field-4", "kings-field-4", "king-s-field-the-ancient-city"],
         ["mrfhps2-golem"] = ["michigan-report-from-hell", "michigan-report-from-hell-europe-en-fr-es-it"],
-        ["midgard98-golem"] = ["midgard", "midgard-english-v1-0"],
-        ["sh1ps1-golem"] = ["silent-hill", "silent-hill-usa"]
+        ["midgard98-golem"] = ["midgard", "midgard-english-v1-0"]
     };
 
     private static readonly HashSet<string> PcPortSkippedDirs = new(StringComparer.OrdinalIgnoreCase)

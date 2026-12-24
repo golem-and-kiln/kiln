@@ -8,7 +8,7 @@ namespace DecompObserver.Services;
 
 public sealed class GolemStartupCache
 {
-    public int SchemaVersion { get; set; } = 3;
+    public int SchemaVersion { get; set; } = 6;
     public string SavedAtUtc { get; set; } = "";
     public string HubRoot { get; set; } = "";
     public List<ResolvedProjectRecord> Records { get; set; } = [];
@@ -19,7 +19,7 @@ public sealed class GolemStartupCache
 
 public static class StartupCacheService
 {
-    private const int CurrentSchemaVersion = 3;
+    private const int CurrentSchemaVersion = 6;
 
     private static readonly JsonSerializerOptions CacheJsonOptions = new()
     {
@@ -30,7 +30,7 @@ public static class StartupCacheService
     };
 
     public static string GetCachePath(string golemRoot)
-        => Path.Combine(golemRoot, "userdata", "golem_startup_cache.json");
+        => Path.Combine(golemRoot, "userdata", $"golem_startup_cache.{CrossOsPath.OsTag}.json");
 
     public static GolemStartupCache? TryLoad(string golemRoot, string hubRoot)
     {

@@ -243,6 +243,8 @@ void GolemOverlay_ApplyTheme(const GolemThemeConfig& cfg) {
     c[ImGuiCol_TableRowBgAlt]        = rgba(1.0f, 1.0f, 1.0f, 0.025f);
     c[ImGuiCol_TextSelectedBg]       = with_alpha(p.accent, 0.35f);
     c[ImGuiCol_NavCursor]            = rgba(0.22f, 0.74f, 0.97f, 0.95f);
+    c[ImGuiCol_NavWindowingHighlight] = rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_NavWindowingDimBg]     = rgba(0.0f, 0.0f, 0.0f, 0.0f);
 
     st.ScaleAllSizes(scale);
     st.FontScaleMain = scale;

@@ -29,6 +29,7 @@ src/Golem/obj/
 /runtimes/
 /win-x64/
 /*.exe
+/Kiln
 /*.dll
 /*.pdb
 /Golem.deps.json
@@ -45,6 +46,9 @@ toolchain/n64/
 toolchain/ps1/
 toolchain/ps2/
 toolchain/pc/
+toolchain/linux/
+toolchain/bundled/golem-overlay/build/
+toolchain/bundled/golem-overlay/out/
 toolchain/bundled/ps2-chd/build/
 toolchain/bundled/ps2-chd/libchdr/
 

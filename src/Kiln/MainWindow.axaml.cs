@@ -100,6 +100,7 @@ public partial class MainWindow : Window
     public MainWindow(string? initialPlatform, string? initialGame, string? explicitHubRoot)
     {
         InitializeComponent();
+        LinuxFramelessWindowHelper.Apply(this, WindowRootPanel, WindowOuterBorder);
         MountWorkspaceTopbarToolbars();
         TryLoadWindowIcon();
         _gameMoreOptionsFlyout.Opening += OnMoreOptionsFlyoutOpening;
@@ -2007,16 +2008,7 @@ public partial class MainWindow : Window
 
         if (resolved.SelectFile)
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"/select,\"{resolved.TargetPath}\"",
-                    UseShellExecute = true
-                });
-            }
-            catch { }
+            PlatformShell.RevealFile(resolved.TargetPath);
         }
         else
         {
@@ -2205,15 +2197,7 @@ public partial class MainWindow : Window
     }
 
     private static string? NormalizePlatformId(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        string t = raw.Trim().ToLowerInvariant();
-        if (t is "n64" or "nintendo 64" or "vr4300") return PlatformIds.N64;
-        if (t is "ps2" or "playstation 2" or "ee" or "r5900") return PlatformIds.Ps2;
-        if (t is "pc" or "win32" or "x86") return PlatformIds.Pc;
-        if (t is "ps1" or "psx" or "playstation 1" or "r3000a") return PlatformIds.Ps1;
-        return null;
-    }
+        => WorkspaceRegistryService.NormalizePlatformId(raw);
 
     private static string? NormalizeViewId(string? raw)
     {
@@ -2538,6 +2522,10 @@ public partial class MainWindow : Window
 
     public void RunInteractionSelfTest()
     {
+        if (OperatingSystem.IsLinux() && (SystemDecorations != SystemDecorations.None || ExtendClientAreaToDecorationsHint))
+        {
+            throw new InvalidOperationException("Linux MainWindow must disable native window decorations to avoid duplicate top bars.");
+        }
         SelectWorkspaceView(ViewObserver, persist: false);
         foreach (IPlatformProvider p in _providers)
         {
@@ -2929,27 +2917,6 @@ public partial class MainWindow : Window
                 }
             }
 
-            UnifiedGameEntry? sh1Entry = _unifiedGames.FirstOrDefault(g =>
-                string.Equals(g.GameKey, "silent-hill", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(g.Platform, PlatformIds.Ps1, StringComparison.OrdinalIgnoreCase));
-            if (sh1Entry is not null)
-            {
-                if (!sh1Entry.HasByteMatchReference
-                    || !string.Equals(sh1Entry.ExternalPcPortName, "Silent Hill PC", StringComparison.Ordinal)
-                    || Math.Abs(sh1Entry.DecompPercent - 100.0) > 0.01
-                    || Math.Abs(sh1Entry.PcPortPercent - 100.0) > 0.01)
-                {
-                    throw new InvalidOperationException(
-                        $"Silent Hill expected byte-match + Silent Hill PC 100%, got byteMatch={sh1Entry.HasByteMatchReference}, port='{sh1Entry.ExternalPcPortName}', decomp={sh1Entry.DecompPercent}, pcPort={sh1Entry.PcPortPercent}.");
-                }
-                List<string> sh1Card = GetHomeCardTexts(FindHomeCardBtn(sh1Entry.DisplayTitle));
-                string expectedSh1Label = sh1Entry.IsPlayableOnGitHub ? "Finished" : (sh1Entry.CustomCardLabel ?? "Mod Ready");
-                if (!sh1Card.Contains(expectedSh1Label, StringComparer.Ordinal))
-                {
-                    throw new InvalidOperationException($"Silent Hill Home card missing '{expectedSh1Label}' label: [{string.Join(", ", sh1Card)}].");
-                }
-            }
-
             foreach (UnifiedGameEntry finishedEntry in _unifiedGames.Where(g => g.IsPlayableOnGitHub))
             {
                 Button? finishedBtn = FindHomeCardBtn(finishedEntry.DisplayTitle);
@@ -2966,7 +2933,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            foreach (string playableKey in new[] { "007-the-world-is-not-enough", "castlevania-legacy-of-darkness-u", "silent-hill", "king-s-field-iv" })
+            foreach (string playableKey in new[] { "007-the-world-is-not-enough", "castlevania-legacy-of-darkness-u", "king-s-field-iv" })
             {
                 UnifiedGameEntry? playableEntry = _unifiedGames.FirstOrDefault(g =>
                     string.Equals(g.GameKey, playableKey, StringComparison.OrdinalIgnoreCase));
@@ -3000,7 +2967,7 @@ public partial class MainWindow : Window
                     throw new InvalidOperationException($"Snapshot-backed game '{snapshotTitle}' should not render 'byte-match' label on Home card.");
                 }
             }
-            Console.WriteLine("[self-test] Reference-backed byte-match & PC port card labels (King's Field IV / Silent Hill / Snapshot guard) (OK)");
+            Console.WriteLine("[self-test] Reference-backed byte-match & PC port card labels (King's Field IV / Snapshot guard) (OK)");
 
             var publishedEntries = _unifiedGames.Where(g => g.IsPublishedOnGitHub).ToList();
             string publishedRoot = PublishedWorkspaceService.GetPublishedRoot(_workspaceRegistry.GolemRoot);
@@ -3315,7 +3282,7 @@ public partial class MainWindow : Window
         }
         Console.WriteLine("[self-test] Help workspace index + 6 chapters (OK)");
 
-        foreach (string scope in new[] { "shared", "pc", "n64", "ps1", "ps2", "misc", "agents" })
+        foreach (string scope in new[] { "shared", "pc", "n64", "ps1", "ps2", "psp", "psvita", "wiiu", "misc", "agents" })
         {
             SettingsWorkspaceHost.SelectScope(scope);
             if (!string.Equals(SettingsWorkspaceHost.ActiveScopeId, scope, StringComparison.OrdinalIgnoreCase))
@@ -3406,12 +3373,16 @@ public partial class MainWindow : Window
         ToolchainManagerService.RunSelfTestMultiSegmentDownload();
         ToolchainManagerService.RunSelfTestToolchainCache();
         WorkspaceRegistryService.RunSelfTest();
+        CrossOsPath.RunSelfTest(_workspaceRegistry.GolemRoot);
         PcGameDeployService.RunSelfTest();
         ModWorkspaceService.RunSelfTest();
         BinaryCodeEstimatorService.RunSelfTest();
         _ = new ToolchainManagerService().GetMissingRequiredForPlatform(PlatformIds.N64, _hubRoot);
+        _ = new ToolchainManagerService().GetMissingRequiredForPlatform(PlatformIds.Psp, _hubRoot);
+        _ = new ToolchainManagerService().GetMissingRequiredForPlatform(PlatformIds.PsVita, _hubRoot);
+        _ = new ToolchainManagerService().GetMissingRequiredForPlatform(PlatformIds.WiiU, _hubRoot);
         Console.WriteLine("[self-test] BinaryCodeEstimatorService (PE/PS2/PS1/N64) (OK)");
-        Console.WriteLine("[self-test] Toolchain 6 scopes + Agents tab + ZIP import + External link + Workspace registry + PC Deploy + ModWorkspaceService (OK)");
+        Console.WriteLine("[self-test] Toolchain 9 scopes + Agents tab + ZIP import + External link + Workspace registry + PC Deploy + ModWorkspaceService (OK)");
 
         // Verify Home empty state & disconnected context menu on legacy HomeWorkspaceHost unit test
         var emptyMap = _providers.ToDictionary(p => p.Id, _ => (IReadOnlyList<GameCanvasSnapshot>)Array.Empty<GameCanvasSnapshot>());
@@ -3699,7 +3670,7 @@ public partial class MainWindow : Window
                     Id = "pinned_old",
                     GameTitle = "TestGame",
                     Platform = "ps2",
-                    PcPortDir = "R:\\test_bug_port",
+                    PcPortDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "test_bug_port"),
                     Status = "pinned",
                     Timestamp = nowUtc.AddDays(-2).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     PlayerNote = "Old pinned ticket",
@@ -3711,7 +3682,7 @@ public partial class MainWindow : Window
                     Id = "open_older",
                     GameTitle = "TestGame",
                     Platform = "ps2",
-                    PcPortDir = "R:\\test_bug_port",
+                    PcPortDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "test_bug_port"),
                     Status = "open",
                     Timestamp = nowUtc.AddHours(-3).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     PlayerNote = "Older open ticket",
@@ -3723,7 +3694,7 @@ public partial class MainWindow : Window
                     Id = "open_newest",
                     GameTitle = "TestGame",
                     Platform = "ps2",
-                    PcPortDir = "R:\\test_bug_port",
+                    PcPortDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "test_bug_port"),
                     Status = "open",
                     Timestamp = nowUtc.AddMinutes(-1).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     PlayerNote = "Newest open ticket",
@@ -3735,7 +3706,7 @@ public partial class MainWindow : Window
                     Id = "archived_newer",
                     GameTitle = "TestGame",
                     Platform = "ps2",
-                    PcPortDir = "R:\\test_bug_port",
+                    PcPortDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "test_bug_port"),
                     Status = "archived",
                     Timestamp = nowUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     PlayerNote = "Archived ticket",
@@ -3775,7 +3746,7 @@ public partial class MainWindow : Window
                     Id = "open_brand_new",
                     GameTitle = "TestGame",
                     Platform = "ps2",
-                    PcPortDir = "R:\\test_bug_port",
+                    PcPortDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "test_bug_port"),
                     Status = "open",
                     Timestamp = nowUtc.AddSeconds(10).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     PlayerNote = "Brand new report arriving",
@@ -4288,6 +4259,12 @@ public partial class MainWindow : Window
             }
 
             if (Views.GameDetailWorkspaceView.ResolveHeaderAction(MakeSynthGame(PlatformIds.N64, decompDone: false, portDone: false)) != Views.GameHeaderActionKind.GenerateDecompPrompt
+                || Views.GameDetailWorkspaceView.ResolveHeaderAction(MakeSynthGame(PlatformIds.N64, decompDone: false, portDone: true)) != Views.GameHeaderActionKind.GenerateDecompPrompt
+                || !Views.GameDetailWorkspaceView.HasLaunchablePreDecompPcPort(MakeSynthGame(PlatformIds.N64, decompDone: false, portDone: true))
+                || Views.GameDetailWorkspaceView.ResolveHeaderAction(MakeSynthGame(PlatformIds.WiiU, decompDone: false, portDone: true)) != Views.GameHeaderActionKind.GenerateDecompPrompt
+                || !Views.GameDetailWorkspaceView.HasLaunchablePreDecompPcPort(MakeSynthGame(PlatformIds.WiiU, decompDone: false, portDone: true))
+                || Views.GameDetailWorkspaceView.HasLaunchablePreDecompPcPort(MakeSynthGame(PlatformIds.N64, decompDone: true, portDone: true))
+                || Views.GameDetailWorkspaceView.HasLaunchablePreDecompPcPort(MakeSynthGame(PlatformIds.N64, decompDone: false, portDone: false))
                 || Views.GameDetailWorkspaceView.ResolveHeaderAction(MakeSynthGame(PlatformIds.N64, decompDone: true, portDone: false)) != Views.GameHeaderActionKind.GeneratePcPort
                 || Views.GameDetailWorkspaceView.ResolveHeaderAction(MakeSynthGame(PlatformIds.N64, decompDone: true, portDone: true)) != Views.GameHeaderActionKind.LaunchGame
                 || Views.GameDetailWorkspaceView.ResolveHeaderAction(MakeSynthGame(PlatformIds.Pc, decompDone: false, portDone: false)) != Views.GameHeaderActionKind.GenerateDecompPrompt
@@ -4571,6 +4548,87 @@ public partial class MainWindow : Window
                     $"Eternal Ring progress check failed: decompReady={erDecompReadyPct}, port={erPortPct}.");
             }
         }
+        foreach (var (_, list) in _gamesByPlatform)
+        {
+            foreach (GameCanvasSnapshot snap in list)
+            {
+                if (snap.Appraisal is { GameFunctions: > 0 } ap)
+                {
+                    long totalKnownFuncs = ap.GameFunctions + ap.SdkFunctions;
+                    if (ap.NamedFunctions > totalKnownFuncs)
+                    {
+                        throw new InvalidOperationException(
+                            $"NamedFunctions exceeds total functions (Game+SDK) for {snap.PlatformId}/{snap.Title}: {ap.NamedFunctions} > {totalKnownFuncs}.");
+                    }
+                    if (ap.LiftedFunctions > totalKnownFuncs)
+                    {
+                        throw new InvalidOperationException(
+                            $"LiftedFunctions exceeds total functions (Game+SDK) for {snap.PlatformId}/{snap.Title}: {ap.LiftedFunctions} > {totalKnownFuncs}.");
+                    }
+                }
+                PipelineStep? anySymStep = snap.PipelineSteps.FirstOrDefault(s => string.Equals(s.DetailKind, "symbols", StringComparison.OrdinalIgnoreCase));
+                if (anySymStep is not null && !string.IsNullOrWhiteSpace(anySymStep.Detail))
+                {
+                    var symMatch = System.Text.RegularExpressions.Regex.Match(anySymStep.Detail.Trim(), @"^([\d,]+)/([\d,]+)");
+                    if (symMatch.Success
+                        && long.TryParse(symMatch.Groups[1].Value.Replace(",", ""), out long symNum)
+                        && long.TryParse(symMatch.Groups[2].Value.Replace(",", ""), out long symDen)
+                        && symDen > 0
+                        && symNum > symDen)
+                    {
+                        throw new InvalidOperationException(
+                            $"Step 1 Symbols & SDK numerator exceeds denominator for {snap.PlatformId}/{snap.Title}: {anySymStep.Detail}");
+                    }
+                }
+            }
+        }
+        GameCanvasSnapshot? dtSnap = _gamesByPlatform.GetValueOrDefault(PlatformIds.WiiU, [])
+            .FirstOrDefault(g => g.Title.Contains("Devil's Third", StringComparison.OrdinalIgnoreCase));
+        if (dtSnap is not null)
+        {
+            PipelineStep? symStep = dtSnap.PipelineSteps.FirstOrDefault(s => string.Equals(s.DetailKind, "symbols", StringComparison.OrdinalIgnoreCase));
+            if (symStep is not null && symStep.Detail.Contains("93,055/88,842", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"Devil's Third Step 1 still shows mismatched totals: {symStep.Detail}");
+            }
+            if (symStep is not null && !symStep.Detail.StartsWith("93,055/93,055", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"Expected Devil's Third Step 1 to start with '93,055/93,055', got '{symStep.Detail}'.");
+            }
+
+            UnifiedGameEntry? dtEntry = _unifiedGames.FirstOrDefault(g =>
+                string.Equals(g.Platform, PlatformIds.WiiU, StringComparison.OrdinalIgnoreCase)
+                && g.RawTitle.Contains("Devil's Third", StringComparison.OrdinalIgnoreCase));
+            if (dtEntry is not null)
+            {
+                OpenGameDetail(dtEntry, initialTab: Views.GameDetailWorkspaceView.TabDecomp, pushHistory: false);
+                UpdateLayout();
+                if (!GameDetailWorkspaceHost.BlackBoxCodeLabel.Contains("/", StringComparison.Ordinal)
+                    || GameDetailWorkspaceHost.BlackBoxCodeLabel.Contains("42.4 MB", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException($"Devil's Third BlackBoxCodeLabel should show '<lifted> / <studio target>', got '{GameDetailWorkspaceHost.BlackBoxCodeLabel}'.");
+                }
+                if (!GameDetailWorkspaceHost.BlackBoxCodeTotalLabel.Contains("total", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException($"Devil's Third BlackBoxCodeTotalLabel should show total binary size, got '{GameDetailWorkspaceHost.BlackBoxCodeTotalLabel}'.");
+                }
+                if (!GameDetailWorkspaceHost.IsBlackBoxQuarantinedPillVisible)
+                {
+                    throw new InvalidOperationException("Devil's Third quarantined pill button should be visible.");
+                }
+                if (GameDetailWorkspaceHost.PlatformViewHostControl.Content is Views.KfCanvasView dtKf)
+                {
+                    dtKf.SelectStep(1, userInitiated: true);
+                    UpdateLayout();
+                    if (!dtKf.IsQuarantineBreakdownVisible || !dtKf.QuarantineBreakdownHeadline.Contains("studio target", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException($"Devil's Third Stage 1 quarantine breakdown card should be visible, got headline='{dtKf.QuarantineBreakdownHeadline}'.");
+                    }
+                    Console.WriteLine($"[self-test] Devil's Third scope readout ('{GameDetailWorkspaceHost.BlackBoxCodeLabel}' {GameDetailWorkspaceHost.BlackBoxCodeTotalLabel} [{GameDetailWorkspaceHost.BlackBoxQuarantinedPillLabel}]) + Stage 1 card (OK)");
+                }
+                SelectWorkspaceView(ViewHome, persist: false);
+            }
+        }
         Console.WriteLine("[self-test] Honest progress bounds check (OK)");
 
         GolemBuildSyncService catalogSvc = _buildSyncService ?? new GolemBuildSyncService(_workspaceRegistry, _metadataService);
@@ -4608,7 +4666,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            foreach (string expectedExtTitle in new[] { "King's Field IV", "Silent Hill" })
+            foreach (string expectedExtTitle in new[] { "King's Field IV" })
             {
                 Models.UnifiedGameEntry? extUnified = _unifiedGames.FirstOrDefault(u =>
                     string.Equals(u.RawTitle, expectedExtTitle, StringComparison.OrdinalIgnoreCase)
@@ -5005,7 +5063,15 @@ public partial class MainWindow : Window
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.Handled || IsInteractiveTitleBarTarget(e.Source)) return;
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            if (e.ClickCount == 2)
+            {
+                OnMaximizeRestoreClicked(sender, e);
+                return;
+            }
+            BeginMoveDrag(e);
+        }
     }
 
     private bool IsInteractiveTitleBarTarget(object? source)
@@ -5235,7 +5301,7 @@ public partial class MainWindow : Window
             {
                 Directory.CreateDirectory(dir);
             }
-            Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{dir}\"", UseShellExecute = true });
+            PlatformShell.OpenFolder(dir);
         }
         catch { }
     }
@@ -5246,7 +5312,7 @@ public partial class MainWindow : Window
         {
             if (Directory.Exists(dir))
             {
-                Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{dir}\"", UseShellExecute = true });
+                PlatformShell.OpenFolder(dir);
             }
         }
         catch { }

@@ -812,13 +812,160 @@ public static class PortBoilerplateAuditor
         }
     }
 
-    private static string? FindMainExe(string portDir)
+    public static PortBoilerplateReport? AuditGenericConsolePort(string gameTitle, string platformDisplayName, string? portDir)
     {
+        if (string.IsNullOrWhiteSpace(portDir) || !Directory.Exists(portDir))
+        {
+            return null;
+        }
+
+        string? mainExe = FindLaunchableExecutable(portDir);
+        bool hasCmake = File.Exists(Path.Combine(portDir, "CMakeLists.txt"));
+        if (!hasCmake && mainExe is null)
+        {
+            return null;
+        }
+
+        string settingsJson = Path.Combine(portDir, "userdata", "settings.json");
+        string memcardDir = Path.Combine(portDir, "userdata", "memcard");
+        return new PortBoilerplateReport
+        {
+            GameTitle = gameTitle,
+            PlatformLabel = $"{platformDisplayName} PC Port",
+            PortName = Path.GetFileName(portDir),
+            PortDir = portDir,
+            SettingsJsonPath = File.Exists(settingsJson) ? settingsJson : null,
+            MemcardDir = Directory.Exists(memcardDir) ? memcardDir : null,
+            PortLogPath = PortLogService.ResolveLogPath(portDir),
+            ExePath = mainExe,
+            WiredCount = mainExe is not null ? 1 : 0,
+            TotalCount = 1,
+            Capabilities =
+            [
+                Check(
+                    "Build",
+                    "Launchable PC port binary",
+                    mainExe is not null,
+                    mainExe is not null ? Path.GetFileName(mainExe) : "",
+                    "Build executable under out/ (e.g. out/linux-x64/ or out/*.exe)")
+            ]
+        };
+    }
+
+    public static string? FindLaunchableExecutable(string? portDir)
+    {
+        if (string.IsNullOrWhiteSpace(portDir) || !Directory.Exists(portDir))
+        {
+            return null;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            string outDir = Path.Combine(portDir, "out");
+            if (Directory.Exists(outDir))
+            {
+                string[] linuxSearchDirs =
+                [
+                    Path.Combine(outDir, "linux-x64"),
+                    Path.Combine(outDir, "linux-clang"),
+                    Path.Combine(outDir, "linux"),
+                    outDir
+                ];
+
+                // 1) Prefer explicit launch_*.sh wrapper scripts
+                foreach (string dir in linuxSearchDirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    try
+                    {
+                        string? launchScript = Directory.EnumerateFiles(dir, "launch_*.sh", SearchOption.TopDirectoryOnly)
+                            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+                            .FirstOrDefault();
+                        if (!string.IsNullOrWhiteSpace(launchScript))
+                        {
+                            return launchScript;
+                        }
+                    }
+                    catch { }
+                }
+
+                // 2) Next prefer runnable ELF binaries (deprioritize/skip *setup* when another binary exists)
+                var elfCandidates = new List<string>();
+                foreach (string dir in linuxSearchDirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    SearchOption opt = string.Equals(dir, outDir, StringComparison.Ordinal)
+                        ? SearchOption.AllDirectories
+                        : SearchOption.TopDirectoryOnly;
+                    try
+                    {
+                        foreach (string f in Directory.EnumerateFiles(dir, "*", opt))
+                        {
+                            if (IsRunnableLinuxElf(f) && !elfCandidates.Contains(f, StringComparer.Ordinal))
+                            {
+                                elfCandidates.Add(f);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                if (elfCandidates.Count > 0)
+                {
+                    return elfCandidates
+                        .OrderBy(f =>
+                        {
+                            string name = Path.GetFileName(f).ToLowerInvariant();
+                            return name.Contains("setup", StringComparison.Ordinal) ? 2
+                                : name.Contains("_vanilla", StringComparison.Ordinal) ? 1
+                                : 0;
+                        })
+                        .ThenBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+                        .First();
+                }
+            }
+        }
+
         List<string> exes = EnumerateOutExes(portDir);
         if (exes.Count == 0) return null;
-        return exes.FirstOrDefault(f => !Path.GetFileNameWithoutExtension(f).Contains("_vanilla", StringComparison.OrdinalIgnoreCase))
-            ?? exes[0];
+        return exes
+            .OrderBy(f =>
+            {
+                string name = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+                return name.Contains("setup", StringComparison.Ordinal) ? 2
+                    : name.Contains("_vanilla", StringComparison.Ordinal) ? 1
+                    : 0;
+            })
+            .ThenBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .First();
     }
+
+    private static bool IsRunnableLinuxElf(string path)
+    {
+        try
+        {
+            string fileName = Path.GetFileName(path);
+            string low = fileName.ToLowerInvariant();
+            if (low.EndsWith(".so", StringComparison.Ordinal)
+                || low.Contains(".so.", StringComparison.Ordinal)
+                || ExcludeExeSubstrs.Any(bad => low.Contains(bad, StringComparison.Ordinal)))
+            {
+                return false;
+            }
+
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Span<byte> magic = stackalloc byte[4];
+            if (fs.Read(magic) < 4) return false;
+            return magic[0] == 0x7F && magic[1] == (byte)'E' && magic[2] == (byte)'L' && magic[3] == (byte)'F';
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? FindMainExe(string portDir)
+        => FindLaunchableExecutable(portDir);
 
     private static string? FindVanillaExe(string portDir)
     {

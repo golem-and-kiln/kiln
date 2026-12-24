@@ -42,7 +42,7 @@ public partial class GameDetailWorkspaceView : UserControl
     private string? _displayedHeroPath;
     private long _displayedHeroWriteTicks;
     private int _codeSizeLoadGen;
-    private readonly Dictionary<string, (long Bytes, bool IsEstimated, string TooltipText)> _blackBoxCodeCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (long TargetBytes, long LiftedBytes, bool ShowProgressRatio, long QuarantinedBytes, long FullBinaryBytes, bool IsEstimated, string TooltipText)> _blackBoxCodeCache = new(StringComparer.OrdinalIgnoreCase);
     private string? _boundSourceLeakRoot;
     private string? _sourceLeakCurrentDir;
     private string? _sourceLeakSelectedFile;
@@ -85,6 +85,8 @@ public partial class GameDetailWorkspaceView : UserControl
     public GameHeaderActionKind CurrentHeaderActionKind => _headerActionKind;
     public string HeaderPrimaryActionLabel => HeaderPrimaryActionBtn?.Content?.ToString() ?? "";
     public bool IsHeaderPrimaryActionVisible => HeaderPrimaryActionBtn?.IsVisible == true;
+    public bool IsHeaderLaunchPcPortVisible => HeaderLaunchPcPortBtn?.IsVisible == true;
+    public string HeaderLaunchPcPortLabel => HeaderLaunchPcPortBtn?.Content?.ToString() ?? "";
     public bool IsHeaderGitHubButtonVisible => OpenPublishedGitHubBtn?.IsVisible == true;
     public string HeaderGitHubButtonLabel => OpenPublishedGitHubBtn?.Content?.ToString() ?? "";
     public bool IsPublishedBadgeVisible => PublishedGithubBadge?.IsVisible == true;
@@ -92,6 +94,9 @@ public partial class GameDetailWorkspaceView : UserControl
     public string HeaderProgressLabel => HeaderProgressLabelText?.Text ?? "";
     public bool IsBlackBoxCodeVisible => BlackBoxCodePanel?.IsVisible == true;
     public string BlackBoxCodeLabel => BlackBoxCodeSizeText?.Text ?? "";
+    public string BlackBoxCodeTotalLabel => BlackBoxCodeTotalText?.Text ?? "";
+    public bool IsBlackBoxQuarantinedPillVisible => BlackBoxQuarantinedPillBtn?.IsVisible == true;
+    public string BlackBoxQuarantinedPillLabel => BlackBoxQuarantinedPillText?.Text ?? "";
     public bool IsSourceLeakPanelVisible => SourceLeakPanel?.IsVisible == true;
     public int SourceLeakVisibleItemCount => SourceLeakListPanel?.Children.Count ?? 0;
     public ContentControl PlatformViewHostControl => PlatformViewHost;
@@ -408,6 +413,18 @@ public partial class GameDetailWorkspaceView : UserControl
         return null;
     }
 
+    public static bool HasLaunchablePreDecompPcPort(UnifiedGameEntry? game)
+    {
+        if (game is null || game.IsNativePc || game.Snapshot is null || game.DecompComplete)
+        {
+            return false;
+        }
+
+        return PortWorkspaceView.ResolveLaunchableExePath(game.Snapshot) is not null
+            || game.PcPortComplete
+            || ResolveCommunityPortExePath(game.CommunityPort) is not null;
+    }
+
     public static GameHeaderActionKind ResolveHeaderAction(UnifiedGameEntry? game)
     {
         if (game is null) return GameHeaderActionKind.None;
@@ -421,16 +438,17 @@ public partial class GameDetailWorkspaceView : UserControl
                     : GameHeaderActionKind.GenerateDecompPrompt;
             }
 
-            bool hasBuiltPcPort = PortWorkspaceView.ResolveLaunchableExePath(game.Snapshot) is not null
-                || game.PcPortComplete;
-            if (hasBuiltPcPort)
+            if (!game.DecompComplete)
             {
-                return GameHeaderActionKind.LaunchGame;
+                return GameHeaderActionKind.GenerateDecompPrompt;
             }
 
-            return game.DecompComplete
-                ? GameHeaderActionKind.GeneratePcPort
-                : GameHeaderActionKind.GenerateDecompPrompt;
+            bool hasBuiltPcPort = PortWorkspaceView.ResolveLaunchableExePath(game.Snapshot) is not null
+                || game.PcPortComplete
+                || ResolveCommunityPortExePath(game.CommunityPort) is not null;
+            return hasBuiltPcPort
+                ? GameHeaderActionKind.LaunchGame
+                : GameHeaderActionKind.GeneratePcPort;
         }
 
         if (ResolveCommunityPortExePath(game.CommunityPort) is not null)
@@ -449,6 +467,29 @@ public partial class GameDetailWorkspaceView : UserControl
     private void UpdateHeaderPrimaryActionButton()
     {
         _headerActionKind = ResolveHeaderAction(_game);
+        if (HeaderLaunchPcPortBtn is not null)
+        {
+            bool showLaunchPcPort = HasLaunchablePreDecompPcPort(_game);
+            HeaderLaunchPcPortBtn.IsVisible = showLaunchPcPort;
+            if (showLaunchPcPort)
+            {
+                string? exe = (_game?.Snapshot is not null
+                        ? PortWorkspaceView.ResolveLaunchableExePath(_game.Snapshot)
+                        : null)
+                    ?? ResolveCommunityPortExePath(_game?.CommunityPort);
+                bool canLaunchPreDecomp = !string.IsNullOrWhiteSpace(exe);
+                HeaderLaunchPcPortBtn.IsEnabled = canLaunchPreDecomp;
+                HeaderLaunchPcPortBtn.Content = "Launch PC Port";
+                HeaderLaunchPcPortBtn.Background = ParseBrush("#1E3A8A", "#1E3A8A");
+                HeaderLaunchPcPortBtn.BorderBrush = ParseBrush("#3B82F6", "#3B82F6");
+                HeaderLaunchPcPortBtn.Foreground = ParseBrush("#DBEAFE", "#DBEAFE");
+                ToolTip.SetTip(
+                    HeaderLaunchPcPortBtn,
+                    canLaunchPreDecomp
+                        ? $"Launch PC port ({Path.GetFileName(exe)})"
+                        : "Executable not found — configure path in PC Port tab");
+            }
+        }
         if (HeaderPrimaryActionBtn is null) return;
 
         switch (_headerActionKind)
@@ -509,6 +550,45 @@ public partial class GameDetailWorkspaceView : UserControl
         _headerActionFeedbackTimer.Start();
     }
 
+    private void OnHeaderLaunchPcPortClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_game is null) return;
+
+        if (_game.Snapshot is not null && PortWorkspaceView.ResolveLaunchableExePath(_game.Snapshot) is not null)
+        {
+            if (!PortWorkspaceView.TryLaunchGameExecutable(_game.Snapshot))
+            {
+                ShowHeaderActionFeedback("Launch failed");
+            }
+        }
+        else if (ResolveCommunityPortExePath(_game.CommunityPort) is { } cpExe)
+        {
+            try
+            {
+                PreparedExecutableLaunch launch = PlatformShell.PrepareExecutableLaunch(
+                    cpExe,
+                    "",
+                    Path.GetDirectoryName(cpExe) ?? _game.CommunityPort!.InstallPath);
+                var psi = new ProcessStartInfo
+                {
+                    FileName = launch.FileName,
+                    Arguments = launch.Arguments,
+                    WorkingDirectory = launch.WorkingDirectory,
+                    UseShellExecute = OperatingSystem.IsWindows()
+                };
+                if (launch.ExtraEnv is not null && !psi.UseShellExecute)
+                {
+                    foreach ((string k, string v) in launch.ExtraEnv) psi.Environment[k] = v;
+                }
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                ShowHeaderActionFeedback($"Launch failed: {ex.Message}");
+            }
+        }
+    }
+
     private void OnHeaderPrimaryActionClicked(object? sender, RoutedEventArgs e)
     {
         if (_game is null) return;
@@ -543,18 +623,54 @@ public partial class GameDetailWorkspaceView : UserControl
                 }
                 else if (_game.Snapshot is not null)
                 {
-                    PortWorkspaceView.TryLaunchGameExecutable(_game.Snapshot);
+                    if (!PortWorkspaceView.TryLaunchGameExecutable(_game.Snapshot)
+                        && ResolveCommunityPortExePath(_game.CommunityPort) is { } fallbackCpExe)
+                    {
+                        try
+                        {
+                            PreparedExecutableLaunch launch = PlatformShell.PrepareExecutableLaunch(
+                                fallbackCpExe,
+                                "",
+                                Path.GetDirectoryName(fallbackCpExe) ?? _game.CommunityPort!.InstallPath);
+                            var psi = new ProcessStartInfo
+                            {
+                                FileName = launch.FileName,
+                                Arguments = launch.Arguments,
+                                WorkingDirectory = launch.WorkingDirectory,
+                                UseShellExecute = OperatingSystem.IsWindows()
+                            };
+                            if (launch.ExtraEnv is not null && !psi.UseShellExecute)
+                            {
+                                foreach ((string k, string v) in launch.ExtraEnv) psi.Environment[k] = v;
+                            }
+                            Process.Start(psi);
+                        }
+                        catch (Exception ex)
+                        {
+                            ShowHeaderActionFeedback($"Launch failed: {ex.Message}");
+                        }
+                    }
                 }
                 else if (ResolveCommunityPortExePath(_game.CommunityPort) is { } cpExe)
                 {
                     try
                     {
-                        Process.Start(new ProcessStartInfo
+                        PreparedExecutableLaunch launch = PlatformShell.PrepareExecutableLaunch(
+                            cpExe,
+                            "",
+                            Path.GetDirectoryName(cpExe) ?? _game.CommunityPort!.InstallPath);
+                        var psi = new ProcessStartInfo
                         {
-                            FileName = cpExe,
-                            WorkingDirectory = Path.GetDirectoryName(cpExe) ?? _game.CommunityPort!.InstallPath,
-                            UseShellExecute = true
-                        });
+                            FileName = launch.FileName,
+                            Arguments = launch.Arguments,
+                            WorkingDirectory = launch.WorkingDirectory,
+                            UseShellExecute = OperatingSystem.IsWindows()
+                        };
+                        if (launch.ExtraEnv is not null && !psi.UseShellExecute)
+                        {
+                            foreach ((string k, string v) in launch.ExtraEnv) psi.Environment[k] = v;
+                        }
+                        Process.Start(psi);
                     }
                     catch { }
                 }
@@ -650,11 +766,7 @@ public partial class GameDetailWorkspaceView : UserControl
     {
         string? url = _game?.PublishedRepo?.RepoUrl;
         if (string.IsNullOrWhiteSpace(url)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-        }
-        catch { }
+        PlatformShell.OpenUrl(url);
     }
 
     private void BindDecompTab(Control? platformView)
@@ -1242,30 +1354,13 @@ public partial class GameDetailWorkspaceView : UserControl
     private void OnSourcePreviewRevealClicked(object? sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_sourceLeakSelectedFile) || !File.Exists(_sourceLeakSelectedFile)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = $"/select,\"{_sourceLeakSelectedFile}\"",
-                UseShellExecute = true
-            });
-        }
-        catch { }
+        PlatformShell.RevealFile(_sourceLeakSelectedFile);
     }
 
     private void OnSourcePreviewOpenEditorClicked(object? sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_sourceLeakSelectedFile) || !File.Exists(_sourceLeakSelectedFile)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = _sourceLeakSelectedFile,
-                UseShellExecute = true
-            });
-        }
-        catch { }
+        PlatformShell.OpenFile(_sourceLeakSelectedFile);
     }
 
     private async Task<bool> CopyPathToClipboardAsync(string text)
@@ -1575,11 +1670,7 @@ public partial class GameDetailWorkspaceView : UserControl
     {
         string? url = _game?.Metadata?.WikipediaUrl;
         if (string.IsNullOrWhiteSpace(url)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-        }
-        catch { }
+        PlatformShell.OpenUrl(url);
     }
 
     private void OnOpenCoverPickerClicked(object? sender, RoutedEventArgs e)
@@ -1848,10 +1939,27 @@ public partial class GameDetailWorkspaceView : UserControl
         {
             if (Directory.Exists(dir))
             {
-                Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{dir}\"", UseShellExecute = true });
+                PlatformShell.OpenFolder(dir);
             }
         }
         catch { }
+    }
+
+    private void OnBlackBoxQuarantinedPillClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_game is null || _game.Snapshot is null || _game.HasSourceLeakReference)
+        {
+            return;
+        }
+        SelectTab(TabDecomp);
+        if (PlatformViewHost.Content is KfCanvasView kf)
+        {
+            kf.SelectStep(1, userInitiated: true);
+        }
+        else if (PlatformViewHost.Content is ICanvasHost host)
+        {
+            host.CanvasView.SelectStep(1, userInitiated: true);
+        }
     }
 
     private void UpdateBlackBoxCodeDisplay()
@@ -1867,13 +1975,18 @@ public partial class GameDetailWorkspaceView : UserControl
 
         if (snap is { TotalCodeBytes: > 0, IsCodeSizeEstimated: false })
         {
-            SetBlackBoxCodeDisplay(snap.TotalCodeBytes, isEstimated: false, BuildRichBlackBoxTooltip(snap.TotalCodeBytes, isEstimated: false, snap.CodeSizeEstimateNote ?? "Measured from decomp", snap.Appraisal));
+            bool showRatio = snap.Appraisal is { IsExamined: true };
+            long liftedBytes = showRatio ? Math.Clamp(snap.Appraisal!.LiftedCodeBytes, 0, snap.TotalCodeBytes) : 0;
+            long quarantinedBytes = snap.Appraisal?.SdkCodeBytes > 0 ? snap.Appraisal.SdkCodeBytes : 0;
+            long fullBytes = ComputeFullBinaryBytesForDisplay(snap.TotalCodeBytes, snap.Appraisal);
+            string tip = BuildRichBlackBoxTooltip(snap.TotalCodeBytes, liftedBytes, showRatio, isEstimated: false, snap.CodeSizeEstimateNote ?? "Measured from decomp", snap.Appraisal);
+            SetBlackBoxCodeDisplay(snap.TotalCodeBytes, liftedBytes, showRatio, isEstimated: false, tip, quarantinedBytes, fullBytes);
             return;
         }
 
-        if (_blackBoxCodeCache.TryGetValue(game.GameKey, out (long Bytes, bool IsEstimated, string TooltipText) cached))
+        if (_blackBoxCodeCache.TryGetValue(game.GameKey, out var cached))
         {
-            SetBlackBoxCodeDisplay(cached.Bytes, cached.IsEstimated, cached.TooltipText);
+            SetBlackBoxCodeDisplay(cached.TargetBytes, cached.LiftedBytes, cached.ShowProgressRatio, cached.IsEstimated, cached.TooltipText, cached.QuarantinedBytes, cached.FullBinaryBytes);
             return;
         }
 
@@ -1882,21 +1995,43 @@ public partial class GameDetailWorkspaceView : UserControl
             (long Bytes, string SourceLabel)? refBytes = ReferenceAppraisalService.TryGetQuickCodeBytes(bmRef.Path);
             if (refBytes is { Bytes: > 0 } rb)
             {
-                string tip = BuildRichBlackBoxTooltip(rb.Bytes, isEstimated: false, rb.SourceLabel, snap?.Appraisal);
-                _blackBoxCodeCache[game.GameKey] = (rb.Bytes, false, tip);
-                SetBlackBoxCodeDisplay(rb.Bytes, isEstimated: false, tip);
+                bool showRatio = snap?.Appraisal is { IsExamined: true };
+                long liftedBytes = showRatio ? Math.Clamp(snap!.Appraisal!.LiftedCodeBytes, 0, rb.Bytes) : 0;
+                long quarantinedBytes = snap?.Appraisal?.SdkCodeBytes > 0 ? snap.Appraisal.SdkCodeBytes : 0;
+                long fullBytes = ComputeFullBinaryBytesForDisplay(rb.Bytes, snap?.Appraisal);
+                string tip = BuildRichBlackBoxTooltip(rb.Bytes, liftedBytes, showRatio, isEstimated: false, rb.SourceLabel, snap?.Appraisal);
+                _blackBoxCodeCache[game.GameKey] = (rb.Bytes, liftedBytes, showRatio, quarantinedBytes, fullBytes, false, tip);
+                SetBlackBoxCodeDisplay(rb.Bytes, liftedBytes, showRatio, isEstimated: false, tip, quarantinedBytes, fullBytes);
                 return;
             }
         }
 
         if (snap is { TotalCodeBytes: > 0 })
         {
-            SetBlackBoxCodeDisplay(snap.TotalCodeBytes, isEstimated: true, BuildRichBlackBoxTooltip(snap.TotalCodeBytes, isEstimated: true, snap.CodeSizeEstimateNote ?? "Binary scan estimate", snap.Appraisal));
+            bool showRatio = snap.Appraisal is { IsExamined: true };
+            long liftedBytes = showRatio ? Math.Clamp(snap.Appraisal!.LiftedCodeBytes, 0, snap.TotalCodeBytes) : 0;
+            long quarantinedBytes = snap.Appraisal?.SdkCodeBytes > 0 ? snap.Appraisal.SdkCodeBytes : 0;
+            long fullBytes = ComputeFullBinaryBytesForDisplay(snap.TotalCodeBytes, snap.Appraisal);
+            string tip = BuildRichBlackBoxTooltip(snap.TotalCodeBytes, liftedBytes, showRatio, isEstimated: true, snap.CodeSizeEstimateNote ?? "Binary scan estimate", snap.Appraisal);
+            SetBlackBoxCodeDisplay(snap.TotalCodeBytes, liftedBytes, showRatio, isEstimated: true, tip, quarantinedBytes, fullBytes);
             return;
         }
 
         BlackBoxCodePanel.IsVisible = false;
         BlackBoxCodeSizeText.Text = "";
+        if (BlackBoxCodeTotalText is not null)
+        {
+            BlackBoxCodeTotalText.Text = "";
+        }
+        if (BlackBoxCodeTotalBadge is not null)
+        {
+            BlackBoxCodeTotalBadge.IsVisible = false;
+        }
+        if (BlackBoxQuarantinedPillBtn is not null)
+        {
+            BlackBoxQuarantinedPillBtn.IsVisible = false;
+            ToolTip.SetTip(BlackBoxQuarantinedPillBtn, null);
+        }
         ToolTip.SetTip(BlackBoxCodePanel, null);
 
         string gameKey = game.GameKey;
@@ -1948,40 +2083,122 @@ public partial class GameDetailWorkspaceView : UserControl
                 GameFunctions = est.EstimatedFunctionCount,
                 MiddlewareTags = est.DetectedMiddleware?.ToList() ?? []
             };
-            string richTip = BuildRichBlackBoxTooltip(est.EstimatedCodeBytes, isEstimated: true, est.SourceLabel, estAppraisal);
-            var result = (Bytes: est.EstimatedCodeBytes, IsEstimated: true, TooltipText: richTip);
+            long quarantinedBytes = est.EstimatedSdkBytes > 0 ? est.EstimatedSdkBytes : 0;
+            long fullEstBytes = ComputeFullBinaryBytesForDisplay(est.EstimatedCodeBytes, estAppraisal);
+            string richTip = BuildRichBlackBoxTooltip(est.EstimatedCodeBytes, liftedBytes: 0, showProgressRatio: false, isEstimated: true, est.SourceLabel, estAppraisal);
+            var result = (TargetBytes: est.EstimatedCodeBytes, LiftedBytes: 0L, ShowProgressRatio: false, QuarantinedBytes: quarantinedBytes, FullBinaryBytes: fullEstBytes, IsEstimated: true, TooltipText: richTip);
             Dispatcher.UIThread.Post(() =>
             {
                 _blackBoxCodeCache[gameKey] = result;
                 if (_codeSizeLoadGen == gen && _game is not null && string.Equals(_game.GameKey, gameKey, StringComparison.OrdinalIgnoreCase))
                 {
-                    SetBlackBoxCodeDisplay(result.Bytes, isEstimated: true, result.TooltipText);
+                    SetBlackBoxCodeDisplay(result.TargetBytes, result.LiftedBytes, result.ShowProgressRatio, isEstimated: true, result.TooltipText, result.QuarantinedBytes, result.FullBinaryBytes);
                 }
             });
         });
     }
 
-    private void SetBlackBoxCodeDisplay(long bytes, bool isEstimated, string tooltipText)
+    private static long ComputeFullBinaryBytesForDisplay(long studioBytes, DecompAppraisalMetrics? ap)
     {
-        if (BlackBoxCodePanel is null || BlackBoxCodeSizeText is null || bytes <= 0)
+        if (studioBytes <= 0 || ap is not { SdkCodeBytes: > 0 })
+        {
+            return 0;
+        }
+        return studioBytes + ap.SdkCodeBytes;
+    }
+
+    private static string FormatProgressBytes(long bytes)
+        => bytes <= 0 ? "0 B" : FormatCodeSize(bytes, isEstimated: false);
+
+    private void SetBlackBoxCodeDisplay(
+        long targetBytes,
+        long liftedBytes,
+        bool showProgressRatio,
+        bool isEstimated,
+        string tooltipText,
+        long quarantinedBytes = 0,
+        long fullBinaryBytes = 0)
+    {
+        if (BlackBoxCodePanel is null || BlackBoxCodeSizeText is null || targetBytes <= 0)
         {
             return;
         }
-        string formatted = FormatCodeSize(bytes, isEstimated);
-        BlackBoxCodeSizeText.Text = formatted;
+
+        if (showProgressRatio)
+        {
+            long clampedLifted = Math.Clamp(liftedBytes, 0, targetBytes);
+            BlackBoxCodeSizeText.Text = $"{FormatProgressBytes(clampedLifted)} / {FormatCodeSize(targetBytes, isEstimated: false)}";
+        }
+        else
+        {
+            BlackBoxCodeSizeText.Text = FormatCodeSize(targetBytes, isEstimated);
+        }
+
+        if (BlackBoxCodeTotalText is not null && BlackBoxCodeTotalBadge is not null)
+        {
+            if (quarantinedBytes > 0 && fullBinaryBytes > targetBytes)
+            {
+                BlackBoxCodeTotalText.Text = $"{FormatCodeSize(fullBinaryBytes, isEstimated: false)} total";
+                BlackBoxCodeTotalBadge.IsVisible = true;
+            }
+            else
+            {
+                BlackBoxCodeTotalText.Text = "";
+                BlackBoxCodeTotalBadge.IsVisible = false;
+            }
+        }
+
+        if (BlackBoxQuarantinedPillBtn is not null && BlackBoxQuarantinedPillText is not null)
+        {
+            if (quarantinedBytes > 0 && _game?.Snapshot is not null && !_game.HasSourceLeakReference)
+            {
+                string qFmt = FormatCodeSize(quarantinedBytes, isEstimated: false);
+                BlackBoxQuarantinedPillText.Text = $"{qFmt} quarantined";
+                BlackBoxQuarantinedPillBtn.IsVisible = true;
+                ToolTip.SetTip(
+                    BlackBoxQuarantinedPillBtn,
+                    $"Click to inspect why {qFmt} was quarantined in Decomp → Stage 1 (Symbols & SDK).");
+            }
+            else
+            {
+                BlackBoxQuarantinedPillText.Text = "";
+                BlackBoxQuarantinedPillBtn.IsVisible = false;
+                ToolTip.SetTip(BlackBoxQuarantinedPillBtn, null);
+            }
+        }
+
         BlackBoxCodePanel.IsVisible = true;
         ToolTip.SetTip(BlackBoxCodePanel, tooltipText);
     }
 
-    private static string BuildRichBlackBoxTooltip(long bytes, bool isEstimated, string sourceNote, DecompAppraisalMetrics? ap)
+    private static string BuildRichBlackBoxTooltip(
+        long bytes,
+        long liftedBytes,
+        bool showProgressRatio,
+        bool isEstimated,
+        string sourceNote,
+        DecompAppraisalMetrics? ap)
     {
         string formatted = FormatCodeSize(bytes, isEstimated);
-        var parts = new List<string>
+        long fullBytes = ComputeFullBinaryBytesForDisplay(bytes, ap);
+        var parts = new List<string>();
+        if (showProgressRatio)
         {
-            isEstimated
-                ? $"Estimated game code: {formatted} ({bytes:N0} B)"
-                : $"Measured game code: {formatted} ({bytes:N0} B)"
-        };
+            string liftedFmt = FormatProgressBytes(Math.Clamp(liftedBytes, 0, bytes));
+            parts.Add(fullBytes > bytes
+                ? $"Lifted: {liftedFmt} / {formatted} studio target ({FormatCodeSize(fullBytes, isEstimated: false)} total binary)"
+                : $"Lifted: {liftedFmt} / {formatted} target ({bytes:N0} B)");
+        }
+        else
+        {
+            parts.Add(fullBytes > bytes
+                ? (isEstimated
+                    ? $"Estimated studio code: {formatted} ({FormatCodeSize(fullBytes, isEstimated: false)} total binary)"
+                    : $"Studio game code: {formatted} ({FormatCodeSize(fullBytes, isEstimated: false)} total binary)")
+                : (isEstimated
+                    ? $"Estimated game code: {formatted} ({bytes:N0} B)"
+                    : $"Measured game code: {formatted} ({bytes:N0} B)"));
+        }
 
         if (ap is not null)
         {
@@ -1997,9 +2214,12 @@ public partial class GameDetailWorkspaceView : UserControl
 
             if (ap.IsExamined && (ap.SdkFunctions > 0 || ap.SdkCodeBytes > 0))
             {
+                string qLabel = fullBytes > bytes && ap.SdkCodeBytes >= 1024L * 1024L
+                    ? "engine/middleware/SDK quarantined"
+                    : "SDK quarantined";
                 string sdkText = ap.SdkCodeBytes > 0
-                    ? $"{ap.SdkFunctions:N0} SDK quarantined ({FormatCodeSize(ap.SdkCodeBytes, isEstimated: false)})"
-                    : $"{ap.SdkFunctions:N0} SDK quarantined";
+                    ? $"{ap.SdkFunctions:N0} {qLabel} ({FormatCodeSize(ap.SdkCodeBytes, isEstimated: false)})"
+                    : $"{ap.SdkFunctions:N0} {qLabel}";
                 parts.Add(sdkText);
             }
             else if (!ap.IsExamined && ap.SdkCodeBytes > 0)

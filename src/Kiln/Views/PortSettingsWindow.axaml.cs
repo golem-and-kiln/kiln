@@ -15,6 +15,7 @@ public partial class PortSettingsWindow : Window
     public PortSettingsWindow(GameCanvasSnapshot snapshot)
     {
         InitializeComponent();
+        LinuxFramelessWindowHelper.Apply(this, WindowRootPanel, WindowOuterBorder);
         string displayTitle = GameLibraryService.CleanDisplayTitle(snapshot.Title);
         Title = $"PC Port Options - {displayTitle}";
         WindowGameTitleText.Text = displayTitle;

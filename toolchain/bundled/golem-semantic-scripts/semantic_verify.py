@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import datetime
+import fnmatch
 import glob
 import json
 import os
@@ -31,17 +32,88 @@ from typing import Any
 
 HUB_ROOT = Path(__file__).resolve().parents[3]
 OBSERVER_SCRIPT = HUB_ROOT / "PC Games" / "pipeline" / "scripts" / "decomp_observer.py"
+STANDARDS_VERSION = "2026-12-24.1"
+
+PROVENANCE_TAG_RE = re.compile(
+    r"\bsrc\s*:\s*(STRING|RTTI|SYMTAB|DWARF|PDB|SDK|SIBLING|RUNTIME|MODDING|REASONED)\b",
+    re.I,
+)
+DIRTY_COMMENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "ai-tool-mention",
+        re.compile(
+            r"\b(?:claude|chatgpt|gpt-?[345o]|openai|anthropic|"
+            r"gemini\s+(?:pro|flash|ultra|neon|carbon|1\.5|2\.|3\.)|"
+            r"deepseek|copilot|cursor\s+ai|antigravity|windsurf|"
+            r"(?:sonnet|opus|haiku)\s*\d|o1-preview|o3-mini)\b",
+            re.I,
+        ),
+    ),
+    (
+        "local-path",
+        re.compile(
+            r"(?:[A-Za-z]:\\(?:Users|Golem|Decompilation|AI Coding|applications)\\|"
+            r"/(?:run/media|home|Users)/[A-Za-z0-9_.-]+/)"
+        ),
+    ),
+    (
+        "email",
+        re.compile(r"\b[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    ),
+    (
+        "pipeline-meta",
+        re.compile(
+            r"\b(?:chk_[0-9a-zA-Z]+|checkpoint[_\s-]*#?\d+|"
+            r"(?:lifted|generated|authored|converted)\s+by\s+(?:ai|llm|agent|script|bot|m2c|ghidra)|"
+            r"(?:batch|wave)[_\s-]*#?\d+\s+(?:lift|pass|decomp))\b",
+            re.I,
+        ),
+    ),
+)
+GEIGER_PARAM_RE = re.compile(r"\bargument[1-9]\d*\b")
+GEIGER_IDENT_RE = re.compile(r"\b(?:argument|value)[1-9]\d*\b")
+LOCAL_VOLATILE_RE = re.compile(r"^\s+volatile\s+[A-Za-z_]\w*", re.M)
+
+RULE_FIX_HINTS: dict[str, str] = {
+    "ptr-box-wrapper": "Replace pointer-box helper/offset arithmetic with typed struct->field access.",
+    "m2c-name": "Rename decompiler/register placeholder to a descriptive semantic identifier.",
+    "ghidra-leftover": "Replace Ghidra/Hex-Rays type, macro, or register-input leftover with typed C99.",
+    "geiger-shape": "Rework mechanically renamed argumentN/valueN code into real typed names and structs.",
+    "auto-func-name": "Replace auto-generated Proc/StepMethod/EvalFloat/VtableN_SlotN name with a real name.",
+    "goto-emulation": "Replace flow_block/state-machine emulation with native if/else, for, or while.",
+    "raw-mem-addr": "Move raw memory address literal into config/symbol_addrs.txt or a typed header macro.",
+    "unresolved-unk": "Name the field/symbol or keep an honest typed TODO slot in the header.",
+    "inline-asm": "Keep src/game/ pure C99; move HW/VU0/GTE/RSP intrinsics behind include/hw/ or include/sdk/.",
+    "codegen-steering": "Remove #pragma optimize/intrinsic/function, _ReadWriteBarrier, or noinline hacks.",
+    "dead-store-suppression": "Replace mass (void) <var>; suppressions with real stack structs and clean logic.",
+    "dirty-comment": "Describe what the code does; remove AI/tool names, emails, checkpoint IDs, and local paths.",
+    "duplicate-def": "Keep exactly one non-static definition across the repo; declare extern elsewhere.",
+    "symbol-collision": "Bind each symbol name to exactly one address in config/symbol_addrs.txt.",
+    "shared-type-dup": "Remove duplicate struct definition and #include the canonical shared header instead.",
+    "wave-struct-dup": "Consolidate per-wave/per-part duplicate struct into canonical include/types/ header.",
+    "unresolved-extern": "Declare/define the canonical symbol from symbol_addrs.txt or asm/, not a phantom extern.",
+    "raw-type": "Use fixed-width project typedefs (u8/s8/u16/s16/u32/s32/f32) instead of raw C types.",
+    "match-artifact": "Remove matching-decomp dummy/new_var placeholder variables.",
+    "local-struct": "Move struct definition into shared include/types/ header instead of a .c file.",
+    "offset-cast": "Replace *(T*)(ptr + offset) arithmetic with typed struct->field access.",
+    "hw-define": "Move MMIO hardware register #define into include/hw/ header.",
+    "pasted-types": "Include shared types header instead of redefining u8/s32/NULL/TRUE/FALSE in .c.",
+    "inline-address": "Move hardcoded address cast into config/symbol_addrs.txt or include/hw/ header.",
+    "batch-filename": "Rename file by subsystem/feature instead of hex address band or wave number.",
+    "part-filename": "Merge numbered _partXX/_chunkXX/_batchXX/_sliceXX file into a feature-named TU.",
+    "format-drift": "Run clang-format using the repository .clang-format configuration.",
+}
 
 SYMBOL_RE = re.compile(r"^\s*([A-Za-z_.$][A-Za-z0-9_.$]*)\s*=\s*0[xX]([0-9A-Fa-f]+)\s*;(.*)$")
-AUTO_FUNC_RE = re.compile(r"^(?:func|sub)_[0-9A-Fa-f]{6,8}$")
+AUTO_FUNC_RE = re.compile(r"^(?:func|sub)_[0-9A-Fa-f]{6,16}$")
 AUTO_DATA_RE = re.compile(
-    r"^(?:(?:D|jtbl|lbl)_[0-9A-Fa-f]{6,8}|g[A-Za-z0-9_]*_(?:8[01]|0[012])[0-9A-Fa-f]{6})$"
+    r"^(?:(?:D|jtbl|lbl)_[0-9A-Fa-f]{6,16}|g[A-Za-z0-9_]*_(?:8[01]|0[012])[0-9A-Fa-f]{6})$"
 )
 HEX_GLOBAL_RE = re.compile(
-    r"\bg[A-Za-z0-9_]*_(?:8[01]|0[012])[0-9A-Fa-f]{6}\b|\b(?:D|jtbl|lbl)_[0-9A-Fa-f]{6,8}\b"
+    r"\bg[A-Za-z0-9_]*_(?:8[01]|0[012])[0-9A-Fa-f]{6}\b|\b(?:D|jtbl|lbl)_[0-9A-Fa-f]{6,16}\b"
 )
 HEX_FUNC_REF_RE = re.compile(
-    r"\b(?:func|sub)_[0-9A-Fa-f]{6,8}\b|"
+    r"\b(?:func|sub)_[0-9A-Fa-f]{6,16}\b|"
     r"\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]+_(?:Proc|StepMethod|EvalFloat|Vtable\d+_Slot\d+)(?:_\d+)?\b"
 )
 PTR_CAST_HELPER_RE = re.compile(
@@ -65,6 +137,7 @@ FUNC_DEF_RE = re.compile(
     re.M,
 )
 STRUCT_RE = re.compile(r"(?:typedef\s+)?struct\s+(\w*)\s*\{([^{}]*)\}\s*(\w*)\s*;", re.S)
+TOP_LEVEL_STRUCT_RE = re.compile(r"^(typedef\s+)?struct(?:\s+(\w+))?\s*\{([^{}]*)\}\s*(\w*)\s*;", re.M | re.S)
 FIELD_DECL_RE = re.compile(r"^\s*(?:const\s+|volatile\s+)*([A-Za-z_]\w*(?:\s*\*+)?)\s+([^;]+);", re.M)
 UNKNOWN_FIELD_RE = re.compile(
     r"(?:unk(?:_?[0-9A-Fa-f]+)?(?:_\w*)?|"
@@ -94,6 +167,13 @@ SDK_QUARANTINE_MARKERS = (
     "psyq",
     "sce",
 )
+
+ENGINE_QUARANTINE_MARKERS = (
+    "engine_quarantined",
+    "middleware_quarantined",
+)
+
+SYM_SIZE_RE = re.compile(r"\bsize:(0x[0-9A-Fa-f]+|\d+)", re.I)
 
 RAW_MEM_ADDR_ALLOW = {"0x80000000", "0x80008000"}
 
@@ -134,6 +214,21 @@ ANTI_CHEAT_RULES = {
     "unresolved-unk": re.compile(
         r"\bunk(?:_?[0-9A-Fa-f]{1,8})(?:_\w*)?\b"
     ),
+    "ghidra-leftover": re.compile(
+        r"\b(?:"
+        r"undefined[1248]?|"
+        r"(?:CONCAT|SUB|ZEXT|SEXT|CARRY|SCARRY|SBORROW)\d+|"
+        r"in_(?:EAX|ECX|EDX|EBX|ESI|EDI|ESP|EBP|RAX|RCX|RDX|RBX|RSI|RDI|R8|R9|R10|R11|ST0|"
+        r"v[01]|a[0-3]|t[0-9]|s[0-8]|ra|gp|sp|fp)"
+        r")\b"
+    ),
+    "inline-asm": re.compile(r"\b(?:__asm__|__asm|_asm)\b|\basm\s+(?:volatile\s*)?\("),
+    "codegen-steering": re.compile(
+        r"^\s*#\s*pragma\s+(?:optimize|intrinsic|function)\b|"
+        r"\b_ReadWriteBarrier\s*\(|"
+        r"\b__declspec\s*\(\s*noinline\s*\)",
+        re.M,
+    ),
 }
 
 BUILTIN_READABILITY_RULES = {
@@ -169,6 +264,9 @@ STD_CRT_SYMS = {
     "fmod", "fmodf", "pow", "powf", "exp", "expf", "log", "logf", "round", "roundf", "trunc", "truncf",
     "ldexp", "ldexpf", "frexp", "frexpf", "modf", "modff", "isnan", "isinf", "isfinite",
     "_chkstk", "__chkstk", "__chkstk_ms", "___chkstk_ms", "__main", "__stack_chk_fail", "__stack_chk_guard",
+    "time", "localtime", "gmtime", "mktime", "strftime", "difftime", "_itoa", "_ultoa", "_stricmp", "_strnicmp", "_strupr", "_strlwr", "_strdup",
+    "strtok", "ctime", "fileno", "_fileno", "_findfirst", "_findnext", "_findclose", "_getcwd", "_mkdir", "_chdir", "_access", "_unlink", "_rmdir",
+    "_open", "_close", "_read", "_write", "_lseek",
 }
 
 
@@ -262,17 +360,33 @@ def parse_symbol_addrs(sym_path: Path) -> dict[str, Any]:
     func_addr_to_name: dict[int, str] = {}
     data_addr_to_name: dict[int, str] = {}
     sdk_addrs: set[int] = set()
+    engine_addrs: set[int] = set()
     func_names: set[str] = set()
     sdk_names: set[str] = set()
+    engine_names: set[str] = set()
+    func_sizes: dict[int, int] = {}
     all_names: set[str] = set()
+    name_to_addrs: dict[str, set[int]] = {}
+    provenance_by_source: dict[str, int] = {}
+    tagged_symbols = 0
+    untagged_named_symbols = 0
     if not sym_path.is_file():
         return {
             "func_addr_to_name": func_addr_to_name,
             "data_addr_to_name": data_addr_to_name,
             "sdk_addrs": sdk_addrs,
+            "engine_addrs": engine_addrs,
             "func_names": func_names,
             "sdk_names": sdk_names,
+            "engine_names": engine_names,
+            "func_sizes": func_sizes,
             "all_names": all_names,
+            "name_collisions": [],
+            "provenance": {
+                "tagged_symbols": 0,
+                "untagged_named_symbols": 0,
+                "by_source": {},
+            },
         }
 
     raw_lines = sym_path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -289,28 +403,67 @@ def parse_symbol_addrs(sym_path: Path) -> dict[str, Any]:
         name = m.group(1)
         all_names.add(name)
         addr = int(m.group(2), 16)
+        name_to_addrs.setdefault(name, set()).add(addr)
         rest = m.group(3)
         low_rest = rest.lower()
-        is_sdk = any(tok in low_rest for tok in SDK_QUARANTINE_MARKERS) or (
-            before_game and "type:func" in low_rest and not AUTO_FUNC_RE.match(name) and "unstripped" not in low_rest
+        is_named_sym = not AUTO_FUNC_RE.match(name) and not AUTO_DATA_RE.match(name)
+        if is_named_sym:
+            pm = PROVENANCE_TAG_RE.search(rest)
+            if pm:
+                tag = pm.group(1).upper()
+                provenance_by_source[tag] = provenance_by_source.get(tag, 0) + 1
+                tagged_symbols += 1
+            else:
+                untagged_named_symbols += 1
+        sm = SYM_SIZE_RE.search(rest)
+        if sm:
+            try:
+                func_sizes[addr] = int(sm.group(1), 0)
+            except ValueError:
+                pass
+        is_engine = any(tok in low_rest for tok in ENGINE_QUARANTINE_MARKERS)
+        is_sdk = (not is_engine) and (
+            any(tok in low_rest for tok in SDK_QUARANTINE_MARKERS)
+            or (
+                before_game and "type:func" in low_rest and not AUTO_FUNC_RE.match(name) and "unstripped" not in low_rest
+            )
         )
-        if is_sdk:
+        if is_engine:
+            engine_addrs.add(addr)
+        elif is_sdk:
             sdk_addrs.add(addr)
         if "type:func" in low_rest:
             func_addr_to_name[addr] = name
             func_names.add(name)
-            if is_sdk:
+            if is_engine:
+                engine_names.add(name)
+            elif is_sdk:
                 sdk_names.add(name)
         elif "type:data" in low_rest or not rest.strip() or rest.strip().startswith("//"):
             data_addr_to_name[addr] = name
+
+    name_collisions = [
+        (name, sorted(addrs))
+        for name, addrs in sorted(name_to_addrs.items())
+        if len(addrs) > 1
+    ]
 
     return {
         "func_addr_to_name": func_addr_to_name,
         "data_addr_to_name": data_addr_to_name,
         "sdk_addrs": sdk_addrs,
+        "engine_addrs": engine_addrs,
         "func_names": func_names,
         "sdk_names": sdk_names,
+        "engine_names": engine_names,
+        "func_sizes": func_sizes,
         "all_names": all_names,
+        "name_collisions": name_collisions,
+        "provenance": {
+            "tagged_symbols": tagged_symbols,
+            "untagged_named_symbols": untagged_named_symbols,
+            "by_source": dict(sorted(provenance_by_source.items())),
+        },
     }
 
 
@@ -397,17 +550,152 @@ def _dead_store_suppression_findings(code: str) -> list[tuple[int, str, str]]:
     return out
 
 
-def anti_cheat_findings(c_path: Path) -> list[tuple[int, str, str]]:
-    text = c_path.read_text(encoding="utf-8", errors="replace")
-    code = blank_comments_and_strings(text)
-    out = _iter_rule_findings(code, ANTI_CHEAT_RULES)
-    out.extend(_dead_store_suppression_findings(code))
+def load_verify_exceptions(repo: Path) -> list[dict[str, str]]:
+    data = load_json_if(repo / "config" / "verify_exceptions.json")
+    raw_list = data.get("exceptions", [])
+    out: list[dict[str, str]] = []
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            rule = str(item.get("rule", "") or "").strip()
+            if not rule:
+                continue
+            out.append({
+                "rule": rule,
+                "file": str(item.get("file", "") or "").strip().replace("\\", "/"),
+                "symbol": str(item.get("symbol", "") or "").strip(),
+                "reason": str(item.get("reason", "") or "").strip(),
+            })
     return out
 
 
-def builtin_lint_findings(c_path: Path, allow_part_filenames: bool = False) -> list[tuple[int, str, str]]:
-    text = c_path.read_text(encoding="utf-8", errors="replace")
-    code = blank_comments_and_strings(text)
+def is_exception_allowed(exceptions: list[dict[str, str]], rule: str, rel: str, detail: str) -> bool:
+    rel_norm = rel.replace("\\", "/")
+    for ex in exceptions:
+        if ex["rule"] not in (rule, "*"):
+            continue
+        fpat = ex["file"]
+        sym = ex["symbol"]
+        if fpat and not (fnmatch.fnmatch(rel_norm, fpat) or rel_norm == fpat):
+            continue
+        if sym and sym not in detail:
+            continue
+        if fpat or sym:
+            return True
+    return False
+
+
+def _geiger_shape_findings(code: str) -> list[tuple[int, str, str]]:
+    out: list[tuple[int, str, str]] = []
+    matches = list(FUNC_DEF_RE.finditer(code))
+    for i, m in enumerate(matches):
+        sig = m.group(0)
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(code)
+        body = code[m.start() : end]
+        ln = code.count("\n", 0, m.start()) + 1
+        param_hits = sorted(set(GEIGER_PARAM_RE.findall(sig)))
+        if param_hits:
+            out.append((ln, "geiger-shape", f"{m.group(1)}: {', '.join(param_hits[:4])}"))
+            continue
+        ident_hits = sorted(set(GEIGER_IDENT_RE.findall(body)))
+        if len(ident_hits) >= 2:
+            out.append((ln, "geiger-shape", f"{m.group(1)}: {', '.join(ident_hits[:4])}"))
+    return out
+
+
+def scan_dirty_comments(path: Path, raw: str | None = None) -> list[tuple[int, str, str]]:
+    if raw is None:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    out: list[tuple[int, str, str]] = []
+    for m in COMMENTS_AND_STRINGS_RE.finditer(raw):
+        tok = m.group(0)
+        if not (tok.startswith("//") or tok.startswith("/*")):
+            continue
+        base_ln = raw.count("\n", 0, m.start()) + 1
+        for kind, pat in DIRTY_COMMENT_PATTERNS:
+            for km in pat.finditer(tok):
+                ln = base_ln + tok.count("\n", 0, km.start())
+                snippet = km.group(0).strip().replace("\n", " ")[:60]
+                out.append((ln, "dirty-comment", f"{kind}: {snippet}"))
+    return out
+
+
+def scan_shared_type_duplicates(
+    repo: Path,
+    studio_h: list[Path],
+    studio_c: list[Path],
+) -> tuple[list[tuple[str, int, str, str]], dict[str, list[tuple[int, str, str]]]]:
+    def _hdr_sort_key(p: Path) -> tuple[int, str]:
+        rel = p.relative_to(repo).as_posix()
+        if rel.startswith("include/types/"):
+            return (0, rel)
+        if rel.startswith("include/"):
+            return (1, rel)
+        return (2, rel)
+
+    canonical_owner: dict[str, str] = {}
+    hdr_findings: list[tuple[str, int, str, str]] = []
+    for hp in sorted(studio_h, key=_hdr_sort_key):
+        rel = hp.relative_to(repo).as_posix()
+        raw = hp.read_text(encoding="utf-8", errors="replace")
+        text = blank_comments_and_strings(raw)
+        for m in TOP_LEVEL_STRUCT_RE.finditer(text):
+            is_typedef, tag, body, typedef_name = m.group(1), m.group(2) or "", m.group(3), m.group(4) or ""
+            if not (is_typedef and typedef_name) and not tag:
+                continue
+            name = typedef_name if (is_typedef and typedef_name) else tag
+            if not name or not body.strip():
+                continue
+            if name not in canonical_owner:
+                canonical_owner[name] = rel
+            elif canonical_owner[name] != rel:
+                ln = text.count("\n", 0, m.start()) + 1
+                hdr_findings.append((rel, ln, "shared-type-dup", f"{name} (canonical: {canonical_owner[name]})"))
+
+    c_findings_by_rel: dict[str, list[tuple[int, str, str]]] = {}
+    for cp in studio_c:
+        rel = cp.relative_to(repo).as_posix()
+        raw = cp.read_text(encoding="utf-8", errors="replace")
+        text = blank_comments_and_strings(raw)
+        for m in TOP_LEVEL_STRUCT_RE.finditer(text):
+            is_typedef, tag, body, typedef_name = m.group(1), m.group(2) or "", m.group(3), m.group(4) or ""
+            if not (is_typedef and typedef_name) and not tag:
+                continue
+            name = typedef_name if (is_typedef and typedef_name) else tag
+            if name and body.strip() and name in canonical_owner:
+                ln = text.count("\n", 0, m.start()) + 1
+                c_findings_by_rel.setdefault(rel, []).append(
+                    (ln, "shared-type-dup", f"{name} (canonical: {canonical_owner[name]})")
+                )
+    return hdr_findings, c_findings_by_rel
+
+
+def anti_cheat_findings(
+    c_path: Path,
+    text: str | None = None,
+    code: str | None = None,
+) -> list[tuple[int, str, str]]:
+    if code is None:
+        if text is None:
+            text = c_path.read_text(encoding="utf-8", errors="replace")
+        code = blank_comments_and_strings(text)
+    out = _iter_rule_findings(code, ANTI_CHEAT_RULES)
+    out.extend(_dead_store_suppression_findings(code))
+    out.extend(_geiger_shape_findings(code))
+    return out
+
+
+def builtin_lint_findings(
+    c_path: Path,
+    allow_part_filenames: bool = False,
+    text: str | None = None,
+    code: str | None = None,
+) -> list[tuple[int, str, str]]:
+    if text is None:
+        text = c_path.read_text(encoding="utf-8", errors="replace")
+    if code is None:
+        code = blank_comments_and_strings(text)
     noted: set[int] = set()
     for lineno, line in enumerate(text.splitlines(), 1):
         note = MATCH_NOTE_RE.search(line)
@@ -421,6 +709,7 @@ def builtin_lint_findings(c_path: Path, allow_part_filenames: bool = False) -> l
         out.append((1, "part-filename", c_path.name))
     out.extend(_iter_rule_findings(code, BUILTIN_READABILITY_RULES, noted))
     out.extend(_dead_store_suppression_findings(code))
+    out.extend(_geiger_shape_findings(code))
     return out
 
 
@@ -506,9 +795,17 @@ def scan_wave_structs(repo: Path, headers: list[Path]) -> list[tuple[str, str]]:
 
 
 def scan_source_debt(c_paths: list[Path], scan_mod: Any) -> dict[str, int]:
+    local_volatile = 0
+    for cp in c_paths:
+        raw = cp.read_text(encoding="utf-8", errors="replace")
+        code = blank_comments_and_strings(raw)
+        local_volatile += len(LOCAL_VOLATILE_RE.findall(code))
+
     if scan_mod is not None and hasattr(scan_mod, "source_measures"):
         try:
-            return dict(scan_mod.source_measures(c_paths))
+            res = dict(scan_mod.source_measures(c_paths))
+            res.setdefault("local_volatile", local_volatile)
+            return res
         except Exception:
             pass
 
@@ -529,6 +826,7 @@ def scan_source_debt(c_paths: list[Path], scan_mod: Any) -> dict[str, int]:
         "raw_float_constants": 0,
         "local_declarations": 0,
         "local_declarations_in_headers": 0,
+        "local_volatile": local_volatile,
     }
     ptr_cast_re = re.compile(r"\(\s*(?:u8|s8|u16|s16|u32|s32|char|void)\s*\*+\s*\)")
     case_re = re.compile(r"\bcase\s+(?:-?\d+|0x[0-9A-Fa-f]+)\s*:")
@@ -665,7 +963,7 @@ def scan_polish_readiness(
         "max_file_lines": max_file_lines,
         "c_file_count": len(c_paths),
         "export_ready": export_ready,
-        "export_dir": str(export_dir) if export_dir else "",
+        "export_dir": f"exports/{export_dir.name}" if export_dir else "",
         "hex_globals_sample": sorted(hex_globals_set)[:10],
     }
 
@@ -705,6 +1003,77 @@ def run_clang_syntax_checks(repo: Path, clang_exe: str | None, c_paths: list[Pat
         return dict(ex.map(check_one, c_paths))
 
 
+def run_format_check(repo: Path, studio_c: list[Path]) -> dict[str, list[tuple[int, str, str]]]:
+    cf_exe = shutil.which("clang-format")
+    if not cf_exe or not studio_c:
+        return {}
+    cfg_file = repo / ".clang-format"
+    if not cfg_file.is_file():
+        kiln_cfg = Path(__file__).resolve().parents[2] / ".clang-format"
+        root_cfg = Path(__file__).resolve().parents[3] / ".clang-format"
+        if kiln_cfg.is_file():
+            cfg_file = kiln_cfg
+        elif root_cfg.is_file():
+            cfg_file = root_cfg
+        else:
+            return {}
+    out: dict[str, list[tuple[int, str, str]]] = {}
+
+    def _check(cp: Path) -> tuple[str, bool]:
+        rel = cp.relative_to(repo).as_posix()
+        rc = subprocess.call(
+            [cf_exe, f"--style=file:{cfg_file}", "--dry-run", "--Werror", str(cp)],
+            cwd=repo,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return rel, (rc == 0)
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as ex:
+        for rel, ok in ex.map(_check, studio_c):
+            if not ok:
+                out[rel] = [(1, "format-drift", rel)]
+    return out
+
+
+def run_doctor(repo: Path, platform: str) -> int:
+    clang_exe = find_clang()
+    nm_exe = find_llvm_nm(clang_exe)
+    cf_exe = shutil.which("clang-format")
+    sym_path = repo / "config" / "symbol_addrs.txt"
+    mode_path = repo / "config" / "decomp_mode.json"
+    ex_path = repo / "config" / "verify_exceptions.json"
+    recomp_dir = repo.parent / "recomp"
+    inspect_files = [
+        p for p in ("docs/rom_inspect.json", "docs/ps1_inspect.json", "docs/elf_summary.json", "docs/rpx_inspect.json")
+        if (repo / p).is_file()
+    ]
+    nul_corrupt = scan_nul_corruption(repo)
+    studio_c, sdk_c, studio_h = collect_source_files(repo)
+
+    checks = [
+        (clang_exe is not None, "clang", clang_exe or "missing (install LLVM/clang)"),
+        (nm_exe is not None, "llvm-nm", nm_exe or "missing (symbol & ODR checks disabled)"),
+        (cf_exe is not None, "clang-format (optional)", cf_exe or "not installed"),
+        (sym_path.is_file(), "config/symbol_addrs.txt", "ok" if sym_path.is_file() else "missing"),
+        (mode_path.is_file(), "config/decomp_mode.json (optional)", "ok" if mode_path.is_file() else "absent"),
+        (ex_path.is_file(), "config/verify_exceptions.json (optional)", "ok" if ex_path.is_file() else "absent"),
+        (bool(inspect_files), "baseline inspect JSON", ", ".join(inspect_files) if inspect_files else "missing"),
+        (platform == "pc" or recomp_dir.is_dir(), "recomp/ truth oracle", str(recomp_dir) if recomp_dir.is_dir() else ("n/a (PC)" if platform == "pc" else "missing")),
+        (len(nul_corrupt) == 0, "NUL-byte integrity", "ok" if not nul_corrupt else f"{len(nul_corrupt)} corrupt: {', '.join(nul_corrupt[:5])}"),
+    ]
+
+    print(f"[semantic_verify --doctor] {platform.upper()} repo={repo} | standards={STANDARDS_VERSION}")
+    print(f"  sources: {len(studio_c)} studio .c, {len(sdk_c)} sdk .c, {len(studio_h)} studio .h")
+    missing_required = 0
+    for ok, label, detail in checks:
+        mark = "OK" if ok else ("INFO" if "optional" in label else "MISSING")
+        if mark == "MISSING":
+            missing_required += 1
+        print(f"  [{mark:7}] {label}: {detail}")
+    return 1 if missing_required > 0 else 0
+
+
 def run_clang_and_symbol_checks(
     repo: Path,
     clang_exe: str,
@@ -713,14 +1082,15 @@ def run_clang_and_symbol_checks(
     sdk_c: list[Path],
     strict: bool,
     known_syms: set[str],
-) -> tuple[dict[str, bool], dict[str, list[str]]]:
+) -> tuple[dict[str, bool], dict[str, list[str]], dict[str, list[str]]]:
     if not studio_c:
-        return {}, {}
+        return {}, {}, {}
 
     incs = _build_include_flags(repo)
     warn_flags = ["-Wall", "-Wextra", "-Werror"] if strict else ["-Wno-everything"]
     clang_ok_map: dict[str, bool] = {}
     unresolved_by_rel: dict[str, list[str]] = {}
+    duplicate_defs_by_rel: dict[str, list[str]] = {}
 
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
@@ -750,7 +1120,9 @@ def run_clang_and_symbol_checks(
                 if is_studio:
                     studio_ok_objs.append((rel, obj_name))
 
+        obj_to_rel = {obj_name: rel for rel, obj_name in studio_ok_objs}
         defined_across_repo: set[str] = set()
+        strong_def_owners: dict[str, list[str]] = {}
         for i in range(0, len(all_ok_objs), 200):
             chunk = all_ok_objs[i : i + 200]
             try:
@@ -763,12 +1135,36 @@ def run_clang_and_symbol_checks(
                 )
             except subprocess.CalledProcessError:
                 continue
+            cur_obj: str | None = chunk[0] if len(chunk) == 1 else None
             for line in out_d.splitlines():
-                parts = line.split()
+                s = line.strip()
+                if not s:
+                    continue
+                if s.endswith(":"):
+                    cur_obj = s[:-1]
+                    continue
+                parts = s.split()
                 if len(parts) >= 2 and parts[1] in ("T", "D", "B", "R", "C", "W"):
-                    defined_across_repo.add(parts[0])
+                    sym = parts[0]
+                    defined_across_repo.add(sym)
+                    if (
+                        parts[1] in ("T", "D", "B", "R")
+                        and cur_obj in obj_to_rel
+                        and not sym.startswith("_")
+                    ):
+                        owner_rel = obj_to_rel[cur_obj]
+                        owners = strong_def_owners.setdefault(sym, [])
+                        if owner_rel not in owners:
+                            owners.append(owner_rel)
 
-        obj_to_rel = {obj_name: rel for rel, obj_name in studio_ok_objs}
+        for sym, owners in sorted(strong_def_owners.items()):
+            if len(owners) > 1:
+                for owner_rel in owners:
+                    others = [o for o in owners if o != owner_rel]
+                    duplicate_defs_by_rel.setdefault(owner_rel, []).append(
+                        f"{sym} (also in {', '.join(others[:2])})"
+                    )
+
         per_file_undef: dict[str, set[str]] = {}
         for i in range(0, len(studio_ok_objs), 200):
             chunk = studio_ok_objs[i : i + 200]
@@ -803,12 +1199,18 @@ def run_clang_and_symbol_checks(
             if missing:
                 unresolved_by_rel[rel] = missing
 
-    return clang_ok_map, unresolved_by_rel
+    return clang_ok_map, unresolved_by_rel, duplicate_defs_by_rel
 
 
-def extract_defined_funcs_with_linkage(c_path: Path) -> list[tuple[str, bool]]:
-    raw = c_path.read_text(encoding="utf-8", errors="replace")
-    code = blank_comments_and_strings(raw)
+def extract_defined_funcs_with_linkage(
+    c_path: Path,
+    raw: str | None = None,
+    code: str | None = None,
+) -> list[tuple[str, bool]]:
+    if code is None:
+        if raw is None:
+            raw = c_path.read_text(encoding="utf-8", errors="replace")
+        code = blank_comments_and_strings(raw)
     defs: list[tuple[str, bool]] = []
     for dm in FUNC_DEF_RE.finditer(code):
         fn = dm.group(1)
@@ -872,6 +1274,7 @@ def synthesize_baseline(repo: Path, platform: str, sym_info: dict[str, Any]) -> 
     elf_sum = load_json_if(repo / "docs" / "elf_summary.json")
     rom_sum = load_json_if(repo / "docs" / "rom_inspect.json")
     ps1_sum = load_json_if(repo / "docs" / "ps1_inspect.json")
+    rpx_sum = load_json_if(repo / "docs" / "rpx_inspect.json")
     cfg = load_json_if(repo / "config" / "decomp_mode.json")
 
     game_title = str(cfg.get("game") or "")
@@ -893,6 +1296,12 @@ def synthesize_baseline(repo: Path, platform: str, sym_info: dict[str, Any]) -> 
         total_code = int(be.get("t_size", 0))
         total_funcs = max(len(sym_info["func_addr_to_name"]), max(1, total_code // 220) if total_code else 0)
         total_data = int(be.get("d_size", 0)) + int(be.get("b_size", 0))
+    elif platform == "wiiu" and rpx_sum:
+        game_title = game_title or str(rpx_sum.get("game") or repo.parent.name)
+        binary_id = binary_id or str(rpx_sum.get("binary_id") or rpx_sum.get("rpx_name") or "WIIU RPX")
+        total_code = int(rpx_sum.get("total_code", 0) or 0)
+        total_funcs = max(int(rpx_sum.get("total_functions", 0) or 0), len(sym_info["func_addr_to_name"]))
+        total_data = int(rpx_sum.get("total_data", 0) or 0)
     elif elf_sum:
         game_title = game_title or repo.parent.name
         binary_id = binary_id or str(elf_sum.get("elf_name") or "PS2 ELF")
@@ -963,15 +1372,22 @@ def synthesize_baseline(repo: Path, platform: str, sym_info: dict[str, Any]) -> 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", type=Path, default=Path("."), help="Target decomp repository directory")
-    ap.add_argument("--platform", choices=["n64", "ps1", "ps2"], default=None)
+    ap.add_argument("--platform", choices=["n64", "ps1", "ps2", "pc", "wiiu"], default=None)
     ap.add_argument("--strict", action="store_true", help="Enable -Wall -Wextra -Werror in host Clang check")
-    ap.add_argument("--require-polish", action="store_true", help="Fail if Stage 5 Decomp Ready polish/export gates are not 100%")
+    ap.add_argument("--require-polish", action="store_true", help="Fail if Stage 5 Decomp Ready polish/export gates are not 100%%")
     ap.add_argument("--init-catalog", action="store_true", help="Synthesize baseline counts if functions_catalog.json is absent")
     ap.add_argument("--observer", action="store_true", help="Notify Decomp Observer after emitting summary.json")
     ap.add_argument("--clang-results", type=Path, default=None, help="Optional precomputed JSON map of relpath -> bool")
     ap.add_argument("--allow-part-filenames", action="store_true", help="Allow legacy numbered _partXX/_chunkXX filenames")
     ap.add_argument("--allow-wave-structs", action="store_true", help="Allow legacy per-wave/per-part duplicated structs")
+    ap.add_argument("--allow-shared-type-dups", action="store_true", help="Allow legacy duplicate struct definitions across headers")
     ap.add_argument("--require-shadow", action="store_true", help="Fail if oracle_overrides > 0 without clean shadow verification runs")
+    ap.add_argument("--doctor", action="store_true", help="Run preflight tool/repo health check and exit")
+    ap.add_argument("--dry-run", action="store_true", help="Analyze and report without writing summary.json, badges, or readability.json")
+    ap.add_argument("--skip-clang", action="store_true", help="Skip clang/llvm-nm for fast lint-only preview (forces --dry-run)")
+    ap.add_argument("--max-diagnostics", type=int, default=25, help="Max detailed file:line REFUSE diagnostic lines to print")
+    ap.add_argument("--check-format", action="store_true", help="Check studio .c files with clang-format --dry-run --Werror if configured")
+    ap.add_argument("--json-summary", action="store_true", help="Emit compact JSON_SUMMARY line for batch audit tooling")
     args = ap.parse_args()
 
     repo = args.repo.resolve()
@@ -982,9 +1398,18 @@ def main() -> int:
     verify_cfg = load_json_if(repo / "config" / "verify_config.json")
     allow_part_filenames = bool(args.allow_part_filenames or verify_cfg.get("allow_part_filenames", False))
     allow_wave_structs = bool(args.allow_wave_structs or verify_cfg.get("allow_wave_structs", False))
+    allow_shared_type_dups = bool(args.allow_shared_type_dups or verify_cfg.get("allow_shared_type_dups", False))
 
     platform = detect_platform(repo, args.platform)
+    if args.doctor:
+        return run_doctor(repo, platform)
+
     mode, verify_label = detect_mode_and_verify(repo, platform)
+    if args.skip_clang and not args.dry_run:
+        print("[semantic_verify] note: --skip-clang implies --dry-run (skipping writes to summary.json)")
+        args.dry_run = True
+    exceptions = load_verify_exceptions(repo)
+    exceptions_applied = 0
 
     # Delegate directly if repo has custom tools/update_progress_win.py AND functions_catalog.json (e.g., er-decomp)
     er_updater = repo / "tools" / "update_progress_win.py"
@@ -1010,17 +1435,57 @@ def main() -> int:
     lint_mod, scan_mod = load_local_linters(repo)
 
     unresolved_by_rel: dict[str, list[str]] = {}
-    if args.clang_results and args.clang_results.is_file():
+    duplicate_defs_by_rel: dict[str, list[str]] = {}
+    if args.skip_clang:
+        clang_ok_map = {cp.relative_to(repo).as_posix(): True for cp in studio_c}
+        fallback_owners: dict[str, list[str]] = {}
+        for cp in studio_c:
+            rel_fb = cp.relative_to(repo).as_posix()
+            for fn_fb, is_static_fb in extract_defined_funcs_with_linkage(cp):
+                if not is_static_fb and not fn_fb.startswith("_"):
+                    owners_fb = fallback_owners.setdefault(fn_fb, [])
+                    if rel_fb not in owners_fb:
+                        owners_fb.append(rel_fb)
+        for fn_fb, owners_fb in sorted(fallback_owners.items()):
+            if len(owners_fb) > 1:
+                for owner_rel in owners_fb:
+                    others_fb = [o for o in owners_fb if o != owner_rel]
+                    duplicate_defs_by_rel.setdefault(owner_rel, []).append(
+                        f"{fn_fb} (also in {', '.join(others_fb[:2])})"
+                    )
+    elif args.clang_results and args.clang_results.is_file():
         clang_ok_map = load_json_if(args.clang_results)
     else:
         clang_exe = find_clang()
         nm_exe = find_llvm_nm(clang_exe)
         if clang_exe and nm_exe and known_syms:
-            clang_ok_map, unresolved_by_rel = run_clang_and_symbol_checks(
+            clang_ok_map, unresolved_by_rel, duplicate_defs_by_rel = run_clang_and_symbol_checks(
                 repo, clang_exe, nm_exe, studio_c, sdk_c, args.strict, known_syms
             )
         else:
             clang_ok_map = run_clang_syntax_checks(repo, clang_exe, studio_c, args.strict)
+            fallback_owners: dict[str, list[str]] = {}
+            for cp in studio_c:
+                rel_fb = cp.relative_to(repo).as_posix()
+                for fn_fb, is_static_fb in extract_defined_funcs_with_linkage(cp):
+                    if not is_static_fb and not fn_fb.startswith("_"):
+                        owners_fb = fallback_owners.setdefault(fn_fb, [])
+                        if rel_fb not in owners_fb:
+                            owners_fb.append(rel_fb)
+            for fn_fb, owners_fb in sorted(fallback_owners.items()):
+                if len(owners_fb) > 1:
+                    for owner_rel in owners_fb:
+                        others_fb = [o for o in owners_fb if o != owner_rel]
+                        duplicate_defs_by_rel.setdefault(owner_rel, []).append(
+                            f"{fn_fb} (also in {', '.join(others_fb[:2])})"
+                        )
+
+    shared_hdr_dups: list[tuple[str, int, str, str]] = []
+    shared_c_dups: dict[str, list[tuple[int, str, str]]] = {}
+    if not allow_shared_type_dups:
+        shared_hdr_dups, shared_c_dups = scan_shared_type_duplicates(repo, studio_h, studio_c)
+
+    format_findings_by_rel = run_format_check(repo, studio_c) if args.check_format else {}
 
     baseline = synthesize_baseline(repo, platform, sym_info)
     game_title = baseline["game"]
@@ -1073,6 +1538,7 @@ def main() -> int:
     unresolved_extern_counts: dict[str, int] = {}
     total_lint = 0
     lint_by_rule: dict[str, int] = {}
+    all_diagnostics: list[tuple[str, int, str, str]] = []
     total_lines = 0
     total_authored_funcs = 0
     total_authored_bytes = 0
@@ -1084,9 +1550,10 @@ def main() -> int:
             short_unit = short_unit[:-2]
 
         raw = cp.read_text(encoding="utf-8", errors="replace")
+        code = blank_comments_and_strings(raw)
         total_lines += raw.count("\n")
 
-        raw_defs = extract_defined_funcs_with_linkage(cp)
+        raw_defs = extract_defined_funcs_with_linkage(cp, raw=raw, code=code)
         defs = [
             fn for fn, is_static in raw_defs
             if not is_static or fn in cat_funcs or fn in name_to_addr
@@ -1099,24 +1566,48 @@ def main() -> int:
             if not allow_part_filenames and PART_FILENAME_RE.search(cp.stem) and (1, "part-filename") not in seen_findings:
                 file_findings.append((1, "part-filename", cp.name))
                 seen_findings.add((1, "part-filename"))
-            for af in anti_cheat_findings(cp):
+            for af in anti_cheat_findings(cp, text=raw, code=code):
                 if (af[0], af[1]) not in seen_findings:
                     file_findings.append(af)
                     seen_findings.add((af[0], af[1]))
         else:
-            file_findings = builtin_lint_findings(cp, allow_part_filenames=allow_part_filenames)
+            file_findings = builtin_lint_findings(cp, allow_part_filenames=allow_part_filenames, text=raw, code=code)
+
+        file_findings.extend(scan_dirty_comments(cp, raw=raw))
+        file_findings.extend(shared_c_dups.get(rel, []))
+        file_findings.extend(format_findings_by_rel.get(rel, []))
+
+        dup_defs = duplicate_defs_by_rel.get(rel, [])
+        for dinfo in dup_defs:
+            file_findings.append((1, "duplicate-def", dinfo))
 
         missing_externs = unresolved_by_rel.get(rel, [])
-        if missing_externs:
-            unresolved_extern_files += 1
-            for sym in missing_externs:
+        filtered_missing_externs: list[str] = []
+        for sym in missing_externs:
+            if is_exception_allowed(exceptions, "unresolved-extern", rel, sym):
+                exceptions_applied += 1
+            else:
+                filtered_missing_externs.append(sym)
                 file_findings.append((1, "unresolved-extern", sym))
                 unresolved_extern_counts[sym] = unresolved_extern_counts.get(sym, 0) + 1
+        if filtered_missing_externs:
+            unresolved_extern_files += 1
+
+        filtered_findings: list[tuple[int, str, str]] = []
+        for item in file_findings:
+            ln_item = int(item[0]) if len(item) >= 1 else 1
+            rule_item = str(item[1]) if len(item) >= 2 else "lint"
+            detail_item = str(item[2]) if len(item) >= 3 else ""
+            if rule_item != "unresolved-extern" and is_exception_allowed(exceptions, rule_item, rel, detail_item):
+                exceptions_applied += 1
+                continue
+            filtered_findings.append((ln_item, rule_item, detail_item))
+        file_findings = filtered_findings
 
         total_lint += len(file_findings)
-        for item in file_findings:
-            rule_name = str(item[1]) if len(item) >= 2 else "lint"
-            lint_by_rule[rule_name] = lint_by_rule.get(rule_name, 0) + 1
+        for ln_item, rule_item, detail_item in file_findings:
+            lint_by_rule[rule_item] = lint_by_rule.get(rule_item, 0) + 1
+            all_diagnostics.append((rel, ln_item, rule_item, detail_item))
         if not file_findings:
             clean_files += 1
 
@@ -1166,31 +1657,45 @@ def main() -> int:
             ),
         })
 
-    # Totals & SDK quarantine accounting
+    # Totals & 3-tier quarantine accounting (Studio Game vs. Engine/Middleware vs. Console SDK)
     total_data = baseline["total_data"]
-    studio_sym_names = sym_info["func_names"] - sym_info["sdk_names"]
+    engine_addrs = sym_info.get("engine_addrs", set())
+    engine_names = sym_info.get("engine_names", set())
+    func_sizes = sym_info.get("func_sizes", {})
+    studio_sym_names = sym_info["func_names"] - sym_info["sdk_names"] - engine_names
     sdk_unit_funcs = max(len(sym_info["sdk_addrs"]), len(sym_info["sdk_names"]))
+    engine_unit_funcs = max(len(engine_addrs), len(engine_names))
+    quarantined_total_funcs = sdk_unit_funcs + engine_unit_funcs
     game_verified_bytes = sum(u["code_matched"] for u in authored_units)
     game_verified_funcs = sum(u["functions_matched"] for u in authored_units)
 
     if cat_entries:
         total_funcs = max(len(cat_entries), len(sym_info["func_names"]))
         sdk_unit_bytes = 0
+        engine_unit_bytes = 0
         catalog_game_bytes = 0
         for cname, caddr, csize in cat_entries:
-            is_cat_sdk = (cname in sym_info["sdk_names"]) or (
-                caddr is not None and caddr in sym_info["sdk_addrs"] and cname not in studio_sym_names
+            is_cat_eng = (cname in engine_names) or (
+                caddr is not None and caddr in engine_addrs and cname not in studio_sym_names
             )
-            if is_cat_sdk:
+            is_cat_sdk = (not is_cat_eng) and (
+                (cname in sym_info["sdk_names"]) or (
+                    caddr is not None and caddr in sym_info["sdk_addrs"] and cname not in studio_sym_names
+                )
+            )
+            if is_cat_eng:
+                engine_unit_bytes += csize
+            elif is_cat_sdk:
                 sdk_unit_bytes += csize
             else:
                 catalog_game_bytes += csize
+        quarantined_bytes = sdk_unit_bytes + engine_unit_bytes
         baseline_game_code = (
-            max(0, baseline["total_code"] - sdk_unit_bytes)
-            if baseline["total_code"] > sdk_unit_bytes
+            max(0, baseline["total_code"] - quarantined_bytes)
+            if baseline["total_code"] > quarantined_bytes
             else baseline["total_code"]
         )
-        game_total_funcs = max(0, total_funcs - sdk_unit_funcs) if total_funcs > sdk_unit_funcs else total_funcs
+        game_total_funcs = max(0, total_funcs - quarantined_total_funcs) if total_funcs > quarantined_total_funcs else total_funcs
         game_total_code = (
             max(catalog_game_bytes, total_authored_bytes)
             if catalog_game_bytes > 0
@@ -1198,22 +1703,37 @@ def main() -> int:
         )
     else:
         total_funcs = baseline["total_functions"]
-        sdk_unit_bytes = sum(int(e.get("size", 0)) for a, e in cat_by_addr.items() if a in sym_info["sdk_addrs"])
-        catalog_game_bytes = sum(int(e.get("size", 0)) for a, e in cat_by_addr.items() if a not in sym_info["sdk_addrs"])
+        if cat_by_addr:
+            sdk_unit_bytes = sum(int(e.get("size", 0)) for a, e in cat_by_addr.items() if a in sym_info["sdk_addrs"])
+            engine_unit_bytes = sum(int(e.get("size", 0)) for a, e in cat_by_addr.items() if a in engine_addrs)
+            catalog_game_bytes = sum(int(e.get("size", 0)) for a, e in cat_by_addr.items() if a not in sym_info["sdk_addrs"] and a not in engine_addrs)
+        else:
+            sdk_unit_bytes = sum(func_sizes.get(a, 0) for a in sym_info["sdk_addrs"])
+            engine_unit_bytes = sum(func_sizes.get(a, 0) for a in engine_addrs)
+            catalog_game_bytes = sum(
+                func_sizes.get(a, 0) for a in sym_info["func_addr_to_name"]
+                if a not in sym_info["sdk_addrs"] and a not in engine_addrs
+            )
+        quarantined_bytes = sdk_unit_bytes + engine_unit_bytes
         baseline_game_code = (
-            max(0, baseline["total_code"] - sdk_unit_bytes)
-            if baseline["total_code"] > sdk_unit_bytes
+            max(0, baseline["total_code"] - quarantined_bytes)
+            if baseline["total_code"] > quarantined_bytes
             else baseline["total_code"]
         )
-        game_total_funcs = max(0, total_funcs - sdk_unit_funcs) if total_funcs > sdk_unit_funcs else total_funcs
-        game_total_code = max(baseline_game_code, catalog_game_bytes, total_authored_bytes)
+        game_total_funcs = max(0, total_funcs - quarantined_total_funcs) if total_funcs > quarantined_total_funcs else total_funcs
+        if engine_unit_funcs > 0 and catalog_game_bytes > 0:
+            game_total_code = max(catalog_game_bytes, total_authored_bytes)
+        else:
+            game_total_code = max(baseline_game_code, catalog_game_bytes, total_authored_bytes)
 
     named_from_sym = sum(1 for n in sym_info["func_names"] if not AUTO_FUNC_RE.match(n))
+    studio_named_from_sym = sum(1 for n in studio_sym_names if not AUTO_FUNC_RE.match(n))
     verified_studio_named = sum(
         1 for fn in verified_func_names
-        if not AUTO_FUNC_RE.match(fn) and fn not in sym_info["sdk_names"]
+        if not AUTO_FUNC_RE.match(fn) and fn not in sym_info["sdk_names"] and fn not in engine_names
     )
-    named_funcs = min(total_funcs, max(named_from_sym, verified_studio_named + sdk_unit_funcs))
+    named_funcs = min(total_funcs, max(named_from_sym, verified_studio_named + quarantined_total_funcs))
+    game_named_funcs = min(game_total_funcs, max(studio_named_from_sym, verified_studio_named))
     total_code = game_total_code
 
     # Readability & struct coverage
@@ -1221,8 +1741,40 @@ def main() -> int:
     struct_rows = scan_structs(studio_h)
     if not allow_wave_structs:
         for wrel, wname in scan_wave_structs(repo, studio_h):
+            if is_exception_allowed(exceptions, "wave-struct-dup", wrel, wname):
+                exceptions_applied += 1
+                continue
             total_lint += 1
             lint_by_rule["wave-struct-dup"] = lint_by_rule.get("wave-struct-dup", 0) + 1
+            all_diagnostics.append((wrel, 1, "wave-struct-dup", wname))
+
+    # Repo-level Q5 header dupes, Q6 symbol bijection collisions, Q10 dirty header comments
+    for hrel, hln, hrule, hdetail in shared_hdr_dups:
+        if is_exception_allowed(exceptions, hrule, hrel, hdetail):
+            exceptions_applied += 1
+            continue
+        total_lint += 1
+        lint_by_rule[hrule] = lint_by_rule.get(hrule, 0) + 1
+        all_diagnostics.append((hrel, hln, hrule, hdetail))
+
+    for cname, caddrs in sym_info.get("name_collisions", []):
+        cdetail = f"{cname} -> {', '.join(f'0x{a:X}' for a in caddrs[:4])}"
+        if is_exception_allowed(exceptions, "symbol-collision", "config/symbol_addrs.txt", cname):
+            exceptions_applied += 1
+            continue
+        total_lint += 1
+        lint_by_rule["symbol-collision"] = lint_by_rule.get("symbol-collision", 0) + 1
+        all_diagnostics.append(("config/symbol_addrs.txt", 1, "symbol-collision", cdetail))
+
+    for hp in studio_h:
+        hrel = hp.relative_to(repo).as_posix()
+        for hln, hrule, hdetail in scan_dirty_comments(hp):
+            if is_exception_allowed(exceptions, hrule, hrel, hdetail):
+                exceptions_applied += 1
+                continue
+            total_lint += 1
+            lint_by_rule[hrule] = lint_by_rule.get(hrule, 0) + 1
+            all_diagnostics.append((hrel, hln, hrule, hdetail))
     data_map = sym_info["data_addr_to_name"]
     named_globals = sum(1 for n in data_map.values() if not AUTO_DATA_RE.match(n))
     total_globals = max(len(data_map), named_globals)
@@ -1293,7 +1845,7 @@ def main() -> int:
         "matched_functions": game_verified_funcs,
         "matched_functions_percent": round(pct(game_verified_funcs, max(game_total_funcs, 1)), 4),
         "named_code": 0,
-        "named_functions": max(0, named_funcs - sdk_unit_funcs),
+        "named_functions": game_named_funcs,
         "total_code": game_total_code,
         "total_data": total_data,
         "total_functions": game_total_funcs,
@@ -1321,7 +1873,44 @@ def main() -> int:
         "total_units": 1 if sdk_unit_funcs > 0 else 0,
     }
 
+    engine_measures = {
+        "complete_code": engine_unit_bytes,
+        "complete_code_percent": 100.0 if engine_unit_funcs > 0 else 0.0,
+        "complete_data": 0,
+        "complete_data_percent": 0.0,
+        "complete_units": 1 if engine_unit_funcs > 0 else 0,
+        "fuzzy_match_percent": 100.0 if engine_unit_funcs > 0 else 0.0,
+        "matched_code": engine_unit_bytes,
+        "matched_code_percent": 100.0 if engine_unit_bytes > 0 else 0.0,
+        "matched_data": 0,
+        "matched_data_percent": 0.0,
+        "matched_functions": engine_unit_funcs,
+        "matched_functions_percent": 100.0 if engine_unit_funcs > 0 else 0.0,
+        "named_code": 0,
+        "named_functions": engine_unit_funcs,
+        "total_code": engine_unit_bytes,
+        "total_data": 0,
+        "total_functions": engine_unit_funcs,
+        "total_units": 1 if engine_unit_funcs > 0 else 0,
+    }
+
     units_out = list(authored_units)
+    if engine_unit_funcs > 0:
+        units_out.append({
+            "category": "engine",
+            "name": "engine/middleware_quarantined",
+            "code_total": engine_unit_bytes,
+            "code_matched": engine_unit_bytes,
+            "code_named": engine_unit_bytes,
+            "data_total": 0,
+            "data_matched": 0,
+            "functions_total": engine_unit_funcs,
+            "functions_matched": engine_unit_funcs,
+            "functions_named": engine_unit_funcs,
+            "complete": True,
+            "fuzzy": 100.0,
+            "status": "Quarantined",
+        })
     if sdk_unit_funcs > 0 or sdk_c:
         units_out.append({
             "category": "sce",
@@ -1376,6 +1965,36 @@ def main() -> int:
         sym for sym, _ in sorted(unresolved_extern_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:15]
     ]
 
+    categories_out = [
+        {"id": "game", "name": "Game", "measures": game_measures},
+        {"id": "sce", "name": "SDK and runtime libraries", "measures": sce_measures},
+    ]
+    if engine_unit_funcs > 0:
+        categories_out.append({"id": "engine", "name": "Engine and middleware libraries", "measures": engine_measures})
+        overall_measures["engine_quarantined_functions"] = engine_unit_funcs
+        overall_measures["engine_quarantined_code"] = engine_unit_bytes
+
+    provenance_info = sym_info.get("provenance", {"tagged_symbols": 0, "untagged_named_symbols": 0, "by_source": {}})
+    flag_by_rule = {
+        "todo_fields": todo_struct_fields,
+        "trace_only_overrides": trace_only_count,
+        "untagged_provenance": int(provenance_info.get("untagged_named_symbols", 0)),
+        "local_volatile": int(src_debt.get("local_volatile", 0)),
+        "raw_case_labels": int(src_debt.get("raw_case_labels", 0)),
+        "plain_pointer_casts": int(src_debt.get("plain_pointer_casts", 0)),
+        "partial_files": partial_files,
+    }
+    flag_total = sum(flag_by_rule.values())
+    standards_summary = {
+        "version": STANDARDS_VERSION,
+        "refuse_total": total_lint,
+        "refuse_by_rule": dict(sorted(lint_by_rule.items())),
+        "flag_total": flag_total,
+        "flag_by_rule": flag_by_rule,
+        "exceptions_applied": exceptions_applied,
+        "provenance": provenance_info,
+    }
+
     summary = {
         "game": game_title,
         "elf": binary_id,
@@ -1384,10 +2003,7 @@ def main() -> int:
         "verify": verify_label,
         "generated": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
         "measures": overall_measures,
-        "categories": [
-            {"id": "game", "name": "Game", "measures": game_measures},
-            {"id": "sce", "name": "SDK and runtime libraries", "measures": sce_measures},
-        ],
+        "categories": categories_out,
         "authored_c": {
             "files": len(studio_c),
             "sdk_files": len(sdk_c),
@@ -1406,50 +2022,63 @@ def main() -> int:
         },
         "readability": readability_measures,
         "polish": polish_measures,
+        "standards": standards_summary,
         "units": units_out,
     }
 
-    docs_progress = repo / "docs" / "progress"
-    docs_progress.mkdir(parents=True, exist_ok=True)
-    (docs_progress / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    if not args.dry_run:
+        docs_progress = repo / "docs" / "progress"
+        docs_progress.mkdir(parents=True, exist_ok=True)
+        (docs_progress / "summary.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
 
-    readability_out = repo / "build" / "readability.json"
-    readability_out.parent.mkdir(parents=True, exist_ok=True)
-    readability_out.write_text(
-        json.dumps(
-            {
-                "measures": readability_measures,
-                "polish": polish_measures,
-                "lint_by_rule": dict(sorted(lint_by_rule.items())),
-                "partial_files": partial_files,
-                "unresolved_extern_files": unresolved_extern_files,
-                "unresolved_extern_unique": len(unresolved_extern_counts),
-                "unresolved_externs_sample": top_unresolved_externs,
-                "structs": struct_rows,
-            },
-            indent=1,
-        ) + "\n",
-        encoding="utf-8",
-    )
+        readability_out = repo / "build" / "readability.json"
+        readability_out.parent.mkdir(parents=True, exist_ok=True)
+        readability_out.write_text(
+            json.dumps(
+                {
+                    "measures": readability_measures,
+                    "polish": polish_measures,
+                    "standards": standards_summary,
+                    "lint_by_rule": dict(sorted(lint_by_rule.items())),
+                    "partial_files": partial_files,
+                    "unresolved_extern_files": unresolved_extern_files,
+                    "unresolved_extern_unique": len(unresolved_extern_counts),
+                    "unresolved_externs_sample": top_unresolved_externs,
+                    "structs": struct_rows,
+                },
+                indent=1,
+            ) + "\n",
+            encoding="utf-8",
+        )
 
-    badges = {
-        "badge-code.json": badge_json("semantic code", pct(game_verified_bytes, max(total_code, 1))),
-        "badge-functions.json": badge_json("semantic fns", pct(game_verified_funcs, max(total_funcs, 1))),
-        "badge-named.json": badge_json("named symbols", pct(named_funcs, max(total_funcs, 1))),
-        "badge-structs.json": badge_json(
-            "structs", pct(readability_measures["recovered_structs"], max(readability_measures["total_structs"], 1))
-        ),
-    }
-    for bname, bobj in badges.items():
-        (docs_progress / bname).write_text(json.dumps(bobj, indent=1) + "\n", encoding="utf-8")
+        badges = {
+            "badge-code.json": badge_json("semantic code", pct(game_verified_bytes, max(total_code, 1))),
+            "badge-functions.json": badge_json("semantic fns", pct(game_verified_funcs, max(total_funcs, 1))),
+            "badge-named.json": badge_json("named symbols", pct(named_funcs, max(total_funcs, 1))),
+            "badge-structs.json": badge_json(
+                "structs", pct(readability_measures["recovered_structs"], max(readability_measures["total_structs"], 1))
+            ),
+        }
+        for bname, bobj in badges.items():
+            (docs_progress / bname).write_text(json.dumps(bobj, indent=1) + "\n", encoding="utf-8")
 
+    dry_tag = " [DRY-RUN]" if args.dry_run else ""
     print(
-        f"[semantic_verify] {platform.upper()} '{game_title}' ({binary_id}) | "
+        f"[semantic_verify]{dry_tag} {platform.upper()} '{game_title}' ({binary_id}) | "
         f"semantic={game_verified_funcs}/{total_funcs} fns ({pct(game_verified_bytes, max(total_code, 1)):.2f}%) | "
         f"game={game_verified_funcs}/{game_total_funcs} | named={named_funcs}/{total_funcs} | "
-        f"sdk_quarantined={sdk_unit_funcs} | clang_files={sum(1 for v in clang_ok_map.values() if v)}/{len(studio_c)} | "
+        f"sdk_quarantined={sdk_unit_funcs}"
+        + (f" | engine_quarantined={engine_unit_funcs}" if engine_unit_funcs > 0 else "")
+        + f" | clang_files={sum(1 for v in clang_ok_map.values() if v)}/{len(studio_c)} | "
         f"lint={total_lint} | oracle_overrides={override_count} (shadow_fns={shadow_fn_count}, trace_only={trace_only_count}) | "
         f"shadow_calls={shadow_calls} | shadow_mismatches={shadow_mismatches}"
+    )
+    print(
+        f"[semantic_verify] standards={STANDARDS_VERSION} | refuse={total_lint} | flags={flag_total} "
+        f"(todo={flag_by_rule['todo_fields']}, untagged_prov={flag_by_rule['untagged_provenance']}, "
+        f"trace_only={flag_by_rule['trace_only_overrides']}, ptr_cast={flag_by_rule['plain_pointer_casts']}, "
+        f"raw_case={flag_by_rule['raw_case_labels']}, local_vol={flag_by_rule['local_volatile']}) | "
+        f"exceptions={exceptions_applied}"
     )
     if nul_corrupt:
         print(
@@ -1472,6 +2101,13 @@ def main() -> int:
     if total_lint > 0:
         breakdown = ", ".join(f"{k}={v}" for k, v in sorted(lint_by_rule.items()))
         print(f"[semantic_verify] lint_by_rule: {breakdown} (partial_files={partial_files})")
+        if args.max_diagnostics > 0 and all_diagnostics:
+            shown = all_diagnostics[: args.max_diagnostics]
+            for drel, dln, drule, ddetail in shown:
+                hint = RULE_FIX_HINTS.get(drule, "Fix the violation or document an audited exception in config/verify_exceptions.json.")
+                print(f"  [REFUSE] {drel}:{dln} ({drule}): {ddetail} -> {hint}")
+            if len(all_diagnostics) > len(shown):
+                print(f"  ... ({len(all_diagnostics) - len(shown)} more REFUSE finding(s) omitted; pass --max-diagnostics N)")
     if unresolved_extern_files > 0:
         sample = ", ".join(top_unresolved_externs[:8])
         print(
@@ -1479,7 +2115,28 @@ def main() -> int:
             f"{unresolved_extern_files} files (sample: {sample})"
         )
 
-    if args.observer and OBSERVER_SCRIPT.is_file():
+    if args.json_summary:
+        js = {
+            "game": game_title,
+            "platform": platform,
+            "standards_version": STANDARDS_VERSION,
+            "complete_code_percent": round(pct(game_verified_bytes, max(total_code, 1)), 2),
+            "polish_percent": polish_measures["percent"],
+            "refuse_total": total_lint,
+            "refuse_by_rule": dict(sorted(lint_by_rule.items())),
+            "flag_total": flag_total,
+            "flag_by_rule": flag_by_rule,
+            "exceptions_applied": exceptions_applied,
+            "clang_ok": sum(1 for v in clang_ok_map.values() if v),
+            "clang_total": len(studio_c),
+            "clang_skipped": bool(args.skip_clang),
+            "shadow_calls": shadow_calls,
+            "shadow_mismatches": shadow_mismatches,
+            "nul_corrupt_files": len(nul_corrupt),
+        }
+        print("JSON_SUMMARY: " + json.dumps(js))
+
+    if not args.dry_run and args.observer and OBSERVER_SCRIPT.is_file():
         subprocess.call([
             sys.executable,
             str(OBSERVER_SCRIPT),

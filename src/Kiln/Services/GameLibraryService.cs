@@ -383,6 +383,10 @@ public static class GameLibraryService
             PlatformIds.N64 => "N64",
             PlatformIds.Ps1 => "PS1",
             PlatformIds.Ps2 => "PS2",
+            PlatformIds.Saturn => "SATURN",
+            PlatformIds.Psp => "PSP",
+            PlatformIds.PsVita => "PS VITA",
+            PlatformIds.WiiU => "WII U",
             PlatformIds.Pc => "PC",
             "xbox" => "XBOX",
             _ => string.IsNullOrWhiteSpace(platformId) ? "GAME" : platformId.Trim().ToUpperInvariant()
@@ -394,6 +398,10 @@ public static class GameLibraryService
             PlatformIds.N64 => "Nintendo 64",
             PlatformIds.Ps1 => "PlayStation",
             PlatformIds.Ps2 => "PlayStation 2",
+            PlatformIds.Saturn => "Sega Saturn",
+            PlatformIds.Psp => "PlayStation Portable",
+            PlatformIds.PsVita => "PlayStation Vita",
+            PlatformIds.WiiU => "Wii U",
             PlatformIds.Pc => "PC",
             "xbox" => "Xbox",
             _ => string.IsNullOrWhiteSpace(platformId) ? "Unknown" : platformId.Trim().ToUpperInvariant()
@@ -405,6 +413,10 @@ public static class GameLibraryService
             PlatformIds.N64 => "#EF4444",
             PlatformIds.Ps2 => "#3B82F6",
             PlatformIds.Ps1 => "#94A3B8",
+            PlatformIds.Saturn => "#F59E0B",
+            PlatformIds.Psp => "#06B6D4",
+            PlatformIds.PsVita => "#EC4899",
+            PlatformIds.WiiU => "#0EA5E9",
             PlatformIds.Pc => "#22C55E",
             "xbox" => "#10B981",
             _ => "#38BDF8"

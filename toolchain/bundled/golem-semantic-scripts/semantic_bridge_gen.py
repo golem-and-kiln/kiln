@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 
-VALID_PLATFORMS = ("n64", "ps1", "ps2")
+VALID_PLATFORMS = ("n64", "ps1", "ps2", "wiiu")
 VALID_RETURNS = ("void", "s32", "u32", "f32", "ptr")
 VALID_REG_KINDS = ("gpr", "fpr", "ptr")
 VALID_VERIFY_MODES = ("shadow_pure", "shadow_struct", "trace_only", "skip")
@@ -98,6 +98,28 @@ def make_example_manifest(platform: str) -> dict[str, Any]:
                 }
             ],
         }
+    if platform == "wiiu":
+        return {
+            "platform": "wiiu",
+            "headers": ["../include/common.h", "../include/types/dt_wiiu_layouts.h"],
+            "float_epsilon": 0.0,
+            "functions": [
+                {
+                    "name": "Math_ClampUnit",
+                    "address": "0x02001000",
+                    "oracle_symbol": "sub_02001000",
+                    "return_type": "f32",
+                    "verify_mode": "shadow_pure",
+                    "args": [
+                        {
+                            "name": "value",
+                            "type": "float",
+                            "reg_kind": "fpr",
+                        }
+                    ],
+                },
+            ],
+        }
     return {
         "platform": "ps2",
         "headers": ["../include/common.h", "../include/entity.h"],
@@ -159,9 +181,9 @@ def validate_manifest(data: dict[str, Any], cli_platform: str | None) -> tuple[s
         if vmode not in VALID_VERIFY_MODES:
             raise ValueError(f"{fn['name']}: invalid verify_mode {vmode!r}")
         args = fn.get("args", [])
-        if platform == "ps2":
+        if platform in ("ps2", "wiiu"):
             if len(args) > 24:
-                raise ValueError(f"{fn['name']}: >24 PS2 args ({len(args)}) exceeds bridge stack limit")
+                raise ValueError(f"{fn['name']}: >24 {platform.upper()} args ({len(args)}) exceeds bridge stack limit")
         elif len(args) > 4:
             raise ValueError(f"{fn['name']}: >4 register args ({len(args)}) requires custom stack marshalling")
         for a_idx, arg in enumerate(args):
@@ -223,6 +245,29 @@ def _assign_registers(platform: str, args: list[dict[str, Any]]) -> list[dict[st
                 reg_expr = f"ctx->r[{gpr_idx}]"
             gpr_idx += 1
             out.append({**arg, "reg_expr": reg_expr})
+    elif platform == "wiiu":
+        # Wii U PowerPC Espresso EABI: r3..r10 (8 GPR/ptr args), f1..f8 (8 FPR args),
+        # stack overflow at r1 + 8 + stack_offset in 4-byte slots.
+        gpr_idx = 3
+        fpr_idx = 1
+        stack_offset = 0
+        for arg in args:
+            rk = arg.get("reg_kind", "gpr")
+            if rk == "fpr":
+                if fpr_idx <= 8:
+                    reg_expr = f"(float)ctx->f[{fpr_idx}]"
+                    fpr_idx += 1
+                else:
+                    reg_expr = f"semantic_u32_to_f32(semantic_read_u32(rdram, ctx->r[1] + 8u + {stack_offset}u))"
+                    stack_offset += 4
+            else:
+                if gpr_idx <= 10:
+                    reg_expr = f"ctx->r[{gpr_idx}]"
+                    gpr_idx += 1
+                else:
+                    reg_expr = f"semantic_read_u32(rdram, ctx->r[1] + 8u + {stack_offset}u)"
+                    stack_offset += 4
+            out.append({**arg, "reg_expr": reg_expr})
     else:
         # PS2 EABI64: separate GPR ($a0..$a3 = r[4..7], $t0..$t3 = r[8..11]) & FPR ($f12..$f19),
         # with overflow args pushed onto caller stack ($sp + 0, +8, +16, ... in 8-byte slots)
@@ -254,6 +299,7 @@ def generate_header(platform: str, manifest: dict[str, Any]) -> str:
     ptr_mask = (
         "0x1FFFFFFFu" if platform == "n64"
         else "0x001FFFFFu" if platform == "ps1"
+        else "0x7FFFFFFFu" if platform == "wiiu"
         else "0x01FFFFFFu"
     )
 
@@ -305,6 +351,17 @@ def generate_header(platform: str, manifest: dict[str, Any]) -> str:
         lines.extend([
             "typedef struct RecompCtx {",
             "    uint32_t r[32];",
+            "    uint32_t pc;",
+            "} RecompCtx;",
+        ])
+    elif platform == "wiiu":
+        lines.extend([
+            "typedef struct RecompCtx {",
+            "    uint32_t r[32];",
+            "    double   f[32];",
+            "    uint32_t lr;",
+            "    uint32_t ctr;",
+            "    uint32_t cr;",
             "    uint32_t pc;",
             "} RecompCtx;",
         ])
@@ -541,6 +598,11 @@ def generate_source(platform: str, manifest: dict[str, Any]) -> str:
                     lines.append("        float oracle_ret = semantic_u32_to_f32(ctx->r[2]);")
                 elif ret_kind in ("s32", "u32", "ptr"):
                     lines.append("        uint32_t oracle_ret_u32 = ctx->r[2];")
+            elif platform == "wiiu":
+                if ret_kind == "f32":
+                    lines.append("        float oracle_ret = (float)ctx->f[1];")
+                elif ret_kind in ("s32", "u32", "ptr"):
+                    lines.append("        uint32_t oracle_ret_u32 = ctx->r[3];")
             else:
                 if ret_kind == "f32":
                     lines.append("        float oracle_ret = ctx->f[0];")
@@ -642,6 +704,10 @@ def generate_harness(platform: str, manifest: dict[str, Any]) -> str:
         rdram_bytes = "(32u * 1024u * 1024u)"
         scratch_base = "0x00200000u"
         sp_default = "0x01FFF000u"
+    elif platform == "wiiu":
+        rdram_bytes = "(64u * 1024u * 1024u)"
+        scratch_base = "0x00200000u"
+        sp_default = "0x03FFF000u"
     elif platform == "n64":
         rdram_bytes = "(8u * 1024u * 1024u)"
         scratch_base = "0x00100000u"
@@ -716,11 +782,13 @@ def generate_harness(platform: str, manifest: dict[str, Any]) -> str:
             lines.append("            ctx.r[29].u32[0] = HARNESS_SP_DEFAULT;")
         elif platform == "ps1":
             lines.append("            ctx.r[29] = HARNESS_SP_DEFAULT;")
+        elif platform == "wiiu":
+            lines.append("            ctx.r[1] = HARNESS_SP_DEFAULT;")
         else:
             lines.append("            ctx.r29 = (uint64_t)(int64_t)(int32_t)HARNESS_SP_DEFAULT;")
 
-        gpr_idx = 4
-        fpr_idx = 12 if platform == "ps2" else 12
+        gpr_idx = 3 if platform == "wiiu" else 4
+        fpr_idx = 1 if platform == "wiiu" else 12
         fpr_slots_n64 = [12, 14]
         n64_fpr_used = 0
         leading_floats = True
@@ -769,6 +837,42 @@ def generate_harness(platform: str, manifest: dict[str, Any]) -> str:
                 else:
                     lines.append(f"            ctx.r[{gpr_idx}] = (uint32_t)kIntVectors[(vec + {gpr_idx}u) & 7u];")
                 gpr_idx += 1
+            elif platform == "wiiu":
+                if rk == "fpr":
+                    if fpr_idx <= 8:
+                        lines.append(f"            ctx.f[{fpr_idx}] = (double)kFloatVectors[(vec + {fpr_idx}u) & 7u];")
+                        fpr_idx += 1
+                    else:
+                        lines.append("            {")
+                        lines.append("                uint32_t fb = 0u;")
+                        lines.append("                float fv = kFloatVectors[vec & 7u];")
+                        lines.append("                memcpy(&fb, &fv, sizeof(fb));")
+                        lines.append(f"                memcpy(rdram + ((HARNESS_SP_DEFAULT + 8u + {stack_off}u) & SEMANTIC_RDRAM_MASK), &fb, sizeof(fb));")
+                        lines.append("            }")
+                        stack_off += 4
+                elif rk == "ptr":
+                    gaddr = f"(HARNESS_SCRATCH_BASE + ({ptr_buf_idx}u * HARNESS_SCRATCH_STRIDE))"
+                    ptr_buf_idx += 1
+                    lines.append(f"            harness_seed_buffer(rdram, {gaddr}, {sz}u, &rng);")
+                    if gpr_idx <= 10:
+                        lines.append(f"            ctx.r[{gpr_idx}] = {gaddr};")
+                        gpr_idx += 1
+                    else:
+                        lines.append("            {")
+                        lines.append(f"                uint32_t pv = {gaddr};")
+                        lines.append(f"                memcpy(rdram + ((HARNESS_SP_DEFAULT + 8u + {stack_off}u) & SEMANTIC_RDRAM_MASK), &pv, sizeof(pv));")
+                        lines.append("            }")
+                        stack_off += 4
+                else:
+                    if gpr_idx <= 10:
+                        lines.append(f"            ctx.r[{gpr_idx}] = (uint32_t)kIntVectors[(vec + {gpr_idx}u) & 7u];")
+                        gpr_idx += 1
+                    else:
+                        lines.append("            {")
+                        lines.append(f"                uint32_t iv = (uint32_t)kIntVectors[(vec + {stack_off}u) & 7u];")
+                        lines.append(f"                memcpy(rdram + ((HARNESS_SP_DEFAULT + 8u + {stack_off}u) & SEMANTIC_RDRAM_MASK), &iv, sizeof(iv));")
+                        lines.append("            }")
+                        stack_off += 4
             else:
                 if rk == "fpr":
                     if fpr_idx <= 19:
@@ -852,6 +956,15 @@ def _emit_writeback(lines: list[str], platform: str, ret_kind: str, var_name: st
         elif ret_kind == "ptr":
             lines.append(f"{indent}uint32_t ret_guest = semantic_ptr_to_guest(rdram, {var_name});")
             lines.append(f"{indent}ctx->r[2] = (ret_guest != 0u) ? (0x80000000u | ret_guest) : 0u;")
+    elif platform == "wiiu":
+        if ret_kind == "f32":
+            lines.append(f"{indent}ctx->f[1] = (double){var_name};")
+        elif ret_kind == "s32":
+            lines.append(f"{indent}ctx->r[3] = (uint32_t)(int32_t){var_name};")
+        elif ret_kind == "u32":
+            lines.append(f"{indent}ctx->r[3] = (uint32_t){var_name};")
+        elif ret_kind == "ptr":
+            lines.append(f"{indent}ctx->r[3] = semantic_ptr_to_guest(rdram, {var_name});")
     else:
         if ret_kind == "f32":
             lines.append(f"{indent}ctx->f[0] = {var_name};")
@@ -867,7 +980,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate pure-C99 ABI bridge shims + VERIFY_SEMANTIC shadow-run harness for N64 / PS1 / PS2."
     )
-    parser.add_argument("--platform", choices=VALID_PLATFORMS, help="Target platform (n64, ps1, or ps2)")
+    parser.add_argument("--platform", choices=VALID_PLATFORMS, help="Target platform (n64, ps1, ps2, or wiiu)")
     parser.add_argument("--manifest", type=Path, help="Input overrides.json manifest")
     parser.add_argument("--out-dir", type=Path, help="Output directory for semantic_bridge.h/.c")
     parser.add_argument("--emit-harness", type=Path, help="Optional output path for Stage 4 standalone shadow harness C99 file")

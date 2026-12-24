@@ -915,17 +915,7 @@ public partial class BugReportsWorkspaceView : UserControl
 
     private static void OpenShellTarget(string target)
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = target,
-                UseShellExecute = true
-            });
-        }
-        catch
-        {
-        }
+        PlatformShell.OpenFile(target);
     }
 
     private static SolidColorBrush ParseBrush(string hex) => new(Color.Parse(hex));

@@ -49,9 +49,13 @@ def _resolve_tool_dir(scope_subpath: str, legacy_dir: Path, marker_rel: str) -> 
     return candidates[0]
 
 
-JDK_DIR = _resolve_tool_dir("jdk", UTILITIES_ROOT / "bin" / "jdk", "bin/java.exe")
-GHIDRA_DIR = _resolve_tool_dir("ghidra", UTILITIES_ROOT / "bin" / "ghidra", "support/analyzeHeadless.bat")
-ANALYZE_HEADLESS = GHIDRA_DIR / "support" / "analyzeHeadless.bat"
+IS_WINDOWS = os.name == "nt"
+JAVA_MARKER = "bin/java.exe" if IS_WINDOWS else "bin/java"
+ANALYZE_HEADLESS_MARKER = "support/analyzeHeadless.bat" if IS_WINDOWS else "support/analyzeHeadless"
+
+JDK_DIR = _resolve_tool_dir("jdk", UTILITIES_ROOT / "bin" / "jdk", JAVA_MARKER)
+GHIDRA_DIR = _resolve_tool_dir("ghidra", UTILITIES_ROOT / "bin" / "ghidra", ANALYZE_HEADLESS_MARKER)
+ANALYZE_HEADLESS = GHIDRA_DIR / ANALYZE_HEADLESS_MARKER
 GHIDRA_SCRIPTS_DIR = (
     Path(__file__).resolve().parent / "ghidra_scripts"
     if (Path(__file__).resolve().parent / "ghidra_scripts").exists()
@@ -161,7 +165,7 @@ def run_type_feedback_redump(
         print(f"[ERROR] Target binary not found: {binary_path}", file=sys.stderr)
         return 1
     if not ANALYZE_HEADLESS.exists():
-        print(f"[ERROR] Ghidra analyzeHeadless.bat not found: {ANALYZE_HEADLESS}", file=sys.stderr)
+        print(f"[ERROR] Ghidra analyzeHeadless not found: {ANALYZE_HEADLESS}", file=sys.stderr)
         return 1
 
     output_dir = output_dir.resolve()
@@ -175,9 +179,14 @@ def run_type_feedback_redump(
     semicolon_headers = ";".join(resolved_headers)
 
     env = os.environ.copy()
-    if JDK_DIR.exists():
+    java_exe = JDK_DIR / JAVA_MARKER
+    if java_exe.exists():
         env["JAVA_HOME"] = str(JDK_DIR)
         env["PATH"] = f"{JDK_DIR / 'bin'}{os.pathsep}{env.get('PATH', '')}"
+    elif not env.get("JAVA_HOME"):
+        sys_java = shutil.which("java")
+        if sys_java:
+            env["JAVA_HOME"] = str(Path(sys_java).resolve().parent.parent)
     env["GHIDRA_INSTALL_DIR"] = str(GHIDRA_DIR)
 
     if keep_project:

@@ -160,7 +160,7 @@ public sealed class ToolchainManagerService
 
     public string GolemRoot { get; }
     public string ToolchainRoot => Path.Combine(GolemRoot, "toolchain");
-    public string ToolchainCachePath => Path.Combine(GolemRoot, "userdata", ToolchainCacheFileName);
+    public string ToolchainCachePath => Path.Combine(GolemRoot, "userdata", $"golem_toolchain_cache.{CrossOsPath.OsTag}.json");
 
     public IReadOnlyList<ToolchainScopeInfo> Scopes { get; } =
     [
@@ -169,6 +169,9 @@ public sealed class ToolchainManagerService
         new("n64", "N64", "#EF4444", "Nintendo 64 ROM splitters and N64Recomp oracle, plus optional N64ModernRuntime and RT64 port renderer."),
         new("ps1", "PS1", "#A855F7", "PlayStation 1 disc extractors and intake codex, plus optional PsyCross native PC port HAL."),
         new("ps2", "PS2", "#3B82F6", "PlayStation 2 static recompiler, CHD utilities, and macro/peripherals pipeline."),
+        new("psp", "PSP", "#06B6D4", "PlayStation Portable UMD/CSO intake and decompression, plus optional MIPS Allegrex static recompilers (PortableKit, The 3rd Birthday Recomp, Nakagawa) and PPSSPP."),
+        new("psvita", "PS Vita", "#EC4899", "PlayStation Vita ZIP/VPK/SELF package intake, plus optional ARMv7 static recompilers (Project Nativ, vita-recomp-kit) and Vita3K."),
+        new("wiiu", "Wii U", "#0EA5E9", "Wii U RPX/RPL intake and ZArchive (.wua) extractor, plus optional dt_recomp PowerPC Espresso static recompiler and Cemu."),
         new("misc", "Modding / Misc", "#EC4899", "Optional 3rd-party modding utilities — MCP for Blender, x64dbg, 7-Zip, and ImHex — downloadable directly into Golem.")
     ];
 
@@ -194,7 +197,9 @@ public sealed class ToolchainManagerService
         {
             if (File.Exists(Path.Combine(dir.FullName, "src", "Kiln", "Kiln.csproj"))
                 || File.Exists(Path.Combine(dir.FullName, "src", "Golem.Build", "Golem.Build.csproj"))
-                || File.Exists(Path.Combine(dir.FullName, "src", "Golem.csproj")))
+                || File.Exists(Path.Combine(dir.FullName, "src", "Golem.csproj"))
+                || (File.Exists(Path.Combine(dir.FullName, "golem_workspace.json"))
+                    && File.Exists(Path.Combine(dir.FullName, "FOR_AGENTS.md"))))
             {
                 return dir.FullName;
             }
@@ -206,7 +211,10 @@ public sealed class ToolchainManagerService
 
     public string GetScopeDir(string scopeId) => Path.Combine(ToolchainRoot, scopeId);
 
-    public string GetToolInstallDir(ToolchainToolDef tool) => Path.Combine(ToolchainRoot, tool.Scope, tool.Id);
+    public string GetToolInstallDir(ToolchainToolDef tool)
+        => tool.IsOsSpecific && !OperatingSystem.IsWindows()
+            ? Path.Combine(ToolchainRoot, CrossOsPath.OsTag, tool.Scope, tool.Id)
+            : Path.Combine(ToolchainRoot, tool.Scope, tool.Id);
 
     public IReadOnlyList<ToolchainToolDef> GetToolsForScope(string scopeId)
         => Tools.Where(t => string.Equals(t.Scope, scopeId, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -244,7 +252,7 @@ public sealed class ToolchainManagerService
         }
 
         string? firstScopeWithMissing = null;
-        foreach (string scope in new[] { "shared", "pc", "n64", "ps1", "ps2" })
+        foreach (string scope in new[] { "shared", "pc", "n64", "ps1", "ps2", "psp", "psvita", "wiiu" })
         {
             var scopeMissing = GetToolsForScope(scope)
                 .Where(t => !t.IsOptional && InspectTool(t, hubRoot).Status == ToolchainStatus.NotInstalled)
@@ -323,6 +331,16 @@ public sealed class ToolchainManagerService
                 linkedPath,
                 "External",
                 "Linked external dependency");
+        }
+
+        string? sysPath = FindInSystemPath(tool);
+        if (!string.IsNullOrWhiteSpace(sysPath))
+        {
+            return new ToolchainScanResult(
+                ToolchainStatus.DetectedExternal,
+                sysPath,
+                "System",
+                "Detected on system PATH");
         }
 
         if (tool.InstallKind == ToolchainInstallKind.Bundled)
@@ -433,9 +451,9 @@ public sealed class ToolchainManagerService
                     break;
                 case "all":
                     targetScope = "all";
-                    scopesToCheck = ["shared", "pc", "n64", "ps1", "ps2"];
+                    scopesToCheck = ["shared", "pc", "n64", "ps1", "ps2", "psp", "psvita", "wiiu"];
                     break;
-                case "n64" or "ps1" or "ps2" or "pc":
+                case "n64" or "ps1" or "ps2" or "psp" or "psvita" or "pc" or "wiiu":
                     targetScope = norm;
                     scopesToCheck = ["shared", norm];
                     break;
@@ -459,7 +477,7 @@ public sealed class ToolchainManagerService
                 }
             }
 
-            if (!includeOptional && norm is "n64" or "ps1" or "ps2" or "all")
+            if (!includeOptional && norm is "n64" or "ps1" or "ps2" or "psp" or "all")
             {
                 ToolchainToolDef? m2cTool = Tools.FirstOrDefault(t => string.Equals(t.Id, "m2c", StringComparison.OrdinalIgnoreCase));
                 if (m2cTool is not null)
@@ -644,6 +662,8 @@ public sealed class ToolchainManagerService
         string lower = fileName.ToLowerInvariant();
         if (lower.EndsWith(".zip", StringComparison.Ordinal)
             || lower.EndsWith(".tar.gz", StringComparison.Ordinal)
+            || lower.EndsWith(".tar.xz", StringComparison.Ordinal)
+            || lower.EndsWith(".txz", StringComparison.Ordinal)
             || lower.EndsWith(".tgz", StringComparison.Ordinal)
             || lower.EndsWith(".7z", StringComparison.Ordinal))
         {
@@ -803,9 +823,11 @@ public sealed class ToolchainManagerService
     public string? GetLinkedExternalPath(string toolId)
     {
         if (string.IsNullOrWhiteSpace(toolId)) return null;
-        return LoadExternalLinks().TryGetValue(toolId, out string? path) && !string.IsNullOrWhiteSpace(path)
-            ? path
-            : null;
+        if (LoadExternalLinks().TryGetValue(toolId, out string? path) && !string.IsNullOrWhiteSpace(path))
+        {
+            return CrossOsPath.TranslateForCurrentOs(path, GolemRoot) ?? path;
+        }
+        return null;
     }
 
     public ToolchainScanResult LinkExternalTool(ToolchainToolDef tool, string selectedPath, string hubRoot)
@@ -1146,12 +1168,19 @@ public sealed class ToolchainManagerService
     public long GetScopeDiskUsageBytes(string scopeId)
     {
         string scopeDir = GetScopeDir(scopeId);
-        if (!Directory.Exists(scopeDir))
+        string? osScopeDir = OperatingSystem.IsWindows()
+            ? null
+            : Path.Combine(ToolchainRoot, CrossOsPath.OsTag, scopeId);
+        bool hasBase = Directory.Exists(scopeDir);
+        bool hasOs = !string.IsNullOrEmpty(osScopeDir) && Directory.Exists(osScopeDir);
+        if (!hasBase && !hasOs)
         {
             return 0;
         }
 
-        string sig = ComputeScopeSignature(scopeDir);
+        string sig = osScopeDir is null
+            ? ComputeScopeSignature(scopeDir)
+            : ComputeScopeSignature(scopeDir) + "||" + ComputeScopeSignature(osScopeDir);
         lock (_toolchainCacheLock)
         {
             ToolchainDiskCache cache = EnsureToolchainCacheLoadedUnsafe();
@@ -1162,7 +1191,8 @@ public sealed class ToolchainManagerService
             }
         }
 
-        long bytes = SumDirectoryBytes(scopeDir, excludeTmp: false);
+        long bytes = (hasBase ? SumDirectoryBytes(scopeDir, excludeTmp: false) : 0)
+            + (hasOs ? SumDirectoryBytes(osScopeDir!, excludeTmp: false) : 0);
 
         lock (_toolchainCacheLock)
         {
@@ -2264,6 +2294,12 @@ public sealed class ToolchainManagerService
                 ct.ThrowIfCancellationRequested();
                 UnwrapSingleSubdirectory(stagingDir);
             }
+            else if (lower.EndsWith(".tar.xz", StringComparison.Ordinal) || lower.EndsWith(".txz", StringComparison.Ordinal))
+            {
+                await ExtractTarWithSystemAsync(payloadPath, stagingDir, progress, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                UnwrapSingleSubdirectory(stagingDir);
+            }
             else if (lower.EndsWith(".7z", StringComparison.Ordinal))
             {
                 await ExtractSevenZipAsync(payloadPath, stagingDir, progress, ct).ConfigureAwait(false);
@@ -2275,7 +2311,9 @@ public sealed class ToolchainManagerService
                 ct.ThrowIfCancellationRequested();
                 progress.Report(new ToolchainProgress(85, $"Installing {displayFileName}..."));
                 Directory.CreateDirectory(stagingDir);
-                File.Copy(payloadPath, Path.Combine(stagingDir, displayFileName), overwrite: true);
+                string dstFile = Path.Combine(stagingDir, displayFileName);
+                File.Copy(payloadPath, dstFile, overwrite: true);
+                PlatformShell.TryEnsureExecutableBit(dstFile);
             }
 
             ct.ThrowIfCancellationRequested();
@@ -2294,10 +2332,15 @@ public sealed class ToolchainManagerService
         IProgress<ToolchainProgress> progress,
         CancellationToken ct)
     {
-        string uvRoot = Path.Combine(ToolchainRoot, "shared", "uv");
+        ToolchainToolDef? uvTool = Tools.FirstOrDefault(t => string.Equals(t.Id, "uv", StringComparison.OrdinalIgnoreCase));
+        string uvRoot = uvTool is not null ? GetToolInstallDir(uvTool) : Path.Combine(ToolchainRoot, "shared", "uv");
         string? uvExe = Directory.Exists(uvRoot)
-            ? FindFirstMarker(uvRoot, ["uv.exe"], maxDepth: 3)
+            ? FindFirstMarker(uvRoot, OperatingSystem.IsWindows() ? ["uv.exe"] : ["uv", "uv.exe"], maxDepth: 3)
             : null;
+        if (uvExe is null && !OperatingSystem.IsWindows())
+        {
+            uvExe = PlatformShell.FindSystemExecutable("uv");
+        }
         string? pythonExe = uvExe is null ? FindPythonExecutable(hubRoot) : null;
 
         if (uvExe is null && pythonExe is null)
@@ -2433,6 +2476,43 @@ public sealed class ToolchainManagerService
         finally
         {
             TryDeleteDir(stagingDir);
+        }
+    }
+
+    private static async Task ExtractTarWithSystemAsync(
+        string archivePath,
+        string stagingDir,
+        IProgress<ToolchainProgress> progress,
+        CancellationToken ct)
+    {
+        string? tarExe = PlatformShell.FindSystemExecutable("tar");
+        if (tarExe is null)
+        {
+            throw new InvalidOperationException("Extracting .tar.xz archives requires 'tar' on PATH.");
+        }
+        progress.Report(new ToolchainProgress(45, "Extracting .tar.xz archive...", IsIndeterminate: true));
+        Directory.CreateDirectory(stagingDir);
+        var psi = new ProcessStartInfo
+        {
+            FileName = tarExe,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-xf");
+        psi.ArgumentList.Add(archivePath);
+        psi.ArgumentList.Add("-C");
+        psi.ArgumentList.Add(stagingDir);
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch tar.");
+        using CancellationTokenRegistration reg = ct.Register(() =>
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+        });
+        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        if (proc.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"tar exited with code {proc.ExitCode}.");
         }
     }
 
@@ -2651,7 +2731,7 @@ public sealed class ToolchainManagerService
 
         foreach (string rel in tool.HubFallbackSubpaths)
         {
-            string candidate = Path.Combine(hubRoot, rel);
+            string candidate = Path.Combine(hubRoot, CrossOsPath.NormalizeSeparators(rel));
             if (File.Exists(candidate))
             {
                 return candidate;
@@ -2688,15 +2768,23 @@ public sealed class ToolchainManagerService
                 if (string.IsNullOrEmpty(trimmed) || !Directory.Exists(trimmed)) continue;
                 foreach (string cmd in tool.SystemPathCommands)
                 {
-                    string exe = Path.Combine(trimmed, cmd.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? cmd : cmd + ".exe");
-                    if (File.Exists(exe)) return exe;
-                    string bare = Path.Combine(trimmed, cmd);
-                    if (File.Exists(bare)) return bare;
+                    if (OperatingSystem.IsWindows())
+                    {
+                        string exe = Path.Combine(trimmed, cmd.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? cmd : cmd + ".exe");
+                        if (File.Exists(exe)) return exe;
+                        string bare = Path.Combine(trimmed, cmd);
+                        if (File.Exists(bare)) return bare;
+                    }
+                    else
+                    {
+                        string bare = Path.Combine(trimmed, cmd);
+                        if (File.Exists(bare)) return bare;
+                    }
                 }
             }
         }
 
-        if (tool.SystemPathCommands.Contains("clang", StringComparer.OrdinalIgnoreCase))
+        if (OperatingSystem.IsWindows() && tool.SystemPathCommands.Contains("clang", StringComparer.OrdinalIgnoreCase))
         {
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string wingetPkgs = Path.Combine(localAppData, "Microsoft", "WinGet", "Packages");
@@ -2719,7 +2807,12 @@ public sealed class ToolchainManagerService
     {
         var candidates = new List<string>();
 
-        string? localPy = FindFirstMarker(Path.Combine(ToolchainRoot, "shared"), ["python.exe"], maxDepth: 3);
+        string? localPy = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            localPy = FindFirstMarker(Path.Combine(ToolchainRoot, CrossOsPath.OsTag, "shared"), ["python3", "python"], maxDepth: 3);
+        }
+        localPy ??= FindFirstMarker(Path.Combine(ToolchainRoot, "shared"), OperatingSystem.IsWindows() ? ["python.exe"] : ["python3", "python"], maxDepth: 3);
         if (localPy is not null) candidates.Add(localPy);
 
         string? pathPy = FindInSystemPath(new ToolchainToolDef
@@ -2730,7 +2823,7 @@ public sealed class ToolchainManagerService
             Description = "",
             CategoryTag = "",
             InstallKind = ToolchainInstallKind.Bundled,
-            SystemPathCommands = ["python"]
+            SystemPathCommands = OperatingSystem.IsWindows() ? ["python", "python3"] : ["python3", "python"]
         });
         if (pathPy is not null) candidates.Add(pathPy);
 
@@ -2791,7 +2884,7 @@ public sealed class ToolchainManagerService
 
     private string? FindSevenZipExecutable()
     {
-        string? local = FindFirstMarker(ToolchainRoot, ["7zr.exe", "7za.exe", "7z.exe"], maxDepth: 4);
+        string? local = FindFirstMarker(ToolchainRoot, OperatingSystem.IsWindows() ? ["7zr.exe", "7za.exe", "7z.exe"] : ["7z", "7za", "7zz", "7zr.exe", "7za.exe", "7z.exe"], maxDepth: 4);
         if (local is not null) return local;
 
         string hub7za = Path.Combine(GolemRoot, "..", "PC Games", "utilities", "bin", "cryengine_tools", "7za.exe");
@@ -2805,7 +2898,7 @@ public sealed class ToolchainManagerService
             Description = "",
             CategoryTag = "",
             InstallKind = ToolchainInstallKind.Bundled,
-            SystemPathCommands = ["7za", "7z"]
+            SystemPathCommands = ["7zz", "7za", "7z"]
         });
     }
 
@@ -2823,10 +2916,34 @@ public sealed class ToolchainManagerService
             (string dir, int depth) = queue.Dequeue();
             foreach (string m in markerNames)
             {
+                if (m.Contains('*') || m.Contains('?'))
+                {
+                    try
+                    {
+                        string? wild = Directory.EnumerateFiles(dir, m, SearchOption.TopDirectoryOnly).FirstOrDefault();
+                        if (wild is not null)
+                        {
+                            return wild;
+                        }
+                    }
+                    catch { }
+                    continue;
+                }
                 string fileCand = Path.Combine(dir, m);
                 if (File.Exists(fileCand) || Directory.Exists(fileCand))
                 {
                     return fileCand;
+                }
+                if (!OperatingSystem.IsWindows()
+                    && (m.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                        || m.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string unixName = Path.GetFileNameWithoutExtension(m);
+                    string unixCand = Path.Combine(dir, unixName);
+                    if (File.Exists(unixCand) || Directory.Exists(unixCand))
+                    {
+                        return unixCand;
+                    }
                 }
             }
             if (depth >= maxDepth) continue;
@@ -3010,10 +3127,12 @@ public sealed class ToolchainManagerService
             Description = "Portable Clang / LLD / MinGW-w64 toolchain for strict C99 verification and native PC ports.",
             CategoryTag = "COMPILER",
             InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOsSpecific = true,
             WebsiteUrl = "https://github.com/mstorsjo/llvm-mingw/releases",
             GitHubRepo = "mstorsjo/llvm-mingw",
-            AssetRegex = @"llvm-mingw-.*-ucrt-x86_64\.zip$",
-            ExpectedMarkerFiles = ["clang.exe", "clang++.exe"],
+            AssetRegex = OperatingSystem.IsLinux() ? @"llvm-mingw-.*-ucrt-ubuntu-.*-x86_64\.tar\.xz$" : @"llvm-mingw-.*-ucrt-x86_64\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["clang", "clang++"] : ["clang.exe", "clang++.exe"],
+            SystemPathCommands = ["clang"],
             EstimatedInstalledBytes = 680L * 1024 * 1024
         },
         new()
@@ -3024,10 +3143,12 @@ public sealed class ToolchainManagerService
             Description = "Portable CMake build system generator for compiling native PC ports and static recompilers.",
             CategoryTag = "BUILD",
             InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOsSpecific = true,
             WebsiteUrl = "https://github.com/Kitware/CMake/releases",
             GitHubRepo = "Kitware/CMake",
-            AssetRegex = @"cmake-.*-windows-x86_64\.zip$",
-            ExpectedMarkerFiles = ["cmake.exe"],
+            AssetRegex = OperatingSystem.IsLinux() ? @"cmake-.*-linux-x86_64\.tar\.gz$" : @"cmake-.*-windows-x86_64\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["cmake"] : ["cmake.exe"],
+            SystemPathCommands = ["cmake"],
             EstimatedInstalledBytes = 120L * 1024 * 1024
         },
         new()
@@ -3038,10 +3159,12 @@ public sealed class ToolchainManagerService
             Description = "Fast single-binary parallel build runner paired with CMake and LLVM-MinGW.",
             CategoryTag = "BUILD",
             InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOsSpecific = true,
             WebsiteUrl = "https://github.com/ninja-build/ninja/releases",
             GitHubRepo = "ninja-build/ninja",
-            AssetRegex = @"ninja-win\.zip$",
-            ExpectedMarkerFiles = ["ninja.exe"],
+            AssetRegex = OperatingSystem.IsLinux() ? @"ninja-linux\.zip$" : @"ninja-win\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["ninja"] : ["ninja.exe"],
+            SystemPathCommands = ["ninja"],
             EstimatedInstalledBytes = 1L * 1024 * 1024
         },
         new()
@@ -3052,10 +3175,12 @@ public sealed class ToolchainManagerService
             Description = "Fast standalone Python & package manager — provisions portable Python 3.12 inside Golem with zero system Python setup.",
             CategoryTag = "PYTHON",
             InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOsSpecific = true,
             WebsiteUrl = "https://github.com/astral-sh/uv/releases",
             GitHubRepo = "astral-sh/uv",
-            AssetRegex = @"uv-x86_64-pc-windows-msvc\.zip$",
-            ExpectedMarkerFiles = ["uv.exe"],
+            AssetRegex = OperatingSystem.IsLinux() ? @"uv-x86_64-unknown-linux-gnu\.tar\.gz$" : @"uv-x86_64-pc-windows-msvc\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["uv"] : ["uv.exe"],
+            SystemPathCommands = ["uv"],
             EstimatedInstalledBytes = 40L * 1024 * 1024
         },
         new()
@@ -3066,6 +3191,7 @@ public sealed class ToolchainManagerService
             Description = "Installs capstone, keystone-engine, pefile, pyelftools, pycparser, psutil, toml, colorama, pyyaml.",
             CategoryTag = "PYTHON",
             InstallKind = ToolchainInstallKind.PipPackageGroup,
+            IsOsSpecific = true,
             WebsiteUrl = "https://www.python.org/downloads/",
             PipPackages = ["capstone", "keystone-engine", "pefile", "pyelftools", "pycparser", "psutil", "toml", "colorama", "pyyaml"],
             ExpectedMarkerFiles = ["capstone", "pefile.py"],
@@ -3106,10 +3232,12 @@ public sealed class ToolchainManagerService
             CategoryTag = "VCS",
             InstallKind = ToolchainInstallKind.GitHubRelease,
             IsOptional = true,
+            IsOsSpecific = true,
             WebsiteUrl = "https://gitforwindows.org/",
             GitHubRepo = "git-for-windows/git",
             AssetRegex = @"^MinGit-.*-64-bit\.zip$",
-            ExpectedMarkerFiles = ["git.exe"],
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["git"] : ["git.exe"],
+            SystemPathCommands = ["git"],
             EstimatedInstalledBytes = 90L * 1024 * 1024
         },
         new()
@@ -3126,6 +3254,16 @@ public sealed class ToolchainManagerService
             DirectFileName = "m2c-master.zip",
             ExpectedMarkerFiles = ["m2c.py"],
             EstimatedInstalledBytes = 8L * 1024 * 1024
+        },
+        new()
+        {
+            Id = "engine-quarantine-suite",
+            Scope = "shared",
+            Name = "7th-Gen C++ & Engine Quarantine Suite",
+            Description = "Bundled engine_quarantine.py, cpp_class_rebuilder.py, and ppc_fnpack.py — separates studio gameplay from UE3/PhysX/Scaleform/Wwise/Bink, rebuilds C++ class maps, and generates PowerPC lifting packs + DT_HOOK stubs.",
+            CategoryTag = "BUNDLED",
+            InstallKind = ToolchainInstallKind.Bundled,
+            ExpectedMarkerFiles = ["engine_quarantine.py", "cpp_class_rebuilder.py", "ppc_fnpack.py"]
         },
 
         // === PC ===
@@ -3151,11 +3289,19 @@ public sealed class ToolchainManagerService
             Description = "Portable 64-bit Java 25 runtime required by Ghidra 12.2+ headless and GUI sessions (Amazon Corretto CDN with Adoptium Temurin fallback).",
             CategoryTag = "RUNTIME",
             InstallKind = ToolchainInstallKind.DirectUrl,
+            IsOsSpecific = true,
             WebsiteUrl = "https://aws.amazon.com/corretto/",
-            DirectDownloadUrl = "https://corretto.aws/downloads/latest/amazon-corretto-25-x64-windows-jdk.zip",
-            DirectFileName = "amazon-corretto-25-x64-windows-jdk.zip",
-            MirrorUrls = ["https://api.adoptium.net/v3/binary/latest/25/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk"],
-            ExpectedMarkerFiles = ["java.exe"],
+            DirectDownloadUrl = OperatingSystem.IsLinux()
+                ? "https://corretto.aws/downloads/latest/amazon-corretto-25-x64-linux-jdk.tar.gz"
+                : "https://corretto.aws/downloads/latest/amazon-corretto-25-x64-windows-jdk.zip",
+            DirectFileName = OperatingSystem.IsLinux()
+                ? "amazon-corretto-25-x64-linux-jdk.tar.gz"
+                : "amazon-corretto-25-x64-windows-jdk.zip",
+            MirrorUrls = OperatingSystem.IsLinux()
+                ? ["https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse?project=jdk"]
+                : ["https://api.adoptium.net/v3/binary/latest/25/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk"],
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["java"] : ["java.exe"],
+            SystemPathCommands = ["java"],
             EstimatedInstalledBytes = 420L * 1024 * 1024
         },
         new()
@@ -3224,6 +3370,7 @@ public sealed class ToolchainManagerService
             Description = "Installs splat64[mips], spimdisasm, rabbitizer, n64img, pygfxd, and crunch64 via pip.",
             CategoryTag = "PYTHON",
             InstallKind = ToolchainInstallKind.PipPackageGroup,
+            IsOsSpecific = true,
             WebsiteUrl = "https://github.com/ethteck/splat",
             PipPackages = ["splat64[mips]", "spimdisasm", "rabbitizer", "n64img", "pygfxd", "crunch64"],
             ExpectedMarkerFiles = ["splat", "rabbitizer"],
@@ -3365,6 +3512,258 @@ public sealed class ToolchainManagerService
             HubFallbackSubpaths = [@"PlayStation 2\utilities\PS2_Intake"]
         },
 
+        // === PLAYSTATION PORTABLE (MIPS Allegrex UMD / .cso / .iso) ===
+        new()
+        {
+            Id = "psp-intake",
+            Scope = "psp",
+            Name = "PSP UMD/CSO Intake & Inspector",
+            Description = "Bundled psp_umd_inspector.py for non-destructive PSP .cso/.iso inspection, PARAM.SFO parsing, ~PSP/ELF classification, and clean CSO-to-ISO expansion.",
+            CategoryTag = "BUNDLED",
+            InstallKind = ToolchainInstallKind.Bundled,
+            ExpectedMarkerFiles = ["psp_umd_inspector.py"]
+        },
+        new()
+        {
+            Id = "maxcso",
+            Scope = "psp",
+            Name = "MaxCSO (.cso / .zso Compressor & Extractor)",
+            Description = "unknownbrackets/maxcso utility for fast lossless conversion between compressed .cso/.zso images and raw .iso UMDs.",
+            CategoryTag = "ARCHIVE / .CSO",
+            InstallKind = OperatingSystem.IsLinux() ? ToolchainInstallKind.DirectUrl : ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://github.com/unknownbrackets/maxcso",
+            GitHubRepo = OperatingSystem.IsLinux() ? "" : "unknownbrackets/maxcso",
+            AssetRegex = OperatingSystem.IsLinux() ? "" : @"^maxcso_.*_windows\.7z$",
+            DirectDownloadUrl = OperatingSystem.IsLinux() ? "https://github.com/unknownbrackets/maxcso/archive/refs/heads/master.zip" : "",
+            DirectFileName = OperatingSystem.IsLinux() ? "maxcso-master.zip" : "",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["Makefile"] : ["maxcso.exe"],
+            SystemPathCommands = OperatingSystem.IsLinux() ? ["maxcso"] : ["maxcso.exe"],
+            EstimatedInstalledBytes = OperatingSystem.IsLinux() ? 1_000_000 : 1_500_000
+        },
+        new()
+        {
+            Id = "portablekit",
+            Scope = "psp",
+            Name = "PortableKit (PSP Static Recompiler & Runtime)",
+            Description = "TeamGDB/PortableKit static recompiler and SDL3/Vulkan runtime framework for turning PSP MIPS Allegrex titles into native PC executables.",
+            CategoryTag = "STATIC RECOMPILER",
+            InstallKind = ToolchainInstallKind.DirectUrl,
+            IsOptional = true,
+            WebsiteUrl = "https://github.com/TeamGDB/PortableKit",
+            DirectDownloadUrl = "https://github.com/TeamGDB/PortableKit/archive/refs/heads/main.zip",
+            DirectFileName = "PortableKit-main.zip",
+            ExpectedMarkerFiles = ["CMakeLists.txt", "README.md"],
+            EstimatedInstalledBytes = 12_000_000
+        },
+        new()
+        {
+            Id = "the-3rd-birthday-recomp",
+            Scope = "psp",
+            Name = "The 3rd Birthday Recomp (PSP Native Port)",
+            Description = "BasedYuki/the-3rd-birthday-recomp static recompilation runtime and build kit targeting ULUS10567 with Vulkan rendering, mouse/right-stick aim, and 60+ FPS.",
+            CategoryTag = "STATIC RECOMPILER",
+            InstallKind = OperatingSystem.IsLinux() ? ToolchainInstallKind.DirectUrl : ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://github.com/BasedYuki/the-3rd-birthday-recomp",
+            GitHubRepo = OperatingSystem.IsLinux() ? "" : "BasedYuki/the-3rd-birthday-recomp",
+            AssetRegex = OperatingSystem.IsLinux() ? "" : @"^The3rdBirthday-.*\.zip$",
+            DirectDownloadUrl = OperatingSystem.IsLinux() ? "https://github.com/BasedYuki/the-3rd-birthday-recomp/archive/refs/heads/main.zip" : "",
+            DirectFileName = OperatingSystem.IsLinux() ? "the-3rd-birthday-recomp-main.zip" : "",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["CMakeLists.txt", "README.md"] : ["*.exe", "README.md"],
+            EstimatedInstalledBytes = OperatingSystem.IsLinux() ? 20_000_000 : 80_000_000
+        },
+        new()
+        {
+            Id = "nakagawa-recomp",
+            Scope = "psp",
+            Name = "Nakagawa Recomp (PSP Static Recompiler)",
+            Description = "Jstar269/Nakagawa-Recomp general PSP static recompilation platform for widescreen, high-resolution, and 60 FPS native builds.",
+            CategoryTag = "STATIC RECOMPILER",
+            InstallKind = OperatingSystem.IsLinux() ? ToolchainInstallKind.DirectUrl : ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://github.com/Jstar269/Nakagawa-Recomp",
+            GitHubRepo = OperatingSystem.IsLinux() ? "" : "Jstar269/Nakagawa-Recomp",
+            AssetRegex = OperatingSystem.IsLinux() ? "" : @"^nakagawa-recomp-.*-windows-x64\.zip$",
+            DirectDownloadUrl = OperatingSystem.IsLinux() ? "https://github.com/Jstar269/Nakagawa-Recomp/archive/refs/heads/main.zip" : "",
+            DirectFileName = OperatingSystem.IsLinux() ? "Nakagawa-Recomp-main.zip" : "",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["CMakeLists.txt", "README.md"] : ["*.exe", "README.md"],
+            EstimatedInstalledBytes = 40_000_000
+        },
+        new()
+        {
+            Id = "ppsspp",
+            Scope = "psp",
+            Name = "PPSSPP (PSP Reference Emulator & Debugger)",
+            Description = "Official PPSSPP emulator — decrypts/verifies PSP UMD behavior, manages saves, and acts as a live reference oracle and debugger.",
+            CategoryTag = "REFERENCE EMULATOR",
+            InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://www.ppsspp.org",
+            GitHubRepo = "hrydgard/ppsspp",
+            AssetRegex = OperatingSystem.IsLinux() ? @"^PPSSPP-.*-anylinux-x86_64\.AppImage$" : @"^PPSSPP-.*-Windows-x64\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["*.AppImage", "PPSSPPSDL"] : ["PPSSPPWindows64.exe", "PPSSPPWindows.exe"],
+            SystemPathCommands = OperatingSystem.IsLinux() ? ["PPSSPPSDL", "ppsspp", "ppsspp-sdl"] : ["PPSSPPWindows64.exe"],
+            EstimatedInstalledBytes = 95_000_000
+        },
+
+        // === PLAYSTATION VITA (ARMv7 Cortex-A9 ZIP / VPK / SELF) ===
+        new()
+        {
+            Id = "psvita-intake",
+            Scope = "psvita",
+            Name = "PS Vita Package & SELF Inspector",
+            Description = "Bundled psvita_pkg_inspector.py for non-destructive PS Vita .zip/.vpk/folder inspection, PARAM.SFO/DLC listing, NoNpDrm detection, and SELF/ELF classification.",
+            CategoryTag = "BUNDLED",
+            InstallKind = ToolchainInstallKind.Bundled,
+            ExpectedMarkerFiles = ["psvita_pkg_inspector.py"]
+        },
+        new()
+        {
+            Id = "project-nativ",
+            Scope = "psvita",
+            Name = "Project Nativ (PS Vita Native Recomp Runner)",
+            Description = "TheLostPantheon/nativ native PS Vita recompilation runner turning user-supplied Vita titles and firmware into desktop executables.",
+            CategoryTag = "STATIC RECOMPILER",
+            InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://github.com/TheLostPantheon/nativ",
+            GitHubRepo = "TheLostPantheon/nativ",
+            AssetRegex = OperatingSystem.IsLinux() ? @"^ProjectNativ-.*-linux\.AppImage$" : @"^ProjectNativ-.*-windows\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["*.AppImage"] : ["*.exe"],
+            EstimatedInstalledBytes = 110_000_000
+        },
+        new()
+        {
+            Id = "vita-recomp-kit",
+            Scope = "psvita",
+            Name = "vita-recomp-kit (PS Vita ARMv7 Static Recompiler)",
+            Description = "vita-recomps/vita-recomp-kit shared toolchain for ahead-of-time ARMv7-to-C++ static recompilation of PS Vita titles.",
+            CategoryTag = "STATIC RECOMPILER",
+            InstallKind = ToolchainInstallKind.DirectUrl,
+            IsOptional = true,
+            WebsiteUrl = "https://github.com/vita-recomps/vita-recomp-kit",
+            DirectDownloadUrl = "https://github.com/vita-recomps/vita-recomp-kit/archive/refs/heads/main.zip",
+            DirectFileName = "vita-recomp-kit-main.zip",
+            ExpectedMarkerFiles = ["CMakeLists.txt", "README.md"],
+            EstimatedInstalledBytes = 15_000_000
+        },
+        new()
+        {
+            Id = "vita3k",
+            Scope = "psvita",
+            Name = "Vita3K (PS Vita Reference Emulator)",
+            Description = "Official Vita3K PlayStation Vita emulator — decrypts/verifies NoNpDrm/VPK packages and acts as a live reference oracle.",
+            CategoryTag = "REFERENCE EMULATOR",
+            InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://vita3k.org",
+            GitHubRepo = "Vita3K/Vita3K",
+            AssetRegex = OperatingSystem.IsLinux() ? @"^ubuntu-latest\.zip$" : @"^windows-latest\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["Vita3K", "*.AppImage"] : ["Vita3K.exe"],
+            SystemPathCommands = OperatingSystem.IsLinux() ? ["Vita3K", "vita3k"] : ["Vita3K.exe"],
+            EstimatedInstalledBytes = 140_000_000
+        },
+
+        // === WII U (PowerPC Espresso RPX / .wua) ===
+        new()
+        {
+            Id = "wiiu-intake",
+            Scope = "wiiu",
+            Name = "Wii U RPX Intake & Inspector",
+            Description = "Bundled wiiu_rpx_inspector.py for non-destructive Wii U RPX/RPL inspection, zlib section decompression, Cafe OS import listing, and symbol recovery.",
+            CategoryTag = "BUNDLED",
+            InstallKind = ToolchainInstallKind.Bundled,
+            ExpectedMarkerFiles = ["wiiu_rpx_inspector.py"]
+        },
+        new()
+        {
+            Id = "zarchive",
+            Scope = "wiiu",
+            Name = "ZArchive (.wua Extractor & Reader)",
+            Description = "Exzap's ZArchive tool & library for validating and extracting compressed Wii U (.wua) archives cleanly read-only.",
+            CategoryTag = "ARCHIVE / .WUA",
+            InstallKind = OperatingSystem.IsLinux() ? ToolchainInstallKind.DirectUrl : ToolchainInstallKind.GitHubRelease,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://github.com/Exzap/ZArchive",
+            GitHubRepo = OperatingSystem.IsLinux() ? "" : "Exzap/ZArchive",
+            AssetRegex = OperatingSystem.IsLinux() ? "" : @"^zarchive\.exe$",
+            DirectDownloadUrl = OperatingSystem.IsLinux() ? "https://github.com/Exzap/ZArchive/archive/refs/heads/master.zip" : "",
+            DirectFileName = OperatingSystem.IsLinux() ? "ZArchive-master.zip" : "",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["CMakeLists.txt"] : ["zarchive.exe"],
+            EstimatedInstalledBytes = OperatingSystem.IsLinux() ? 2_000_000 : 1_500_000
+        },
+        new()
+        {
+            Id = "devils-third-recomp",
+            Scope = "wiiu",
+            Name = "dt-port / dt_recomp (Wii U PPC Recomp)",
+            Description = "PowerPC Espresso static recompiler (dt_recomp), DevilsThirdSetup (.wua extractor), and Vulkan/SDL3 runtime from SideKickSpam/devils-third-recomp.",
+            CategoryTag = "STATIC RECOMPILER",
+            InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://github.com/SideKickSpam/devils-third-recomp",
+            GitHubRepo = "SideKickSpam/devils-third-recomp",
+            AssetRegex = OperatingSystem.IsLinux() ? @"^dt-port-.*-linux-x64\.tar\.gz$" : @"^dt-port-.*-windows-x64\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["dt_port", "DevilsThirdSetup"] : ["dt_port.exe", "DevilsThirdSetup.exe"],
+            EstimatedInstalledBytes = OperatingSystem.IsLinux() ? 180_000_000 : 120_000_000
+        },
+        new()
+        {
+            Id = "cemu",
+            Scope = "wiiu",
+            Name = "Cemu (Wii U Emulator & .wua Converter)",
+            Description = "Official Cemu Wii U emulator — converts Wii U title dumps to .wua archives, manages saves/updates, and acts as a live reference oracle.",
+            CategoryTag = "REFERENCE EMULATOR",
+            InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://cemu.info",
+            GitHubRepo = "cemu-project/Cemu",
+            AssetRegex = OperatingSystem.IsLinux() ? @"^cemu-.*-ubuntu-.*-x64\.zip$" : @"^cemu-.*-windows-x64\.zip$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["Cemu", "Cemu_release", "cemu"] : ["Cemu.exe"],
+            SystemPathCommands = OperatingSystem.IsLinux() ? ["cemu", "Cemu"] : ["Cemu.exe"],
+            EstimatedInstalledBytes = 85_000_000
+        },
+        new()
+        {
+            Id = "decomp-toolkit",
+            Scope = "wiiu",
+            Name = "decomp-toolkit (dtk — PowerPC Analyzer)",
+            Description = "encounter/decomp-toolkit (dtk) single-binary PowerPC ELF/DOL/REL disassembler, symbol splitter, and section analyzer.",
+            CategoryTag = "PPC ANALYZER",
+            InstallKind = ToolchainInstallKind.GitHubRelease,
+            IsOptional = true,
+            IsOsSpecific = true,
+            WebsiteUrl = "https://github.com/encounter/decomp-toolkit",
+            GitHubRepo = "encounter/decomp-toolkit",
+            AssetRegex = OperatingSystem.IsLinux() ? @"^dtk-linux-x86_64$" : @"^dtk-windows-x86_64\.exe$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["dtk-linux-x86_64"] : ["dtk-windows-x86_64.exe"],
+            EstimatedInstalledBytes = 12_000_000
+        },
+        new()
+        {
+            Id = "xenonrecomp",
+            Scope = "wiiu",
+            Name = "XenonRecomp (PowerPC Static Recompiler)",
+            Description = "hedge-dev/XenonRecomp PowerPC-to-C++ static recompiler (upstream parent of dt_recomp for Xbox 360 & PowerPC Espresso/Xenon workflows).",
+            CategoryTag = "STATIC RECOMPILER",
+            InstallKind = ToolchainInstallKind.DirectUrl,
+            IsOptional = true,
+            WebsiteUrl = "https://github.com/hedge-dev/XenonRecomp",
+            DirectDownloadUrl = "https://github.com/hedge-dev/XenonRecomp/archive/refs/heads/main.zip",
+            DirectFileName = "XenonRecomp-main.zip",
+            ExpectedMarkerFiles = ["CMakeLists.txt"],
+            EstimatedInstalledBytes = 15_000_000
+        },
+
         // === MODDING / MISC (Optional Modding Utilities) ===
         new()
         {
@@ -3375,6 +3774,7 @@ public sealed class ToolchainManagerService
             CategoryTag = "MCP / 3D",
             InstallKind = ToolchainInstallKind.PipPackageGroup,
             IsOptional = true,
+            IsOsSpecific = true,
             WebsiteUrl = "https://github.com/ahujasid/mcp-for-blender",
             PipPackages = ["mcp-for-blender"],
             ExpectedMarkerFiles = ["blender_mcp", "mcp_for_blender", "addon.py"],
@@ -3404,10 +3804,12 @@ public sealed class ToolchainManagerService
             CategoryTag = "ARCHIVE",
             InstallKind = ToolchainInstallKind.GitHubRelease,
             IsOptional = true,
+            IsOsSpecific = true,
             WebsiteUrl = "https://github.com/ip7z/7zip/releases",
             GitHubRepo = "ip7z/7zip",
-            AssetRegex = @"^7zr\.exe$",
-            ExpectedMarkerFiles = ["7zr.exe", "7z.exe", "7zG.exe"],
+            AssetRegex = OperatingSystem.IsLinux() ? @"^7z.*-linux-x64\.tar\.xz$" : @"^7zr\.exe$",
+            ExpectedMarkerFiles = OperatingSystem.IsLinux() ? ["7zz", "7z"] : ["7zr.exe", "7z.exe", "7zG.exe"],
+            SystemPathCommands = ["7zz", "7za", "7z"],
             EstimatedInstalledBytes = 1L * 1024 * 1024
         },
         new()

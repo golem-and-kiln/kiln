@@ -639,7 +639,7 @@ public partial class ModsWorkspaceView : UserControl
         var explorerItem = new MenuItem { Header = "View in Explorer" };
         explorerItem.Click += (_, _) =>
         {
-            try { Process.Start(new ProcessStartInfo { FileName = entry.WorkspaceRoot, UseShellExecute = true }); } catch { }
+            PlatformShell.OpenFolder(entry.WorkspaceRoot);
         };
 
         var unlinkItem = new MenuItem
@@ -1083,12 +1083,20 @@ public partial class ModsWorkspaceView : UserControl
             PlatformIds.N64 => "N64",
             PlatformIds.Ps2 => "PS2",
             PlatformIds.Ps1 => "PS1",
+            PlatformIds.Saturn => "SATURN",
+            PlatformIds.Psp => "PSP",
+            PlatformIds.PsVita => "PS VITA",
+            PlatformIds.WiiU => "WII U",
             PlatformIds.Pc => "PC",
             var other when !string.IsNullOrWhiteSpace(other) => other.ToUpperInvariant(),
             _ => p.Tags.FirstOrDefault(t =>
                 t.Equals("N64", StringComparison.OrdinalIgnoreCase)
                 || t.Equals("PS2", StringComparison.OrdinalIgnoreCase)
                 || t.Equals("PS1", StringComparison.OrdinalIgnoreCase)
+                || t.Equals("SATURN", StringComparison.OrdinalIgnoreCase)
+                || t.Equals("PSP", StringComparison.OrdinalIgnoreCase)
+                || t.Equals("PS VITA", StringComparison.OrdinalIgnoreCase)
+                || t.Equals("WII U", StringComparison.OrdinalIgnoreCase)
                 || t.Equals("PC", StringComparison.OrdinalIgnoreCase))
         };
         if (!string.IsNullOrWhiteSpace(consoleTag))
